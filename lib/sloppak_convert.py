@@ -214,9 +214,16 @@ def cleanup_stale_temp_dirs(min_age_seconds: float = 0.0) -> int:
         try:
             shutil.rmtree(entry, ignore_errors=False)
             removed += 1
+        except FileNotFoundError:
+            # Race: another process / a concurrent startup removed the
+            # directory between `iterdir()` and the `rmtree`. Benign —
+            # the end state is what we wanted anyway, so DEBUG only.
+            log.debug("cleanup_stale_temp_dirs: %s vanished before removal", entry)
         except OSError as e:
             # A locked file on Windows or a permissions hiccup
-            # shouldn't crash startup; log and move on.
+            # shouldn't crash startup; log at WARNING and move on so
+            # operators can see real failures (vs the benign race
+            # above) in the log.
             log.warning("cleanup_stale_temp_dirs: could not remove %s: %s", entry, e)
     if removed:
         log.info("cleanup_stale_temp_dirs: removed %d orphaned dir(s) under %s",

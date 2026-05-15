@@ -1291,9 +1291,10 @@ async def startup_events():
 
     # Sweep stranded PSARC/Demucs staging dirs from any previous run
     # that was SIGKILL'd mid-conversion. lib/sloppak_convert.py wraps
-    # each conversion in `tempfile.mkdtemp("s2p_extract_")` /
-    # `TemporaryDirectory("s2p_split_")` (and other s2p_* variants);
-    # cleanup only runs in the normal `finally` / `__exit__` path —
+    # each conversion in `tempfile.mkdtemp(prefix="s2p_extract_")` /
+    # `tempfile.TemporaryDirectory(prefix="s2p_split_")` (and other
+    # `s2p_*` variants); cleanup runs only in the normal `finally` /
+    # `__exit__` path —
     # kills (Docker shutdown timeout, OOM, `docker compose restart`
     # mid-job) leak the staging dir, and bulk-converts can leave many
     # GB across restarts. Run before plugin load so the sloppak-
