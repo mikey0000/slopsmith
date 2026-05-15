@@ -37,15 +37,22 @@ The frontend (`static/app.js`, `static/highway.js`, `static/index.html`,
 `static/style.css`) is plain JavaScript with the `fetch` API, direct DOM
 manipulation, and the Canvas 2D / WebGL2 APIs. The only style framework
 is Tailwind CSS loaded from a CDN. No React, Vue, Svelte, build step,
-bundler, transpiler, or TypeScript appears in the core static tree. New
-features extend `app.js` and the existing globals (`window.playSong`,
-`window.showScreen`, `window.createHighway`, `window.slopsmith`).
+bundler, or transpiler appears in the core static tree, and no `.ts` /
+`.tsx` source is shipped — every file served to the browser is the file
+in git. New features extend `app.js` and the existing globals
+(`window.playSong`, `window.showScreen`, `window.createHighway`,
+`window.slopsmith`).
 
 **Non-negotiable rules**
 
 - Do not introduce a frontend framework, JSX, or a JS build pipeline in
   core. Plugins MAY ship their own bundled assets but core MUST remain
   source-served.
+- `tsc --noEmit` with `allowJs` / `checkJs` is permitted as a CI / dev-time
+  type check. JSDoc type annotations and `// @ts-check` directives in core
+  `.js` files are encouraged. TypeScript stays a dev-only devDependency —
+  emit-mode TypeScript, `.ts` / `.tsx` source, JSX, frameworks, and bundlers
+  remain forbidden in core.
 - New UI state lives in `localStorage` (or a backend endpoint), not in a
   framework store.
 - Naming: camelCase JS, kebab-case CSS, snake_case plugin IDs. Player
@@ -103,6 +110,12 @@ displaces PSARC support.
 - Existing arrangement IDs, sloppak manifests, and the highway
   WebSocket message shape are stable contracts. Breaking changes
   require a CHANGELOG entry under "Migration notes".
+- The plugin-facing JS contracts — `window.slopsmith`, `window.highway`,
+  the highway WebSocket message shape, and the `setRenderer`
+  visualization contract — are declared in `static/slopsmith.d.ts` and
+  form part of this stable-contract surface. The `.d.ts` is the typed
+  source of truth; a breaking change to it requires the same CHANGELOG
+  entry under "Migration notes".
 
 ### V. Pure-Function Core Libraries, Tested
 
@@ -241,4 +254,4 @@ no `..`, no absolute paths).
   higher-numbered principle's escape hatch is to live in a plugin
   with its own bundled assets.
 
-**Version**: 1.0.0 | **Ratified**: 2026-05-09 | **Last Amended**: 2026-05-09
+**Version**: 1.1.0 | **Ratified**: 2026-05-09 | **Last Amended**: 2026-05-16
