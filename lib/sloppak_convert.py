@@ -172,12 +172,29 @@ def cleanup_stale_temp_dirs(min_age_seconds: float = 0.0) -> int:
     long-lived container.
 
     Intended to be called once at host startup, BEFORE any new
-    conversion runs — at that point any `s2p_*` dir under the temp
-    root is by definition stranded (no other slopsmith process is
-    running, no conversion is mid-flight). `min_age_seconds` defaults
-    to 0 for that use case; pass a non-zero value if you want to call
-    this while conversions are running (the live dirs would all have
-    a recent mtime so they survive the sweep).
+    conversion runs in *this* process. Note that startup of this
+    process does NOT guarantee filesystem exclusivity:
+
+    - A second slopsmith instance can share `tempfile.gettempdir()`
+      (containers writing to a host-mounted `/tmp`, two instances
+      run on the same workstation, rolling-restart deployments
+      where the old and new processes overlap briefly).
+    - An external cleanup pass (cron `tmpwatch`, container init
+      hooks) can race with this one.
+
+    `min_age_seconds` is the knob for that: pass a value safely
+    larger than any concurrent in-flight conversion's tick interval
+    so live dirs (their mtime advances continuously as PSARC
+    extraction / arrangement serialization / Demucs intermediate
+    writes happen) survive the sweep. The convert pipeline writes
+    to its staging dir on every progress step — within a couple of
+    minutes at the slowest. Server startup hands in 300s (5 minutes)
+    for that reason; the default of 0 is appropriate only for
+    callers who can prove exclusivity (e.g. test harnesses).
+
+    For truly hostile shared-`/tmp` environments, the safer answer
+    is a per-instance temp root (override via `TMPDIR`); this
+    helper is a best-effort backstop, not a substitute.
 
     Returns the number of directories removed."""
     temp_root = Path(tempfile.gettempdir())
