@@ -37,6 +37,13 @@ from audio import find_wem_files, _vgmstream_cmd, _ffmpeg_cmd, _ffmpeg_wav_to_og
 ProgressCB = Optional[Callable[[float, str, str], None]]
 
 
+# Prefix shared by every staging directory this module creates:
+# `s2p_extract_`, `s2p_work_`, `s2p_wem_`, `s2p_split_`, `s2p_split_zip_`.
+# `cleanup_stale_temp_dirs()` keys off this so a single sweep covers
+# everything we leak when the host process is killed mid-conversion.
+_TEMP_DIR_PREFIX = "s2p_"
+
+
 # ── Shared helpers ────────────────────────────────────────────────────────────
 
 def sanitize_stem(name: str) -> str:
@@ -144,6 +151,69 @@ def _zip_dir(src_dir: Path, out_zip: Path) -> None:
         for f in src_dir.rglob("*"):
             if f.is_file():
                 zf.write(f, f.relative_to(src_dir).as_posix())
+
+
+def cleanup_stale_temp_dirs(min_age_seconds: float = 0.0) -> int:
+    """Sweep `tempfile.gettempdir()` of orphaned `s2p_*` staging dirs left
+    behind by killed conversions.
+
+    Every convert / split routine in this module wraps its work in
+    `tempfile.mkdtemp(prefix=_TEMP_DIR_PREFIX...)` or
+    `tempfile.TemporaryDirectory(prefix=_TEMP_DIR_PREFIX...)`. Both
+    rely on a `finally` / context-manager `__exit__` to remove the
+    directory at the end of the conversion. Those guarantees do NOT
+    hold if the host process is SIGKILL'd (Docker shutdown timeout,
+    OOM kill, `docker compose restart` while a job is mid-flight),
+    and the dirs accumulate forever. A bulk-convert run that's
+    restarted a few times can leave many GB of leftover PSARC
+    extractions under `/tmp` on a long-lived container.
+
+    Intended to be called once at host startup, BEFORE any new
+    conversion runs — at that point any `s2p_*` dir under the temp
+    root is by definition stranded (no other slopsmith process is
+    running, no conversion is mid-flight). `min_age_seconds` defaults
+    to 0 for that use case; pass a non-zero value if you want to call
+    this while conversions are running (the live dirs would all have
+    a recent mtime so they survive the sweep).
+
+    Returns the number of directories removed."""
+    temp_root = Path(tempfile.gettempdir())
+    if not temp_root.is_dir():
+        return 0
+
+    import time
+    now = time.time()
+    removed = 0
+    try:
+        entries = list(temp_root.iterdir())
+    except OSError as e:
+        log.debug("cleanup_stale_temp_dirs: cannot list %s: %s", temp_root, e)
+        return 0
+    for entry in entries:
+        if not entry.name.startswith(_TEMP_DIR_PREFIX):
+            continue
+        # Skip files / symlinks — we only ever create directories with
+        # this prefix, so anything else under that name is foreign.
+        if entry.is_symlink() or not entry.is_dir():
+            continue
+        if min_age_seconds > 0:
+            try:
+                mtime = entry.stat().st_mtime
+            except OSError:
+                continue
+            if (now - mtime) < min_age_seconds:
+                continue
+        try:
+            shutil.rmtree(entry, ignore_errors=False)
+            removed += 1
+        except OSError as e:
+            # A locked file on Windows or a permissions hiccup
+            # shouldn't crash startup; log and move on.
+            log.warning("cleanup_stale_temp_dirs: could not remove %s: %s", entry, e)
+    if removed:
+        log.info("cleanup_stale_temp_dirs: removed %d orphaned dir(s) under %s",
+                 removed, temp_root)
+    return removed
 
 
 # ── PSARC → sloppak ───────────────────────────────────────────────────────────
