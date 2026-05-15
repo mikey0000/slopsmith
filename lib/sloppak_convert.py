@@ -157,16 +157,19 @@ def cleanup_stale_temp_dirs(min_age_seconds: float = 0.0) -> int:
     """Sweep `tempfile.gettempdir()` of orphaned `s2p_*` staging dirs left
     behind by killed conversions.
 
-    Every convert / split routine in this module wraps its work in
-    `tempfile.mkdtemp(prefix=_TEMP_DIR_PREFIX...)` or
-    `tempfile.TemporaryDirectory(prefix=_TEMP_DIR_PREFIX...)`. Both
-    rely on a `finally` / context-manager `__exit__` to remove the
-    directory at the end of the conversion. Those guarantees do NOT
-    hold if the host process is SIGKILL'd (Docker shutdown timeout,
-    OOM kill, `docker compose restart` while a job is mid-flight),
-    and the dirs accumulate forever. A bulk-convert run that's
-    restarted a few times can leave many GB of leftover PSARC
-    extractions under `/tmp` on a long-lived container.
+    Each convert / split routine in this module wraps its work in a
+    `tempfile.mkdtemp` / `tempfile.TemporaryDirectory` whose prefix
+    starts with `_TEMP_DIR_PREFIX` (the per-routine prefixes are the
+    specific strings `s2p_extract_`, `s2p_work_`, `s2p_wem_`,
+    `s2p_split_`, and `s2p_split_zip_` — the shared `s2p_` head is
+    what we match against here so a single sweep covers them all).
+    Cleanup of those dirs relies on a `finally` / context-manager
+    `__exit__`. Those guarantees do NOT hold if the host process is
+    SIGKILL'd (Docker shutdown timeout, OOM kill, `docker compose
+    restart` while a job is mid-flight), and the dirs accumulate
+    forever. A bulk-convert run that's restarted a few times can
+    leave many GB of leftover PSARC extractions under `/tmp` on a
+    long-lived container.
 
     Intended to be called once at host startup, BEFORE any new
     conversion runs — at that point any `s2p_*` dir under the temp

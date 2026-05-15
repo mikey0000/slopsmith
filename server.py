@@ -1260,22 +1260,6 @@ async def startup_events():
     global _event_loop
     _event_loop = loop
 
-    # Sweep stranded PSARC/Demucs staging dirs from any previous run
-    # that was SIGKILL'd mid-conversion. lib/sloppak_convert.py wraps
-    # each conversion in a `tempfile.mkdtemp("s2p_*")` /
-    # `TemporaryDirectory("s2p_*")` whose cleanup only runs in the
-    # normal `finally` path — kills (Docker shutdown timeout, OOM,
-    # `docker compose restart` mid-job) leak the staging dir, and
-    # bulk-converts can leave many GB across restarts. Running this
-    # before plugin load means the sloppak-converter plugin's worker
-    # starts on a clean `/tmp` even if the previous server died
-    # holding extractions.
-    try:
-        from sloppak_convert import cleanup_stale_temp_dirs
-        cleanup_stale_temp_dirs()
-    except Exception as e:
-        log.warning("startup temp-dir cleanup failed: %s", e)
-
     # Test/CI escape hatch: tests that import the FastAPI app via TestClient
     # don't need plugin loading or the background library scan, and those
     # paths touch the user filesystem in ways that aren't safe under
@@ -1304,6 +1288,24 @@ async def startup_events():
             total=0,
         )
         return
+
+    # Sweep stranded PSARC/Demucs staging dirs from any previous run
+    # that was SIGKILL'd mid-conversion. lib/sloppak_convert.py wraps
+    # each conversion in `tempfile.mkdtemp("s2p_extract_")` /
+    # `TemporaryDirectory("s2p_split_")` (and other s2p_* variants);
+    # cleanup only runs in the normal `finally` / `__exit__` path —
+    # kills (Docker shutdown timeout, OOM, `docker compose restart`
+    # mid-job) leak the staging dir, and bulk-converts can leave many
+    # GB across restarts. Run before plugin load so the sloppak-
+    # converter plugin's worker starts on a clean `/tmp` even if the
+    # previous server died holding extractions. Sits AFTER the
+    # SLOPSMITH_SKIP_STARTUP_TASKS escape hatch so test runs that
+    # need a true filesystem no-op still get one.
+    try:
+        from sloppak_convert import cleanup_stale_temp_dirs
+        cleanup_stale_temp_dirs()
+    except Exception as e:
+        log.warning("startup temp-dir cleanup failed: %s", e)
 
     _set_startup_status(
         running=True,
