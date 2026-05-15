@@ -1,3 +1,4 @@
+// @ts-check
 // Demo analytics — real impl set by demo.js; no-op in normal builds
 window.slopsmithDemoTrack = window.slopsmithDemoTrack ?? null;
 
@@ -9,6 +10,7 @@ window.slopsmithDemoTrack = window.slopsmithDemoTrack ?? null;
 // any text-accepting element so it can't intercept normal typing —
 // including inputs inside the filters drawer, plugin settings, or
 // modal dialogs.
+/** @param {any} el */
 function _isTextInput(el) {
     if (!el) return false;
     const tag = el.tagName;
@@ -49,6 +51,7 @@ function _activeSearchInput() {
 // the moment of navigation, so up/down works correctly across all
 // breakpoints (1 / 2 / 3 / 4 cols depending on viewport).
 
+/** @param {Element | null} el */
 function _isElementVisible(el) {
     // Walk ancestors looking for display:none. Handles collapsed
     // `.album-body` / `.artist-body` subtrees (hidden via CSS class
@@ -56,6 +59,7 @@ function _isElementVisible(el) {
     // false-negative for `position:fixed` elements whose offsetParent
     // is null even when they are perfectly visible.
     if (!el) return false;
+    /** @type {Element | null} */
     let node = el;
     while (node && node !== document.body) {
         if (getComputedStyle(node).display === 'none') return false;
@@ -73,6 +77,7 @@ function _isElementVisible(el) {
 // changes shape: render functions and `_toggleHeader` bump
 // `_libNavGeneration`. Cache misses fall through to a fresh query.
 let _libNavGeneration = 0;
+/** @type {{ gen: number, items: Element[], container: Element | null, mode: string | null, scope: Element | null }} */
 let _libNavItemsCache = { gen: -1, items: [], container: null, mode: null, scope: null };
 function _bumpLibNavGeneration() { _libNavGeneration++; }
 
@@ -111,7 +116,7 @@ function _libNavItems() {
         // collapsed (only the headers are visible then). Filter to
         // the currently-displayed nodes so collapsed children don't
         // count as targets the keyboard can land on.
-        const all = Array.from(tree.querySelectorAll(
+        const all = Array.from(/** @type {Element} */ (tree).querySelectorAll(
             '.artist-header, .album-header, .song-row[data-play]'
         ));
         items = all.filter(_isElementVisible);
@@ -126,6 +131,7 @@ function _libNavItems() {
     return { items, container, mode };
 }
 
+/** @param {Element | null} container */
 function _gridColumns(container) {
     // Count columns by grouping the first row of children by their
     // top coordinate. Robust against any grid-template-columns syntax
@@ -135,7 +141,7 @@ function _gridColumns(container) {
     // `minmax(...)`. Falls back to 1 when the container is empty
     // so callers' max(1, ...) clamps stay valid.
     if (!container) return 1;
-    const children = Array.from(container.children).filter(
+    const children = /** @type {HTMLElement[]} */ (Array.from(container.children)).filter(
         c => c && c.offsetParent !== null
     );
     if (!children.length) return 1;
@@ -155,6 +161,7 @@ function _gridColumns(container) {
 // outside the grid, drawer opening, etc). Also lets us avoid a global
 // `querySelectorAll('.selected')` on every arrow press — large
 // libraries make that a noticeable hot path.
+/** @type {any} */
 let _lastLibSelected = null;
 
 // Tracks which list screen launched the player so Esc-from-player
@@ -187,6 +194,7 @@ function _selectedKeyForActiveScreen() {
     if (active.id === 'favorites') return _FAV_SELECTED_KEY;
     return null;
 }
+/** @param {any} el */
 function _persistLibSelection(el) {
     if (!el || !el.dataset || !el.dataset.play) return;
     const key = _selectedKeyForActiveScreen();
@@ -203,6 +211,7 @@ function _persistLibSelection(el) {
     } catch { /* private mode / quota */ }
 }
 
+/** @param {string} key */
 function _loadPersistedLibSelection(key) {
     let raw = null;
     try { raw = localStorage.getItem(key); } catch { return null; }
@@ -218,6 +227,7 @@ function _loadPersistedLibSelection(key) {
 }
 
 
+/** @param {any} el @param {{ focus?: boolean }} [opts] */
 function _setLibSelection(el, { focus = true } = {}) {
     if (!el) return;
     // Only the previously-tracked element needs its `.selected` class
@@ -254,6 +264,7 @@ function _setLibSelection(el, { focus = true } = {}) {
 // the buffer zone keeps it comfortably on-screen as the user holds
 // the arrow keys.
 const _SCROLL_EDGE_MARGIN = 96;
+/** @param {any} el */
 function _scrollSelectionIntoView(el) {
     if (!el) return;
     const r = el.getBoundingClientRect();
@@ -263,6 +274,7 @@ function _scrollSelectionIntoView(el) {
     }
 }
 
+/** @param {any} scopeEl @param {string} screen @param {{ scroll?: boolean }} [opts] */
 function _restoreLibSelection(scopeEl, screen, { scroll = true } = {}) {
     // Re-apply the persistent `.selected` class to whichever song
     // matches the saved filename. For the tree we also walk up and
@@ -313,6 +325,7 @@ function _restoreLibSelection(scopeEl, screen, { scroll = true } = {}) {
     return el;
 }
 
+/** @param {any[]} items @param {number} deltaIdx */
 function _moveSelectionInItems(items, deltaIdx) {
     // Items are passed in by the caller so we don't re-query the DOM
     // twice per keypress (handler queries `_libNavItems`, then we'd
@@ -334,6 +347,7 @@ function _moveSelectionInItems(items, deltaIdx) {
     return true;
 }
 
+/** @param {any} el */
 function _isInsideInteractiveControl(el) {
     // Bail when the user is interacting with anything that has its
     // own keyboard semantics — form controls (checkbox / select /
@@ -349,6 +363,7 @@ function _isInsideInteractiveControl(el) {
     return false;
 }
 
+/** @param {KeyboardEvent} e */
 function _handleLibArrowNav(e) {
     // Space (' ') is the standard activation key for focusable
     // elements alongside Enter — without it, a screen-reader user
@@ -477,11 +492,12 @@ function _handleLibArrowNav(e) {
 // Focus trap: keep Tab / Shift+Tab cycling inside `modal` so focus
 // can't escape to the content underneath while the overlay is open.
 // Call this once after the modal is in the DOM and initial focus is set.
+/** @param {HTMLElement} modal */
 function _trapFocusInModal(modal) {
     const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-    modal.addEventListener('keydown', (e) => {
+    modal.addEventListener('keydown', (/** @type {KeyboardEvent} */ e) => {
         if (e.key !== 'Tab') return;
-        const els = Array.from(modal.querySelectorAll(FOCUSABLE)).filter(el => {
+        const els = /** @type {any[]} */ (Array.from(modal.querySelectorAll(FOCUSABLE))).filter(el => {
             if (!_isElementVisible(el)) return false;
             if (getComputedStyle(el).visibility === 'hidden') return false;
             if (el.disabled) return false;
@@ -503,6 +519,7 @@ function _trapFocusInModal(modal) {
 // initial focus so an accidental Enter won't fire the action. `body` is
 // inserted as HTML so callers can use formatting; callers are responsible
 // for escaping any user-supplied content in it (use _escAttr).
+/** @param {{ title?: string, body?: string, confirmText?: string, cancelText?: string, danger?: boolean }} [opts] */
 function _confirmDialog({ title, body = '', confirmText = 'Confirm', cancelText = 'Cancel', danger = false } = {}) {
     return new Promise((resolve) => {
         const previouslyFocused = document.activeElement;
@@ -525,14 +542,16 @@ function _confirmDialog({ title, body = '', confirmText = 'Confirm', cancelText 
             </div>`;
         document.body.appendChild(modal);
 
+        /** @param {boolean} result */
         function finish(result) {
             modal.remove();
             document.removeEventListener('keydown', onKey, true);
             if (previouslyFocused && document.body.contains(previouslyFocused)) {
-                try { previouslyFocused.focus({ preventScroll: true }); } catch {}
+                try { /** @type {HTMLElement} */ (previouslyFocused).focus({ preventScroll: true }); } catch {}
             }
             resolve(result);
         }
+        /** @param {KeyboardEvent} e */
         function onKey(e) {
             if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); finish(false); }
             else if (e.key === 'Enter' && document.activeElement === modal.querySelector('[data-confirm]')) {
@@ -541,15 +560,15 @@ function _confirmDialog({ title, body = '', confirmText = 'Confirm', cancelText 
         }
         modal.addEventListener('click', (e) => {
             if (e.target === modal) finish(false);
-            else if (e.target.closest('[data-confirm]')) finish(true);
-            else if (e.target.closest('[data-cancel]')) finish(false);
+            else if (/** @type {HTMLElement} */ (e.target).closest('[data-confirm]')) finish(true);
+            else if (/** @type {HTMLElement} */ (e.target).closest('[data-cancel]')) finish(false);
         });
         document.addEventListener('keydown', onKey, true);
         _trapFocusInModal(modal);
         // Focus Cancel by default for destructive prompts so an accidental
         // Enter / Space won't fire the dangerous action; otherwise focus
         // the confirm button so Enter accepts.
-        const focusTarget = modal.querySelector(danger ? '[data-cancel]' : '[data-confirm]');
+        const focusTarget = /** @type {HTMLElement | null} */ (modal.querySelector(danger ? '[data-cancel]' : '[data-confirm]'));
         if (focusTarget) focusTarget.focus({ preventScroll: true });
     });
 }
@@ -584,10 +603,10 @@ function _openShortcutsModal() {
     ];
 
     // Filter out items whose condition returns false
-    const filterNavItems = (items) => items.filter(item => !item.condition || item.condition());
+    const filterNavItems = (/** @type {any[]} */ items) => items.filter((/** @type {any} */ item) => !item.condition || item.condition());
 
     // Format a shortcut entry for display, including modifier prefixes
-    const formatShortcut = (s) => {
+    const formatShortcut = (/** @type {any} */ s) => {
         const mods = s.modifiers || {};
         let label = '';
         if (mods.ctrl) label += 'Ctrl+';
@@ -598,7 +617,7 @@ function _openShortcutsModal() {
     };
 
     // Get shortcuts from active panel by scope
-    const getPanelShortcuts = (panel, scope) => {
+    const getPanelShortcuts = (/** @type {any} */ panel, /** @type {string} */ scope) => {
         const shortcuts = [];
         for (const [key, s] of panel.shortcuts) {
             if (s.scope === scope) {
@@ -612,7 +631,7 @@ function _openShortcutsModal() {
     const defaultPanel = _panels.get('default');
 
     // Merge shortcuts from both active and default panel for display
-    const mergeShortcuts = (scope) => {
+    const mergeShortcuts = (/** @type {string} */ scope) => {
         const result = [];
         if (activePanel) result.push(...getPanelShortcuts(activePanel, scope));
         if (defaultPanel && defaultPanel !== activePanel) result.push(...getPanelShortcuts(defaultPanel, scope));
@@ -689,12 +708,12 @@ function _openShortcutsModal() {
     // Scope to the active screen so a stale _lastLibSelected from a
     // different screen (e.g. Library vs Favorites) doesn't receive focus.
     const _scModal = document.querySelector('.screen.active');
-    modal._opener = (_lastLibSelected && document.body.contains(_lastLibSelected)
+    /** @type {any} */ (modal)._opener = (_lastLibSelected && document.body.contains(_lastLibSelected)
         && _scModal && _scModal.contains(_lastLibSelected))
         ? _lastLibSelected : null;
 
     const sectionsHtml = sections.map(section => {
-        const itemsHtml = section.items.map(({ keys, desc }) => `
+        const itemsHtml = section.items.map((/** @type {any} */ { keys, desc }) => `
             <div class="flex items-baseline justify-between gap-4 py-1.5">
                 <span class="text-sm text-gray-300">${esc(desc)}</span>
                 <kbd class="text-xs font-mono px-2 py-0.5 rounded bg-dark-600 border border-gray-700 text-gray-200 whitespace-nowrap">${esc(keys)}</kbd>
@@ -725,8 +744,8 @@ function _openShortcutsModal() {
     // Click outside the inner panel (i.e. on the backdrop) closes the
     // modal — matches the conventional dialog UX.
     modal.addEventListener('click', (ev) => {
-        if (ev.target === modal || ev.target.closest('[data-shortcuts-close]')) {
-            const opener = modal._opener;
+        if (ev.target === modal || /** @type {HTMLElement} */ (ev.target).closest('[data-shortcuts-close]')) {
+            const opener = /** @type {any} */ (modal)._opener;
             modal.remove();
             const focusTarget = (opener && document.body.contains(opener)) ? opener
                 : (_lastLibSelected && document.body.contains(_lastLibSelected) ? _lastLibSelected : null);
@@ -739,7 +758,7 @@ function _openShortcutsModal() {
     // nav) can't fire on the underlying library entry while the
     // overlay is open. Close button is the safe default — there's no
     // primary input to focus on a read-only cheat sheet.
-    const closeBtn = modal.querySelector('[data-shortcuts-close]');
+    const closeBtn = /** @type {HTMLElement | null} */ (modal.querySelector('[data-shortcuts-close]'));
     if (closeBtn) closeBtn.focus({ preventScroll: true });
     // Trap Tab / Shift+Tab inside the modal so focus can't escape to
     // the library content underneath while the overlay is open.
@@ -760,7 +779,7 @@ document.addEventListener('keydown', (e) => {
         // keyboard semantics and shouldn't be hijacked by the search
         // shortcut (e.g. a focused checkbox inside the filters drawer).
         if (_isInsideInteractiveControl(document.activeElement)) return;
-        const search = _activeSearchInput();
+        const search = /** @type {HTMLInputElement | null} */ (_activeSearchInput());
         if (!search) return;
         e.preventDefault();  // suppress the literal '/' the input would receive
         search.focus();
@@ -801,22 +820,22 @@ document.addEventListener('keydown', (e) => {
     // entry has no convert button), or when the button is disabled.
     // Bails on text input / drawer focus so single-letter typing in
     // inputs still works.
-    const entryShortcut = { c: 'button.sloppak-convert-btn', f: 'button.fav-btn', e: 'button.edit-btn' }[e.key.toLowerCase()];
+    const entryShortcut = /** @type {Record<string, string>} */ ({ c: 'button.sloppak-convert-btn', f: 'button.fav-btn', e: 'button.edit-btn' })[e.key.toLowerCase()];
     if (entryShortcut) {
         if (_isInsideInteractiveControl(document.activeElement)) return;
         const ae = document.activeElement;
         const activeScreen = document.querySelector('.screen.active');
-        const isEntry = el => el && el.classList && (el.classList.contains('song-card') || el.classList.contains('song-row'));
+        const isEntry = (/** @type {any} */ el) => el && el.classList && (el.classList.contains('song-card') || el.classList.contains('song-row'));
         // Scope both candidates to the active screen so that a stale
         // _lastLibSelected from Library doesn't fire when the user is
         // on Favorites (or vice-versa), and so pressing f/e/c on a
         // hidden screen can't accidentally persist that filename into
         // the current screen's localStorage key.
-        const inActiveScreen = el => activeScreen && activeScreen.contains(el);
+        const inActiveScreen = (/** @type {any} */ el) => activeScreen && activeScreen.contains(el);
         const target = (isEntry(ae) && inActiveScreen(ae)) ? ae
             : (isEntry(_lastLibSelected) && inActiveScreen(_lastLibSelected) ? _lastLibSelected : null);
         if (!target) return;
-        const btn = target.querySelector(entryShortcut);
+        const btn = /** @type {any} */ (target).querySelector(entryShortcut);
         if (!btn || btn.disabled) return;
         e.preventDefault();
         // Sync the persistent selection to the acted-on entry so that
@@ -840,7 +859,7 @@ document.addEventListener('keydown', (e) => {
             e.preventDefault();
             e.stopImmediatePropagation();
             const modal = modals[modals.length - 1];
-            const opener = modal._opener;
+            const opener = /** @type {any} */ (modal)._opener;
             modal.remove();
             const focusTarget = (opener && document.body.contains(opener)) ? opener
                 : (_lastLibSelected && document.body.contains(_lastLibSelected) ? _lastLibSelected : null);
@@ -850,7 +869,7 @@ document.addEventListener('keydown', (e) => {
         // Esc while typing in either search box clears + blurs. Other Esc
         // semantics (drawer close, screen back) are handled elsewhere; we
         // only act when a search box is the focused element.
-        const ae = document.activeElement;
+        const ae = /** @type {any} */ (document.activeElement);
         if (ae && (ae.id === 'lib-filter' || ae.id === 'fav-filter')) {
             if (ae.value) {
                 ae.value = '';
@@ -862,11 +881,12 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ── Screen Navigation ─────────────────────────────────────────────────────
+/** @param {string} id */
 async function showScreen(id) {
     // Capture the previous screen before changing active classes
     const prevScreenId = document.querySelector('.screen.active')?.id;
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
-    document.getElementById(id).classList.add('active');
+    /** @type {HTMLElement} */ (document.getElementById(id)).classList.add('active');
     // Mark the next render as a screen-entry so it scrolls the
     // restored selection into view exactly once. Routine renders
     // (search / sort / filter typing) won't have this flag set and
@@ -913,11 +933,11 @@ async function showScreen(id) {
             window._juceMode = false;
             window._juceAudioUrl = null;
         }
-        const audio = document.getElementById('audio');
+        const audio = /** @type {HTMLAudioElement} */ (document.getElementById('audio'));
         audio.pause();
         audio.src = '';
         isPlaying = false;
-        document.getElementById('btn-play').textContent = '▶ Play';
+        /** @type {HTMLElement} */ (document.getElementById('btn-play')).textContent = '▶ Play';
     }
     window.scrollTo(0, 0);
     if (window.slopsmith) window.slopsmith.emit('screen:changed', { id });
@@ -953,6 +973,7 @@ const _LIB_TREE_EXPAND_KEY = 'slopsmith.libTreeExpand';
 const _FAV_TREE_EXPAND_KEY = 'slopsmith.favTreeExpand';
 const _LIB_TREE_EXPAND_VALUES = new Set(['1', '0']);
 
+/** @param {string} key @param {Set<string>} allowed @param {string} fallback */
 function _readPersistedChoice(key, allowed, fallback) {
     try {
         const v = localStorage.getItem(key);
@@ -961,6 +982,7 @@ function _readPersistedChoice(key, allowed, fallback) {
         return fallback;
     }
 }
+/** @param {string} key @param {string} value */
 function _writePersistedChoice(key, value) {
     try { localStorage.setItem(key, value); } catch { /* private mode / quota */ }
 }
@@ -974,20 +996,25 @@ const PAGE_SIZE = 24;
 // non-alphabetical artists, or `''` for the All bucket.
 const _LIB_TREE_LETTER_KEY = 'slopsmith.libTreeLetter';
 const _FAV_TREE_LETTER_KEY = 'slopsmith.favTreeLetter';
+/** @param {string} key */
 function _readPersistedLetter(key) {
     let v = null;
     try { v = localStorage.getItem(key); } catch { return ''; }
     if (v === null) return '';
     return (v === '' || v === '#' || /^[A-Z]$/.test(v)) ? v : '';
 }
+/** @param {string} key @param {string} value */
 function _writePersistedLetter(key, value) {
     try { localStorage.setItem(key, value || ''); } catch { /* private mode / quota */ }
 }
 let _treeLetter = _readPersistedLetter(_LIB_TREE_LETTER_KEY);
+/** @type {any} */
 let _treeStats = null;
+/** @type {any} */
 let _debounceTimer = null;
 let _loadingMore = false;
 let _hasMore = true;
+/** @type {IntersectionObserver | null} */
 let _gridObserver = null;
 // Bumped on filter/sort/view changes so in-flight page fetches can detect
 // they've been superseded and skip rendering stale results.
@@ -1015,6 +1042,7 @@ const _STEM_DEFS = [
 ];
 const _LIB_FILTERS_KEY = 'slopsmith.libFilters';
 let _libFilters = _loadLibFilters();
+/** @type {any} */
 let _tuningNames = null;  // cached from /api/library/tuning-names
 
 function _defaultLibFilters() {
@@ -1026,10 +1054,12 @@ function _defaultLibFilters() {
     };
 }
 
+/** @param {any} v */
 function _normalizeStringArray(v) {
     return Array.isArray(v) ? v.filter(x => typeof x === 'string' && x) : [];
 }
 
+/** @param {any} parsed */
 function _normalizeLibFilters(parsed) {
     // Defensive: a stale or hand-edited localStorage payload could have
     // any shape. Without normalization a later `.join` or `.includes`
@@ -1076,6 +1106,7 @@ function _libActiveCount() {
     return n;
 }
 
+/** @param {URLSearchParams} params */
 function _applyLibFiltersToParams(params) {
     if (_libFilters.arrHas.length) params.set('arrangements_has', _libFilters.arrHas.join(','));
     if (_libFilters.arrLacks.length) params.set('arrangements_lacks', _libFilters.arrLacks.join(','));
@@ -1086,16 +1117,18 @@ function _applyLibFiltersToParams(params) {
     return params;
 }
 
+/** @param {any} item @param {any[]} hasList @param {any[]} lacksList */
 function _pillState(item, hasList, lacksList) {
     if (hasList.includes(item)) return 'require';
     if (lacksList.includes(item)) return 'exclude';
     return 'any';
 }
 
+/** @param {any} item @param {string} hasKey @param {string} lacksKey */
 function _cyclePill(item, hasKey, lacksKey) {
     // Cycle: any -> require -> exclude -> any. Mutates _libFilters in place.
-    const hasList = _libFilters[hasKey];
-    const lacksList = _libFilters[lacksKey];
+    const hasList = /** @type {any} */ (_libFilters)[hasKey];
+    const lacksList = /** @type {any} */ (_libFilters)[lacksKey];
     const inHas = hasList.indexOf(item);
     const inLacks = lacksList.indexOf(item);
     if (inHas === -1 && inLacks === -1) {
@@ -1115,6 +1148,7 @@ function _cyclePill(item, hasKey, lacksKey) {
     loadLibrary(0);
 }
 
+/** @param {string} containerId @param {any[]} items @param {string} hasKey @param {string} lacksKey @param {((it: any) => string)} [labelFor] */
 function _renderPillRow(containerId, items, hasKey, lacksKey, labelFor) {
     const c = document.getElementById(containerId);
     if (!c) return;
@@ -1122,7 +1156,7 @@ function _renderPillRow(containerId, items, hasKey, lacksKey, labelFor) {
     for (const it of items) {
         const id = typeof it === 'string' ? it : it.id;
         const label = labelFor ? labelFor(it) : id;
-        const state = _pillState(id, _libFilters[hasKey], _libFilters[lacksKey]);
+        const state = _pillState(id, /** @type {any} */ (_libFilters)[hasKey], /** @type {any} */ (_libFilters)[lacksKey]);
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = `filter-pill state-${state}`;
@@ -1175,7 +1209,7 @@ async function _renderTuningList() {
             // the failure — leave _tuningNames null so reopening the
             // drawer triggers a fresh attempt.
             _tuningNames = null;
-            fetchError = e.message || 'request failed';
+            fetchError = /** @type {any} */ (e).message || 'request failed';
         }
     }
     c.innerHTML = '';
@@ -1195,7 +1229,7 @@ async function _renderTuningList() {
             `<input type="checkbox" ${checked ? 'checked' : ''} class="rounded border-gray-600 bg-dark-700 text-accent">` +
             `<span class="flex-1">${esc(t.name)}</span>` +
             `<span class="tuning-count">${t.count}</span>`;
-        const cb = row.querySelector('input');
+        const cb = /** @type {HTMLInputElement} */ (row.querySelector('input'));
         cb.onchange = () => {
             const i = _libFilters.tunings.indexOf(t.name);
             if (cb.checked && i === -1) _libFilters.tunings.push(t.name);
@@ -1232,12 +1266,12 @@ function _updateLibFiltersBadge() {
 
 function _renderLibFilterDrawer() {
     _renderPillRow('filter-arrangements', _ARRANGEMENTS, 'arrHas', 'arrLacks');
-    _renderPillRow('filter-stems', _STEM_DEFS, 'stemsHas', 'stemsLacks', s => s.label);
+    _renderPillRow('filter-stems', _STEM_DEFS, 'stemsHas', 'stemsLacks', (/** @type {any} */ s) => s.label);
     _renderLyricsPill();
     // Stems section dimmed when format=psarc (no stems exist).
     const stemsSection = document.getElementById('filter-stems-section');
     if (stemsSection) {
-        const fmt = (document.getElementById('lib-format') || {}).value || '';
+        const fmt = /** @type {any} */ ((document.getElementById('lib-format') || {})).value || '';
         stemsSection.classList.toggle('opacity-40', fmt === 'psarc');
         stemsSection.classList.toggle('pointer-events-none', fmt === 'psarc');
     }
@@ -1278,7 +1312,7 @@ function _renderLibFilterChips() {
         const ariaLabel = `Remove filter: ${c.label}`;
         el.innerHTML =
             `${esc(c.label)}<button type="button" title="${esc(ariaLabel)}" aria-label="${esc(ariaLabel)}">×</button>`;
-        el.querySelector('button').onclick = () => {
+        /** @type {HTMLButtonElement} */ (el.querySelector('button')).onclick = () => {
             c.remove();
             _saveLibFilters();
             _renderLibFilterDrawer();
@@ -1292,13 +1326,14 @@ function _renderLibFilterChips() {
     }
 }
 
+/** @param {boolean} [force] */
 function toggleLibFilters(force) {
     const drawer = document.getElementById('lib-filter-drawer');
     const overlay = document.getElementById('lib-filter-overlay');
     if (!drawer) return;
     const open = force === undefined ? !drawer.classList.contains('open') : !!force;
     drawer.classList.toggle('open', open);
-    overlay.classList.toggle('hidden', !open);
+    /** @type {HTMLElement} */ (overlay).classList.toggle('hidden', !open);
     if (open) {
         _renderLibFilterDrawer();
         _renderTuningList();
@@ -1317,15 +1352,16 @@ function clearLibFilters() {
     loadLibrary(0);
 }
 
+/** @param {string} view */
 function setLibView(view) {
     libView = view;
     if (_LIB_VIEW_VALUES.has(view)) _writePersistedChoice(_LIB_VIEW_KEY, view);
-    document.getElementById('lib-grid').classList.toggle('hidden', view !== 'grid');
-    document.getElementById('lib-tree').classList.toggle('hidden', view !== 'tree');
+    /** @type {HTMLElement} */ (document.getElementById('lib-grid')).classList.toggle('hidden', view !== 'grid');
+    /** @type {HTMLElement} */ (document.getElementById('lib-tree')).classList.toggle('hidden', view !== 'tree');
     document.querySelectorAll('.lib-grid-ctrl').forEach(el => el.classList.toggle('hidden', view !== 'grid'));
     document.querySelectorAll('.lib-tree-ctrl').forEach(el => el.classList.toggle('hidden', view !== 'tree'));
-    document.getElementById('view-grid-btn').className = `px-3 py-2.5 text-sm transition ${view === 'grid' ? 'text-accent-light' : 'text-gray-600 hover:text-gray-400'}`;
-    document.getElementById('view-tree-btn').className = `px-3 py-2.5 text-sm transition ${view === 'tree' ? 'text-accent-light' : 'text-gray-600 hover:text-gray-400'}`;
+    /** @type {HTMLElement} */ (document.getElementById('view-grid-btn')).className = `px-3 py-2.5 text-sm transition ${view === 'grid' ? 'text-accent-light' : 'text-gray-600 hover:text-gray-400'}`;
+    /** @type {HTMLElement} */ (document.getElementById('view-tree-btn')).className = `px-3 py-2.5 text-sm transition ${view === 'tree' ? 'text-accent-light' : 'text-gray-600 hover:text-gray-400'}`;
     if (view !== 'grid') stopInfiniteScroll();
     _libEpoch++;
     // View toggle changes which container `_libNavItems` resolves
@@ -1335,6 +1371,7 @@ function setLibView(view) {
     loadLibrary();
 }
 
+/** @param {number} [page] */
 async function loadLibrary(page) {
     if (libView === 'grid') {
         await loadGridPage(page !== undefined ? page : currentPage);
@@ -1363,11 +1400,11 @@ function sortLibrary() {
     // page load can restore both. Both selects route through this
     // handler today; reading both is cheap and keeps the function
     // single-purpose.
-    const sortEl = document.getElementById('lib-sort');
+    const sortEl = /** @type {HTMLSelectElement | null} */ (document.getElementById('lib-sort'));
     if (sortEl && _LIB_SORT_VALUES.has(sortEl.value)) {
         _writePersistedChoice(_LIB_SORT_KEY, sortEl.value);
     }
-    const fmtEl = document.getElementById('lib-format');
+    const fmtEl = /** @type {HTMLSelectElement | null} */ (document.getElementById('lib-format'));
     if (fmtEl && _LIB_FORMAT_VALUES.has(fmtEl.value)) {
         _writePersistedChoice(_LIB_FORMAT_KEY, fmtEl.value);
     }
@@ -1383,10 +1420,10 @@ function sortLibrary() {
 
 async function loadGridPage(page = 0) {
     const myEpoch = _libEpoch;
-    const q = document.getElementById('lib-filter').value.trim();
-    const sort = document.getElementById('lib-sort').value;
-    const format = (document.getElementById('lib-format') || {}).value || '';
-    const params = new URLSearchParams({ q, page, size: PAGE_SIZE, sort });
+    const q = /** @type {HTMLInputElement} */ (document.getElementById('lib-filter')).value.trim();
+    const sort = /** @type {HTMLSelectElement} */ (document.getElementById('lib-sort')).value;
+    const format = /** @type {any} */ ((document.getElementById('lib-format') || {})).value || '';
+    const params = new URLSearchParams(/** @type {any} */ ({ q, page, size: PAGE_SIZE, sort }));
     if (format) params.set('format', format);
     _applyLibFiltersToParams(params);
     const resp = await fetch(`/api/library?${params}`);
@@ -1395,7 +1432,7 @@ async function loadGridPage(page = 0) {
 
     currentPage = page;
     const total = data.total || 0;
-    document.getElementById('lib-count').textContent = `${total} songs`;
+    /** @type {HTMLElement} */ (document.getElementById('lib-count')).textContent = `${total} songs`;
 
     renderGridCards(data.songs || [], 'lib-grid', page === 0 ? 'replace' : 'append');
 
@@ -1409,7 +1446,7 @@ function setupInfiniteScroll() {
         sentinel = document.createElement('div');
         sentinel.id = 'lib-grid-sentinel';
         sentinel.style.height = '1px';
-        document.getElementById('lib-grid').after(sentinel);
+        /** @type {HTMLElement} */ (document.getElementById('lib-grid')).after(sentinel);
     }
     stopInfiniteScroll();
     if (!_hasMore) return;
@@ -1430,6 +1467,7 @@ function stopInfiniteScroll() {
     }
 }
 
+/** @param {string} fmt @param {number} [stemCount] */
 function formatBadge(fmt, stemCount) {
     if (fmt === 'sloppak' && (stemCount || 0) > 1) {
         return `<span class="fmt-badge absolute top-2 right-2 px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-900/80 text-purple-200 border border-purple-700">STEMS</span>`;
@@ -1443,6 +1481,7 @@ function formatBadge(fmt, stemCount) {
     return `<span class="fmt-badge absolute top-2 right-2 px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-900/80 text-blue-200 border border-blue-700">PSARC</span>`;
 }
 
+/** @param {string} fmt @param {number} [stemCount] */
 function formatBadgeInline(fmt, stemCount) {
     if (fmt === 'sloppak' && (stemCount || 0) > 1) {
         return `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-900/60 text-purple-300">STEMS</span>`;
@@ -1456,9 +1495,10 @@ function formatBadgeInline(fmt, stemCount) {
     return `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-900/60 text-blue-300">PSARC</span>`;
 }
 
+/** @param {any[]} songs @param {string} [containerId] @param {string} [mode] */
 function renderGridCards(songs, containerId = 'lib-grid', mode = 'replace') {
     const grid = document.getElementById(containerId);
-    const html = songs.map(s => {
+    const html = songs.map((/** @type {any} */ s) => {
         const title = s.title || s.filename.replace(/_p\.psarc$/i, '').replace(/_/g, ' ');
         const artist = s.artist || '';
         const duration = s.duration ? formatTime(s.duration) : '';
@@ -1492,7 +1532,7 @@ function renderGridCards(songs, containerId = 'lib-grid', mode = 'replace') {
                     </div>
                 </div>
                 <div class="flex items-center flex-wrap gap-1.5 mt-3 text-xs">
-                    ${(s.arrangements || []).map(a =>
+                    ${(s.arrangements || []).map((/** @type {any} */ a) =>
                         `<span class="px-1.5 py-0.5 rounded ${
                             a.name === 'Lead' ? 'bg-red-900/40 text-red-300' :
                             a.name === 'Rhythm' ? 'bg-blue-900/40 text-blue-300' :
@@ -1509,9 +1549,9 @@ function renderGridCards(songs, containerId = 'lib-grid', mode = 'replace') {
         </div>`;
     }).join('');
     if (mode === 'append') {
-        grid.insertAdjacentHTML('beforeend', html);
+        /** @type {HTMLElement} */ (grid).insertAdjacentHTML('beforeend', html);
     } else {
-        grid.innerHTML = html;
+        /** @type {HTMLElement} */ (grid).innerHTML = html;
     }
     // Items list invalidation: any DOM mutation to the grid changes
     // the result of the next `_libNavItems` call.
@@ -1540,8 +1580,8 @@ function renderGridCards(songs, containerId = 'lib-grid', mode = 'replace') {
 
 async function loadTreeView() {
     if (!_treeStats) {
-        const q = document.getElementById('lib-filter').value.trim();
-        const format = (document.getElementById('lib-format') || {}).value || '';
+        const q = /** @type {HTMLInputElement} */ (document.getElementById('lib-filter')).value.trim();
+        const format = /** @type {any} */ ((document.getElementById('lib-format') || {})).value || '';
         const sp = new URLSearchParams();
         if (q) sp.set('q', q);
         if (format) sp.set('format', format);
@@ -1550,13 +1590,14 @@ async function loadTreeView() {
         const resp = await fetch(`/api/library/stats${qs ? '?' + qs : ''}`);
         _treeStats = await resp.json();
     }
-    const q = document.getElementById('lib-filter').value.trim();
+    const q = /** @type {HTMLInputElement} */ (document.getElementById('lib-filter')).value.trim();
     await renderTreeInto('lib-tree', 'lib-count', _treeStats, _treeLetter, q, false);
 }
 
 let _treePage = 0;
 const TREE_PAGE_SIZE = 50;
 
+/** @param {string} containerId @param {string} countId @param {any} stats @param {string} letter @param {string} q @param {boolean} favoritesOnly @param {number} [page] */
 async function renderTreeInto(containerId, countId, stats, letter, q, favoritesOnly, page) {
     if (page === undefined) page = favoritesOnly ? _favTreePage || 0 : _treePage;
     const container = document.getElementById(containerId);
@@ -1585,11 +1626,11 @@ async function renderTreeInto(containerId, countId, stats, letter, q, favoritesO
     if (letter) params.set('letter', letter);
     if (q) params.set('q', q);
     if (favoritesOnly) params.set('favorites', '1');
-    const format = (document.getElementById('lib-format') || {}).value || '';
+    const format = /** @type {any} */ ((document.getElementById('lib-format') || {})).value || '';
     if (format) params.set('format', format);
     if (!favoritesOnly) _applyLibFiltersToParams(params);
-    params.set('page', page);
-    params.set('size', TREE_PAGE_SIZE);
+    params.set('page', /** @type {any} */ (page));
+    params.set('size', /** @type {any} */ (TREE_PAGE_SIZE));
     const resp = await fetch(`/api/library/artists?${params}`);
     const data = await resp.json();
     const artists = data.artists || [];
@@ -1599,7 +1640,7 @@ async function renderTreeInto(containerId, countId, stats, letter, q, favoritesO
     let songCount = 0, artistCount = artists.length;
     for (const a of artists) songCount += a.song_count;
     const pageInfo = totalPages > 1 ? ` · Page ${page + 1} of ${totalPages}` : '';
-    document.getElementById(countId).textContent =
+    /** @type {HTMLElement} */ (document.getElementById(countId)).textContent =
         `${totalArtists} artists (${songCount} songs on this page)${pageInfo}`;
 
     // A previous Expand/Collapse-All click is persisted as '1'/'0' and
@@ -1610,7 +1651,7 @@ async function renderTreeInto(containerId, countId, stats, letter, q, favoritesO
     // other's state. Falsy / unset key → fall back to the existing
     // heuristic (open when there's an active search or few rows).
     const expandKey = favoritesOnly ? _FAV_TREE_EXPAND_KEY : _LIB_TREE_EXPAND_KEY;
-    const savedExpand = _readPersistedChoice(expandKey, _LIB_TREE_EXPAND_VALUES, null);
+    const savedExpand = _readPersistedChoice(expandKey, _LIB_TREE_EXPAND_VALUES, /** @type {any} */ (null));
     const forceArtistOpen = savedExpand === '1';
     const forceArtistClosed = savedExpand === '0';
 
@@ -1691,7 +1732,7 @@ async function renderTreeInto(containerId, countId, stats, letter, q, favoritesO
         html += '</div>';
     }
 
-    container.innerHTML = html;
+    /** @type {HTMLElement} */ (container).innerHTML = html;
     // Items list invalidation — see grid render counterpart.
     _bumpLibNavGeneration();
     // Re-apply the persisted selection. For the tree we also expand
@@ -1705,12 +1746,14 @@ async function renderTreeInto(containerId, countId, stats, letter, q, favoritesO
     _restoreLibSelection(container, screen, { scroll });
 }
 
+/** @param {number} p */
 function goTreePage(p) {
     _treePage = Math.max(0, p);
     loadTreeView();
-    document.getElementById('library-section').scrollIntoView({ behavior: 'smooth' });
+    /** @type {HTMLElement} */ (document.getElementById('library-section')).scrollIntoView({ behavior: 'smooth' });
 }
 
+/** @param {string} letter */
 function filterTreeLetter(letter) {
     _treeLetter = (_treeLetter === letter) ? '' : letter;
     _treePage = 0;
@@ -1718,6 +1761,7 @@ function filterTreeLetter(letter) {
     loadTreeView();
 }
 
+/** @param {string} containerId @param {boolean} expand @param {string} persistKey */
 function _toggleAllInTree(containerId, expand, persistKey) {
     // Scope the open/close to the named tree's container so toggling
     // Library doesn't flip the (offscreen) Favorites DOM and vice
@@ -1739,14 +1783,17 @@ function _toggleAllInTree(containerId, expand, persistKey) {
     _writePersistedChoice(persistKey, expand ? '1' : '0');
 }
 
+/** @param {boolean} expand */
 function toggleAllArtists(expand) {
     _toggleAllInTree('lib-tree', expand, _LIB_TREE_EXPAND_KEY);
 }
 
+/** @param {boolean} expand */
 function toggleAllFavoriteArtists(expand) {
     _toggleAllInTree('fav-tree', expand, _FAV_TREE_EXPAND_KEY);
 }
 
+/** @param {any} s */
 function esc(s) {
     const d = document.createElement('div');
     d.textContent = s;
@@ -1757,6 +1804,7 @@ function esc(s) {
 // quotes — fine for text-node interpolation but unsafe when the
 // result is used as an attribute value, where a literal `"` ends the
 // attribute early. Use `_escAttr` for any `attr="${...}"` site.
+/** @param {any} s */
 function _escAttr(s) {
     return esc(s == null ? '' : String(s))
         .replace(/"/g, '&quot;')
@@ -1767,6 +1815,7 @@ function _escAttr(s) {
 // `aria-expanded` on the header itself in sync so screen readers
 // announce the collapsed/expanded transition correctly. Used by
 // both the inline onclick (mouse) and the keyboard handlers.
+/** @param {Element | null} headerEl */
 function _toggleHeader(headerEl) {
     if (!headerEl) return;
     const parent = headerEl.parentElement;
@@ -1783,6 +1832,7 @@ function _toggleHeader(headerEl) {
 // mouse-click path also syncs the persistent `.selected` state —
 // keeps arrow-nav resuming from the last-clicked header rather than
 // from a stale highlight on a different element.
+/** @param {Element | null} el */
 function _onHeaderClick(el) {
     _toggleHeader(el);
     _setLibSelection(el, { focus: false });
@@ -1793,17 +1843,22 @@ let favView = 'grid';
 let favPage = 0;
 let _favTreeLetter = _readPersistedLetter(_FAV_TREE_LETTER_KEY);
 let _favTreePage = 0;
+/** @type {any} */
 let _favTreeStats = null;
+/** @type {any} */
 let _favDebounce = null;
 
+/** @param {string} filename @param {boolean} isFav */
 function heartBtn(filename, isFav) {
     return `<button data-fav="${encodeURIComponent(filename)}" class="fav-btn text-lg leading-none transition ${isFav ? 'text-red-500' : 'text-gray-600 hover:text-red-400'}" title="Toggle favorite">${isFav ? '&#9829;' : '&#9825;'}</button>`;
 }
 
+/** @param {any} song */
 function editBtn(song) {
     return `<button data-edit='${JSON.stringify({f:song.filename,t:song.title||'',a:song.artist||'',al:song.album||'',y:song.year||''}).replace(/'/g,"&#39;")}' class="edit-btn text-gray-600 hover:text-accent-light transition" title="Edit metadata"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg></button>`;
 }
 
+/** @param {string} filename */
 async function toggleFavorite(filename) {
     const resp = await fetch('/api/favorites/toggle', {
         method: 'POST',
@@ -1818,14 +1873,15 @@ async function toggleFavorite(filename) {
     return data.favorite;
 }
 
+/** @param {string} view */
 function setFavView(view) {
     favView = view;
-    document.getElementById('fav-grid').classList.toggle('hidden', view !== 'grid');
-    document.getElementById('fav-tree').classList.toggle('hidden', view !== 'tree');
+    /** @type {HTMLElement} */ (document.getElementById('fav-grid')).classList.toggle('hidden', view !== 'grid');
+    /** @type {HTMLElement} */ (document.getElementById('fav-tree')).classList.toggle('hidden', view !== 'tree');
     document.querySelectorAll('.fav-grid-ctrl').forEach(el => el.classList.toggle('hidden', view !== 'grid'));
     document.querySelectorAll('.fav-tree-ctrl').forEach(el => el.classList.toggle('hidden', view !== 'tree'));
-    document.getElementById('fav-view-grid-btn').className = `px-3 py-2.5 text-sm transition ${view === 'grid' ? 'text-accent-light' : 'text-gray-600 hover:text-gray-400'}`;
-    document.getElementById('fav-view-tree-btn').className = `px-3 py-2.5 text-sm transition ${view === 'tree' ? 'text-accent-light' : 'text-gray-600 hover:text-gray-400'}`;
+    /** @type {HTMLElement} */ (document.getElementById('fav-view-grid-btn')).className = `px-3 py-2.5 text-sm transition ${view === 'grid' ? 'text-accent-light' : 'text-gray-600 hover:text-gray-400'}`;
+    /** @type {HTMLElement} */ (document.getElementById('fav-view-tree-btn')).className = `px-3 py-2.5 text-sm transition ${view === 'tree' ? 'text-accent-light' : 'text-gray-600 hover:text-gray-400'}`;
     const pag = document.getElementById('fav-pagination');
     if (pag && view !== 'grid') pag.innerHTML = '';
     // Same reason as setLibView: dropping the items cache so the
@@ -1847,26 +1903,27 @@ function filterFavorites() {
 function sortFavorites() { favPage = 0; loadFavorites(); }
 
 async function loadFavGridPage(page = 0) {
-    const q = document.getElementById('fav-filter').value.trim();
-    const sort = document.getElementById('fav-sort').value;
+    const q = /** @type {HTMLInputElement} */ (document.getElementById('fav-filter')).value.trim();
+    const sort = /** @type {HTMLSelectElement} */ (document.getElementById('fav-sort')).value;
     favPage = page;
-    const params = new URLSearchParams({ q, page, size: PAGE_SIZE, sort, favorites: 1 });
+    const params = new URLSearchParams(/** @type {any} */ ({ q, page, size: PAGE_SIZE, sort, favorites: 1 }));
     const resp = await fetch(`/api/library?${params}`);
     const data = await resp.json();
     const totalPages = Math.ceil((data.total || 0) / PAGE_SIZE);
-    document.getElementById('fav-count').textContent =
+    /** @type {HTMLElement} */ (document.getElementById('fav-count')).textContent =
         `${data.total || 0} favorites · Page ${favPage + 1} of ${Math.max(1, totalPages)}`;
     renderGridCards(data.songs || [], 'fav-grid');
     renderFavPagination(totalPages);
 }
 
+/** @param {number} totalPages */
 function renderFavPagination(totalPages) {
     let pag = document.getElementById('fav-pagination');
     if (!pag) {
         pag = document.createElement('div');
         pag.id = 'fav-pagination';
         pag.className = 'flex items-center justify-center gap-2 py-6';
-        document.getElementById('fav-grid').after(pag);
+        /** @type {HTMLElement} */ (document.getElementById('fav-grid')).after(pag);
     }
     if (totalPages <= 1) { pag.innerHTML = ''; return; }
     let html = '';
@@ -1882,6 +1939,7 @@ function renderFavPagination(totalPages) {
     pag.innerHTML = html;
 }
 
+/** @param {number} p */
 function goFavPage(p) { loadFavGridPage(Math.max(0, p)); }
 
 async function loadFavTreeView() {
@@ -1889,12 +1947,13 @@ async function loadFavTreeView() {
         const resp = await fetch('/api/library/stats?favorites=1');
         _favTreeStats = await resp.json();
     }
-    const q = document.getElementById('fav-filter').value.trim();
+    const q = /** @type {HTMLInputElement} */ (document.getElementById('fav-filter')).value.trim();
     const letter = _favTreeLetter;
     // Reuse the tree renderer with fav-tree container and fav-count
     await renderTreeInto('fav-tree', 'fav-count', _favTreeStats, letter, q, true);
 }
 
+/** @param {string} letter */
 function filterFavTreeLetter(letter) {
     _favTreeLetter = (_favTreeLetter === letter) ? '' : letter;
     _favTreePage = 0;
@@ -1902,6 +1961,7 @@ function filterFavTreeLetter(letter) {
     loadFavTreeView();
 }
 
+/** @param {number} p */
 function goFavTreePage(p) {
     _favTreePage = Math.max(0, p);
     loadFavTreeView();
@@ -1911,10 +1971,10 @@ function goFavTreePage(p) {
 async function loadSettings() {
     const resp = await fetch('/api/settings');
     const data = await resp.json();
-    document.getElementById('dlc-path').value = data.dlc_dir || '';
-    document.getElementById('default-arrangement').value = data.default_arrangement || '';
-    document.getElementById('demucs-server-url').value = data.demucs_server_url || '';
-    const leftyEl = document.getElementById('setting-lefty');
+    /** @type {HTMLInputElement} */ (document.getElementById('dlc-path')).value = data.dlc_dir || '';
+    /** @type {HTMLSelectElement} */ (document.getElementById('default-arrangement')).value = data.default_arrangement || '';
+    /** @type {HTMLInputElement} */ (document.getElementById('demucs-server-url')).value = data.demucs_server_url || '';
+    const leftyEl = /** @type {HTMLInputElement | null} */ (document.getElementById('setting-lefty'));
     if (leftyEl) leftyEl.checked = highway.getLefty();
     // Restore master-difficulty slider from persisted value (defaults
     // to 100 when the key is absent — no behaviour change for users
@@ -1922,9 +1982,9 @@ async function loadSettings() {
     const masteryPct = typeof data.master_difficulty === 'number'
         ? Math.max(0, Math.min(100, data.master_difficulty))
         : 100;
-    const masterySlider = document.getElementById('mastery-slider');
+    const masterySlider = /** @type {HTMLInputElement | null} */ (document.getElementById('mastery-slider'));
     const masteryLabel = document.getElementById('mastery-label');
-    if (masterySlider) masterySlider.value = masteryPct;
+    if (masterySlider) masterySlider.value = /** @type {any} */ (masteryPct);
     if (masteryLabel) masteryLabel.textContent = masteryPct + '%';
     highway.setMastery(masteryPct / 100);
     // Route the loaded value through setAvOffsetMs so the highway's
@@ -1932,7 +1992,7 @@ async function loadSettings() {
     // module variable all pick it up consistently. Pass skipPersist
     // so we don't echo the loaded value back to the server.
     setAvOffsetMs(Number(data.av_offset_ms) || 0, /* skipPersist */ true);
-    const psarcPlatformEl = document.getElementById('psarc-platform');
+    const psarcPlatformEl = /** @type {HTMLSelectElement | null} */ (document.getElementById('psarc-platform'));
     if (psarcPlatformEl) psarcPlatformEl.value = data.psarc_platform || 'both';
     // Native folder picker — only present when running inside slopsmith-desktop.
     if (window.slopsmithDesktop && typeof window.slopsmithDesktop.pickDirectory === 'function') {
@@ -1949,7 +2009,9 @@ async function loadSettings() {
 // setAvOffsetMs without saving (skipPersist=true) to avoid an
 // echo-back round-trip.
 let _avOffsetMs = 0;
+/** @type {any} */
 let _avSaveDebounce = null;
+/** @param {number} ms @param {boolean} [skipPersist] */
 function setAvOffsetMs(ms, skipPersist) {
     _avOffsetMs = Number(ms) || 0;
     // Drive the highway's render-time shift. getTime() still returns
@@ -1958,10 +2020,10 @@ function setAvOffsetMs(ms, skipPersist) {
     // calibration.
     if (typeof highway !== 'undefined' && highway?.setAvOffset) highway.setAvOffset(_avOffsetMs);
     // Sync any visible Settings slider
-    const avSlider = document.getElementById('setting-av-offset');
-    if (avSlider) avSlider.value = _avOffsetMs;
+    const avSlider = /** @type {HTMLInputElement | null} */ (document.getElementById('setting-av-offset'));
+    if (avSlider) avSlider.value = /** @type {any} */ (_avOffsetMs);
     const avVal = document.getElementById('setting-av-offset-val');
-    if (avVal) avVal.textContent = Math.round(_avOffsetMs);
+    if (avVal) avVal.textContent = /** @type {any} */ (Math.round(_avOffsetMs));
     // Update the player HUD readout (hidden when offset = 0 to
     // avoid clutter; the keyboard shortcut is documented in the
     // Settings help text so it stays discoverable).
@@ -1988,6 +2050,7 @@ function _persistAvOffset() {
         }
     }, 400);
 }
+/** @param {number} delta */
 function nudgeAvOffsetMs(delta) {
     setAvOffsetMs(Math.max(-1000, Math.min(1000, _avOffsetMs + delta)));
 }
@@ -1997,7 +2060,7 @@ function nudgeAvOffsetMs(delta) {
 async function pickDlcFolder() {
     if (!window.slopsmithDesktop?.pickDirectory) return;
     const path = await window.slopsmithDesktop.pickDirectory();
-    if (path) document.getElementById('dlc-path').value = path;
+    if (path) /** @type {HTMLInputElement} */ (document.getElementById('dlc-path')).value = path;
 }
 
 async function saveSettings() {
@@ -2005,15 +2068,15 @@ async function saveSettings() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-            dlc_dir: document.getElementById('dlc-path').value.trim(),
-            default_arrangement: document.getElementById('default-arrangement').value,
-            demucs_server_url: document.getElementById('demucs-server-url').value.trim(),
+            dlc_dir: /** @type {HTMLInputElement} */ (document.getElementById('dlc-path')).value.trim(),
+            default_arrangement: /** @type {HTMLSelectElement} */ (document.getElementById('default-arrangement')).value,
+            demucs_server_url: /** @type {HTMLInputElement} */ (document.getElementById('demucs-server-url')).value.trim(),
             av_offset_ms: _avOffsetMs,
-            psarc_platform: document.getElementById('psarc-platform')?.value || 'both',
+            psarc_platform: /** @type {HTMLSelectElement | null} */ (document.getElementById('psarc-platform'))?.value || 'both',
         }),
     });
     const data = await resp.json();
-    document.getElementById('settings-status').textContent = data.message || data.error;
+    /** @type {HTMLElement} */ (document.getElementById('settings-status')).textContent = data.message || data.error;
 }
 
 // ── Settings export / import (slopsmith#113) ─────────────────────────────────
@@ -2040,7 +2103,7 @@ async function saveSettings() {
 // success. Failures are reported, never silenced.
 
 async function exportSettings() {
-    const status = document.getElementById('backup-status');
+    const status = /** @type {HTMLElement} */ (document.getElementById('backup-status'));
     status.textContent = 'Exporting...';
     try {
         const resp = await fetch('/api/settings/export');
@@ -2057,6 +2120,7 @@ async function exportSettings() {
         // verbatim as strings; that's how localStorage stores them, and
         // round-trip fidelity matters more than re-typing values that
         // were never typed in the first place.
+        /** @type {Record<string, string>} */
         const localStorageData = {};
         for (let i = 0; i < localStorage.length; i++) {
             const key = localStorage.key(i);
@@ -2086,13 +2150,14 @@ async function exportSettings() {
         URL.revokeObjectURL(url);
         status.textContent = `Exported ${filename}`;
     } catch (e) {
-        status.textContent = `Export failed: ${e.message}`;
+        status.textContent = `Export failed: ${/** @type {any} */ (e).message}`;
     }
 }
 
+/** @param {File} file */
 async function importSettings(file) {
     if (!file) return;
-    const status = document.getElementById('backup-status');
+    const status = /** @type {HTMLElement} */ (document.getElementById('backup-status'));
     if (!confirm('Import will overwrite settings present in the bundle (server config, browser preferences, and opted-in plugin data) and reload the page. Settings not in the bundle (e.g. from plugins installed after the export) are preserved. Continue?')) {
         status.textContent = 'Import cancelled';
         return;
@@ -2101,7 +2166,7 @@ async function importSettings(file) {
     try {
         bundle = JSON.parse(await file.text());
     } catch (e) {
-        status.textContent = `Import failed: not valid JSON (${e.message})`;
+        status.textContent = `Import failed: not valid JSON (${/** @type {any} */ (e).message})`;
         return;
     }
 
@@ -2115,7 +2180,7 @@ async function importSettings(file) {
         });
         data = await resp.json();
     } catch (e) {
-        status.textContent = `Import failed: ${e.message}`;
+        status.textContent = `Import failed: ${/** @type {any} */ (e).message}`;
         return;
     }
     // Two failure shapes to surface: our own validation handler
@@ -2154,7 +2219,7 @@ async function importSettings(file) {
             // Quota exceeded / private mode etc. Server side already
             // committed, so we surface the partial state rather than
             // pretending it succeeded.
-            status.textContent = `Server applied, but localStorage write failed: ${e.message}`;
+            status.textContent = `Server applied, but localStorage write failed: ${/** @type {any} */ (e).message}`;
             return;
         }
     }
@@ -2177,7 +2242,7 @@ async function importSettings(file) {
 //   3. Stream the returned zip to disk.
 
 function _diagIncludeFromUI() {
-    const v = (id) => document.getElementById(id)?.checked !== false;
+    const v = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id))?.checked !== false;
     return {
         system: v('diag-incl-system'),
         hardware: v('diag-incl-hardware'),
@@ -2188,7 +2253,7 @@ function _diagIncludeFromUI() {
 }
 
 function _diagRedactFromUI() {
-    const el = document.getElementById('diag-redact');
+    const el = /** @type {HTMLInputElement | null} */ (document.getElementById('diag-redact'));
     return el ? !!el.checked : true;
 }
 
@@ -2208,32 +2273,37 @@ const _DIAG_FILE_LABELS = {
     'client/ua.json':        { label: 'User agent',     desc: 'Browser, screen, page URL.' },
 };
 
+/** @param {number} n */
 function _formatBytes(n) {
     if (!n || n < 1024) return (n || 0) + ' B';
     if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
     return (n / (1024 * 1024)).toFixed(1) + ' MB';
 }
 
+/** @param {any} s */
 function _escapeHtml(s) {
-    return String(s || '').replace(/[&<>"']/g, c => ({
+    return String(s || '').replace(/[&<>"']/g, c => (/** @type {Record<string, string>} */ ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-    }[c]));
+    }))[c]);
 }
 
+/** @param {any} data */
 function _renderDiagPreview(data) {
     const m = data.manifest || {};
     const files = m.files || [];
+    /** @type {Record<string, any[]>} */
     const groups = { system: [], logs: [], client: [], plugins: [], other: [] };
     for (const f of files) {
         const top = (f.path || '').split('/')[0];
         (groups[top] || groups.other).push(f);
     }
-    const totalBytes = files.reduce((s, f) => s + (f.size || 0), 0);
+    const totalBytes = files.reduce((/** @type {number} */ s, /** @type {any} */ f) => s + (f.size || 0), 0);
     const include = _diagIncludeFromUI();
     const redact = _diagRedactFromUI();
 
     const sections = [];
     // Per-file `summary` (server-derived) → human one-liner.
+    /** @param {string} path @param {any} summary */
     function _summaryLine(path, summary) {
         if (!summary || typeof summary !== 'object') return '';
         if (path === 'system/plugins.json') {
@@ -2278,6 +2348,7 @@ function _renderDiagPreview(data) {
         return '';
     }
 
+    /** @param {string} title @param {any[]} list @param {string} [emptyHint] */
     function pushSection(title, list, emptyHint) {
         if (!list.length) {
             if (emptyHint) {
@@ -2285,8 +2356,8 @@ function _renderDiagPreview(data) {
             }
             return;
         }
-        const rows = list.map(f => {
-            const meta = _DIAG_FILE_LABELS[f.path] || { label: f.path, desc: '' };
+        const rows = list.map((/** @type {any} */ f) => {
+            const meta = /** @type {Record<string, any>} */ (_DIAG_FILE_LABELS)[f.path] || { label: f.path, desc: '' };
             const summary = _summaryLine(f.path, f.summary);
             const summaryHtml = summary
                 ? `<div class="text-accent-light text-[10px] mt-0.5">${summary}</div>`
@@ -2328,7 +2399,7 @@ function _renderDiagPreview(data) {
     const notesHtml = (m.notes || []).length
         ? `<div class="mb-3 bg-dark-600 border border-amber-500/30 rounded-lg p-2">
               <div class="text-amber-400 text-[10px] font-semibold uppercase mb-1">Notes</div>
-              ${(m.notes).map(n => `<div class="text-gray-300 text-[11px]">• ${_escapeHtml(n)}</div>`).join('')}
+              ${(m.notes).map((/** @type {any} */ n) => `<div class="text-gray-300 text-[11px]">• ${_escapeHtml(n)}</div>`).join('')}
            </div>`
         : '';
 
@@ -2375,7 +2446,7 @@ async function previewDiagnostics() {
         preview.classList.remove('hidden');
         status.textContent = 'Preview ready.';
     } catch (e) {
-        status.textContent = `Preview failed: ${e.message}`;
+        status.textContent = `Preview failed: ${/** @type {any} */ (e).message}`;
     }
 }
 
@@ -2405,7 +2476,7 @@ async function exportDiagnostics() {
             body: JSON.stringify(body),
         });
     } catch (e) {
-        status.textContent = `Export failed: ${e.message}`;
+        status.textContent = `Export failed: ${/** @type {any} */ (e).message}`;
         return;
     }
     if (!resp.ok) {
@@ -2430,17 +2501,18 @@ async function exportDiagnostics() {
         URL.revokeObjectURL(url);
         status.textContent = `Exported ${filename}`;
     } catch (e) {
-        status.textContent = `Export failed during download: ${e.message}`;
+        status.textContent = `Export failed during download: ${/** @type {any} */ (e).message}`;
     }
 }
 
+/** @param {FileList | File[]} fileList */
 async function uploadSongs(fileList) {
     if (!fileList || fileList.length === 0) return;
     const all = Array.from(fileList);
     // Optional UI element — only present when on the Settings screen.
     // The navbar entry triggers uploads from any screen, where these aren't.
     const status = document.getElementById('rescan-status');
-    const setStatus = (s) => { if (status) status.textContent = s; };
+    const setStatus = (/** @type {string} */ s) => { if (status) status.textContent = s; };
 
     // Client-side extension filter so we don't waste a round-trip on
     // clearly-invalid picks. The server validates again.
@@ -2467,12 +2539,13 @@ async function uploadSongs(fileList) {
 
     let uploaded = 0;
 
-    const postChunk = async (chunk, overwrite) => {
+    const postChunk = async (/** @type {File[]} */ chunk, /** @type {boolean} */ overwrite) => {
         const form = new FormData();
         for (const f of chunk) form.append('file', f);
         const url = '/api/songs/upload' + (overwrite ? '?overwrite=1' : '');
         const resp = await fetch(url, { method: 'POST', body: form });
         if (!resp.ok) {
+            /** @type {any} */
             let data = {};
             try { data = await resp.json(); } catch (_) {}
             // Whole-request rejection (DLC misconfig, payload too large, etc.).
@@ -2493,7 +2566,7 @@ async function uploadSongs(fileList) {
         try {
             results = await postChunk(chunk, false);
         } catch (e) {
-            for (const f of chunk) failures.push(`${f.name}: ${e.message}`);
+            for (const f of chunk) failures.push(`${f.name}: ${/** @type {any} */ (e).message}`);
             continue;
         }
 
@@ -2525,15 +2598,15 @@ async function uploadSongs(fileList) {
                 for (const c of conflicts) failures.push(`${c.filename}: skipped (already exists)`);
                 continue;
             }
-            const retryFiles = conflicts
+            const retryFiles = /** @type {File[]} */ (conflicts
                 .map(c => byName.get(c.filename))
-                .filter(Boolean);
+                .filter(Boolean));
             setStatus(`Overwriting ${retryFiles.length} file${retryFiles.length === 1 ? '' : 's'}...`);
             let retryResults;
             try {
                 retryResults = await postChunk(retryFiles, true);
             } catch (e) {
-                for (const f of retryFiles) failures.push(`${f.name}: ${e.message}`);
+                for (const f of retryFiles) failures.push(`${f.name}: ${/** @type {any} */ (e).message}`);
                 continue;
             }
             for (const r of retryResults) {
@@ -2562,15 +2635,18 @@ async function uploadSongs(fileList) {
     }
 }
 
+/** @type {any} */
 let _uploadScanPoller = null;
 
+/** @param {HTMLElement | null} statusEl */
 function _pollScanAndRefresh(statusEl) {
-    const setStatus = (s) => { if (statusEl) statusEl.textContent = s; };
+    const setStatus = (/** @type {string} */ s) => { if (statusEl) statusEl.textContent = s; };
     if (_uploadScanPoller) _uploadScanPoller.stop();
 
     const MAX_FAILURES = 5;
     const INTERVAL_MS = 1000;
     let stopped = false;
+    /** @type {any} */
     let timerId = null;
     let failures = 0;
     const stop = () => {
@@ -2610,7 +2686,7 @@ function _pollScanAndRefresh(statusEl) {
             failures++;
             if (failures >= MAX_FAILURES) {
                 stop();
-                setStatus(`Scan status unavailable: ${e.message || e}`);
+                setStatus(`Scan status unavailable: ${/** @type {any} */ (e).message || e}`);
                 return;
             }
         }
@@ -2620,8 +2696,8 @@ function _pollScanAndRefresh(statusEl) {
 }
 
 async function rescanLibrary() {
-    const btn = document.getElementById('btn-rescan');
-    const status = document.getElementById('rescan-status');
+    const btn = /** @type {HTMLButtonElement} */ (document.getElementById('btn-rescan'));
+    const status = /** @type {HTMLElement} */ (document.getElementById('rescan-status'));
     btn.disabled = true;
     btn.textContent = 'Scanning...';
     status.textContent = '';
@@ -2649,8 +2725,8 @@ async function rescanLibrary() {
 
 async function fullRescanLibrary() {
     if (!confirm('This will clear the entire library cache and re-scan all songs. This can take a long time with large libraries. Continue?')) return;
-    const btn = document.getElementById('btn-full-rescan');
-    const status = document.getElementById('rescan-status');
+    const btn = /** @type {HTMLButtonElement} */ (document.getElementById('btn-full-rescan'));
+    const status = /** @type {HTMLElement} */ (document.getElementById('rescan-status'));
     btn.disabled = true;
     btn.textContent = 'Clearing...';
     const resp = await fetch('/api/rescan/full', { method: 'POST' });
@@ -2677,9 +2753,9 @@ async function fullRescanLibrary() {
 
 // ── Plugin Updates ───────────────────────────────────────────────────────
 async function checkPluginUpdates() {
-    const btn = document.getElementById('btn-check-updates');
-    const status = document.getElementById('updates-status');
-    const list = document.getElementById('plugin-updates-list');
+    const btn = /** @type {HTMLButtonElement} */ (document.getElementById('btn-check-updates'));
+    const status = /** @type {HTMLElement} */ (document.getElementById('updates-status'));
+    const list = /** @type {HTMLElement} */ (document.getElementById('plugin-updates-list'));
     btn.disabled = true;
     btn.textContent = 'Checking...';
     status.textContent = '';
@@ -2710,6 +2786,7 @@ async function checkPluginUpdates() {
     btn.textContent = 'Check for Updates';
 }
 
+/** @param {string} pluginId @param {HTMLButtonElement} btn */
 async function updatePlugin(pluginId, btn) {
     btn.disabled = true;
     btn.textContent = 'Updating...';
@@ -2732,6 +2809,7 @@ async function updatePlugin(pluginId, btn) {
 // (searchCF, installCF, loginCF, searchUG, buildFromUG, etc.)
 
 // ── Retune ───────────────────────────────────────────────────────────────
+/** @param {string} filename @param {string} title @param {string} tuning @param {string} [target] */
 function retuneSong(filename, title, tuning, target) {
     target = target || 'E Standard';
     if (!confirm(`Convert "${title}" from ${tuning} to ${target}?`)) return;
@@ -2753,13 +2831,13 @@ function retuneSong(filename, title, tuning, target) {
     ws.onmessage = (ev) => {
         const msg = JSON.parse(ev.data);
         if (msg.progress !== undefined) {
-            document.getElementById('retune-bar').style.width = msg.progress + '%';
+            /** @type {HTMLElement} */ (document.getElementById('retune-bar')).style.width = msg.progress + '%';
         }
         if (msg.stage) {
-            document.getElementById('retune-stage').textContent = msg.stage;
+            /** @type {HTMLElement} */ (document.getElementById('retune-stage')).textContent = msg.stage;
         }
         if (msg.done) {
-            modal.querySelector('.bg-dark-700').innerHTML = `
+            /** @type {HTMLElement} */ (modal.querySelector('.bg-dark-700')).innerHTML = `
                 <div class="text-center">
                     <div class="text-3xl mb-3">✓</div>
                     <h3 class="text-lg font-bold text-white mb-1">Done!</h3>
@@ -2769,7 +2847,7 @@ function retuneSong(filename, title, tuning, target) {
                 </div>`;
         }
         if (msg.error) {
-            modal.querySelector('.bg-dark-700').innerHTML = `
+            /** @type {HTMLElement} */ (modal.querySelector('.bg-dark-700')).innerHTML = `
                 <div class="text-center">
                     <div class="text-3xl mb-3">✕</div>
                     <h3 class="text-lg font-bold text-red-400 mb-1">Failed</h3>
@@ -2780,7 +2858,7 @@ function retuneSong(filename, title, tuning, target) {
         }
     };
     ws.onerror = () => {
-        modal.querySelector('.bg-dark-700').innerHTML = `
+        /** @type {HTMLElement} */ (modal.querySelector('.bg-dark-700')).innerHTML = `
             <div class="text-center">
                 <p class="text-red-400 mb-4">Connection lost</p>
                 <button onclick="document.getElementById('retune-modal').remove()"
@@ -2790,7 +2868,7 @@ function retuneSong(filename, title, tuning, target) {
 }
 
 // ── Player ───────────────────────────────────────────────────────────────
-const audio = document.getElementById('audio');
+const audio = /** @type {HTMLAudioElement} */ (document.getElementById('audio'));
 let isPlaying = false;
 
 // In Slopsmith Desktop, WASAPI Exclusive Mode locks the audio device so Chromium
@@ -2798,6 +2876,7 @@ let isPlaying = false;
 // through the JUCE backing track player instead of the HTML5 <audio> element.
 window._juceMode = false;
 window._juceAudioUrl = null;
+/** @type {any} */
 const jucePlayer = {
     _timer: null,
     _pos: 0,
@@ -2834,7 +2913,7 @@ const jucePlayer = {
             console.warn('[jucePlayer] stopBacking failed:', err);
         }
     },
-    async seek(s) {
+    async seek(/** @type {number} */ s) {
         const prev = this._pos;
         this._pos = s;
         this._pollAt = performance.now();
@@ -2897,9 +2976,11 @@ let _resetJuceAudioShimChain = function () {};
 
     let chain = Promise.resolve();
     /** Same-tick pause + seek (Section Map): coalesce to one seek — no stopBacking before seek. */
+    /** @type {any} */
     let _juceShimBatch = null;
     let _juceShimBatchFlushScheduled = false;
     let _juceShimGen = 0;
+    /** @param {(gen: number) => any} fn */
     function enqueue(fn) {
         const gen = _juceShimGen;
         const p = chain.then(async () => {
@@ -2914,6 +2995,7 @@ let _resetJuceAudioShimChain = function () {};
     // forUpcomingPlay: caller will enqueue a play() right after, so don't
     // emit pause-state side effects for a wantsPause batch — play() will
     // overwrite them anyway.
+    /** @param {{ forUpcomingPlay?: boolean }} [opts] */
     function flushJuceShimBatchNow({ forUpcomingPlay = false } = {}) {
         _juceShimBatchFlushScheduled = false;
         const batch = _juceShimBatch;
@@ -2930,7 +3012,7 @@ let _resetJuceAudioShimChain = function () {};
                     await jucePlayer.pause();
                     if (gen !== _juceShimGen) return;
                     isPlaying = false;
-                    document.getElementById('btn-play').textContent = '▶ Play';
+                    /** @type {HTMLElement} */ (document.getElementById('btn-play')).textContent = '▶ Play';
                     const sm = window.slopsmith;
                     if (sm) {
                         sm.isPlaying = false;
@@ -2946,7 +3028,7 @@ let _resetJuceAudioShimChain = function () {};
                 await jucePlayer.pause();
                 if (gen !== _juceShimGen) return;
                 isPlaying = false;
-                document.getElementById('btn-play').textContent = '▶ Play';
+                /** @type {HTMLElement} */ (document.getElementById('btn-play')).textContent = '▶ Play';
                 const sm = window.slopsmith;
                 if (sm) {
                     sm.isPlaying = false;
@@ -2986,7 +3068,7 @@ let _resetJuceAudioShimChain = function () {};
     Object.defineProperty(audio, 'currentTime', {
         get() {
             if (window._juceMode) return jucePlayer.currentTime;
-            return ctDesc.get.call(this);
+            return /** @type {any} */ (ctDesc).get.call(this);
         },
         set(v) {
             if (window._juceMode) {
@@ -2996,7 +3078,7 @@ let _resetJuceAudioShimChain = function () {};
                 scheduleJuceShimBatchFlush();
                 return;
             }
-            ctDesc.set.call(this, v);
+            /** @type {any} */ (ctDesc).set.call(this, v);
         },
         configurable: true,
     });
@@ -3004,7 +3086,7 @@ let _resetJuceAudioShimChain = function () {};
     Object.defineProperty(audio, 'paused', {
         get() {
             if (window._juceMode) return !isPlaying;
-            return pausedDesc.get.call(this);
+            return /** @type {any} */ (pausedDesc).get.call(this);
         },
         configurable: true,
     });
@@ -3026,7 +3108,7 @@ let _resetJuceAudioShimChain = function () {};
                 const started = await jucePlayer.play();
                 if (gen !== _juceShimGen || !started) return;
                 isPlaying = true;
-                document.getElementById('btn-play').textContent = '⏸ Pause';
+                /** @type {HTMLElement} */ (document.getElementById('btn-play')).textContent = '⏸ Pause';
                 const sm = window.slopsmith;
                 if (sm) {
                     sm.isPlaying = true;
@@ -3060,6 +3142,7 @@ function _songEventPayload() {
 // once the previous seek + emit have completed. The generation token
 // lets session teardown invalidate queued seeks so they don't run against
 // the new player and emit a stale song:seek.
+/** @type {Promise<any>} */
 let _audioSeekChain = Promise.resolve();
 let _audioSeekGen = 0;
 function _resetAudioSeekState() {
@@ -3076,7 +3159,9 @@ function _resetAudioSeekState() {
 // _audioSeekChain forever (which would freeze every subsequent reposition
 // path: seekBy, loop-wrap, jump-fix, shimmed audio.currentTime).
 const _JUCE_SEEK_TIMEOUT_MS = 2000;
+/** @param {number} s */
 function _juceSeekWithTimeout(s) {
+    /** @type {any} */
     let timer;
     const seekP = jucePlayer.seek(s);
     const timeoutP = new Promise((_, reject) => {
@@ -3097,6 +3182,7 @@ function _juceSeekWithTimeout(s) {
 // session. Callers that need the actual landed position (because JUCE may
 // clamp or HTML5 may snap to the seekable range) should read `to` rather
 // than re-using the requested `s`.
+/** @param {number} s @param {string} [reason] */
 async function _audioSeek(s, reason) {
     // Single funnel for every audio repositioning. Emits song:seek so
     // plugins (notedetect detection-suppression during seek transients,
@@ -3145,10 +3231,11 @@ let currentFilename = '';
 // hang their surfaces off the same namespace without coordinating
 // load order.
 const _slopsmithExisting = (typeof window.slopsmith === 'object' && window.slopsmith !== null) ? window.slopsmith : null;
-window.slopsmith = Object.assign(new EventTarget(), {
+window.slopsmith = /** @type {any} */ (Object.assign(new EventTarget(), {
     currentSong: null,
     isPlaying: false,
     _navParams: {},
+    /** @param {string} screenId @param {any} [params] */
     navigate(screenId, params) {
         this._navParams = params || {};
         showScreen(screenId);
@@ -3158,23 +3245,27 @@ window.slopsmith = Object.assign(new EventTarget(), {
         this._navParams = {};
         return p;
     },
+    /** @param {string} event @param {any} [detail] */
     emit(event, detail) {
-        this.dispatchEvent(new CustomEvent(event, { detail }));
+        /** @type {any} */ (this).dispatchEvent(new CustomEvent(event, { detail }));
     },
-    on(event, fn, options) { this.addEventListener(event, fn, options); },
-    off(event, fn, options) { this.removeEventListener(event, fn, options); },
+    /** @param {string} event @param {any} fn @param {any} [options] */
+    on(event, fn, options) { /** @type {any} */ (this).addEventListener(event, fn, options); },
+    /** @param {string} event @param {any} fn @param {any} [options] */
+    off(event, fn, options) { /** @type {any} */ (this).removeEventListener(event, fn, options); },
     // Loop API — plugins should never reach for #btn-loop-* directly.
     // The script-scope `setLoop` and `clearLoop` are hoisted so these
     // method bodies resolve them lexically; `getLoop` reads the live
     // loopA/loopB bindings at call time.
+    /** @param {number} a @param {number} b */
     setLoop(a, b) { return setLoop(a, b); },
     clearLoop() { clearLoop(); },
     getLoop() { return { loopA, loopB }; },
-});
+}));
 if (_slopsmithExisting) {
     for (const key of Object.keys(_slopsmithExisting)) {
         if (!(key in window.slopsmith)) {
-            window.slopsmith[key] = _slopsmithExisting[key];
+            /** @type {any} */ (window.slopsmith)[key] = /** @type {any} */ (_slopsmithExisting)[key];
         }
     }
 }
@@ -3184,7 +3275,7 @@ if (_slopsmithExisting) {
 // owns the UI surface; this just hydrates audio.volume on boot.
 function _readSongVolume() {
     try {
-        const stored = parseFloat(localStorage.getItem('volume'));
+        const stored = parseFloat(/** @type {any} */ (localStorage.getItem('volume')));
         return Number.isFinite(stored) ? Math.min(100, Math.max(0, stored)) : 80;
     } catch (e) {
         return 80;
@@ -3192,6 +3283,7 @@ function _readSongVolume() {
 }
 audio.volume = _readSongVolume() / 100;
 
+/** @param {number} delta */
 function _adjustSongVolume(delta) {
     const audioApi = window.slopsmith?.audio;
     if (!audioApi) return;
@@ -3226,7 +3318,7 @@ audio.addEventListener('stalled', () => console.log('Audio stalled at', audio.cu
 audio.addEventListener('waiting', () => console.log('Audio waiting/buffering at', audio.currentTime.toFixed(1)));
 audio.addEventListener('ended', () => {
     console.log('Audio ended'); isPlaying = false;
-    document.getElementById('btn-play').textContent = '▶ Play';
+    /** @type {HTMLElement} */ (document.getElementById('btn-play')).textContent = '▶ Play';
     window.slopsmith.isPlaying = false;
     window.slopsmith.emit('song:ended', _songEventPayload());
 });
@@ -3241,8 +3333,10 @@ audio.addEventListener('pause', () => {
 });
 
 // Abort controller for cancelling pending requests when entering player
+/** @type {AbortController | null} */
 let artAbortController = null;
 
+/** @param {string} filename @param {number} [arrangement] */
 async function playSong(filename, arrangement) {
     console.log('playSong called:', filename);
 
@@ -3282,9 +3376,9 @@ async function playSong(filename, arrangement) {
     audio.pause();
     audio.src = '';
     isPlaying = false;
-    document.getElementById('btn-play').textContent = '▶ Play';
-    document.getElementById('speed-slider').value = 100;
-    document.getElementById('speed-label').textContent = '1.0x';
+    /** @type {HTMLElement} */ (document.getElementById('btn-play')).textContent = '▶ Play';
+    /** @type {HTMLInputElement} */ (document.getElementById('speed-slider')).value = /** @type {any} */ (100);
+    /** @type {HTMLElement} */ (document.getElementById('speed-label')).textContent = '1.0x';
     clearLoop();
 
     currentFilename = filename;
@@ -3299,15 +3393,16 @@ async function playSong(filename, arrangement) {
 
     // Wait for previous WebSocket to fully close before opening new one
     await new Promise(r => setTimeout(r, 500));
-    highway.init(document.getElementById('highway'));
+    highway.init(/** @type {HTMLCanvasElement} */ (document.getElementById('highway')));
 
     const arrParam = arrangement !== undefined ? `?arrangement=${arrangement}` : '';
     const wsUrl = `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws/highway/${decodeURIComponent(filename)}${arrParam}`;
     highway.connect(wsUrl);
     loadSavedLoops();
-    document.getElementById('quality-select').value = highway.getRenderScale();
+    /** @type {HTMLSelectElement} */ (document.getElementById('quality-select')).value = /** @type {any} */ (highway.getRenderScale());
 }
 
+/** @param {number} index */
 async function changeArrangement(index) {
     if (currentFilename) {
         const wasPlaying = isPlaying;
@@ -3332,7 +3427,7 @@ async function changeArrangement(index) {
         document.body.appendChild(overlay);
 
         // Set callback for when data is ready
-        highway._onReady = async () => {
+        /** @type {any} */ (highway)._onReady = async () => {
             const ol = document.getElementById('arr-loading');
             if (ol) ol.remove();
             const r = await _audioSeek(time, 'arrangement-restore');
@@ -3349,13 +3444,13 @@ async function changeArrangement(index) {
                 // sm.isPlaying = false, emit song:pause so plugins see the
                 // paused state.
                 if (wasPlaying) {
-                    document.getElementById('btn-play').textContent = '▶ Play';
+                    /** @type {HTMLElement} */ (document.getElementById('btn-play')).textContent = '▶ Play';
                     if (window.slopsmith) {
                         window.slopsmith.isPlaying = false;
                         window.slopsmith.emit('song:pause', _songEventPayload());
                     }
                 }
-                highway._onReady = null;
+                /** @type {any} */ (highway)._onReady = null;
                 return;
             }
             if (wasPlaying) {
@@ -3368,7 +3463,7 @@ async function changeArrangement(index) {
                     }
                 } else audio.play().then(() => { isPlaying = true; }).catch(() => {});
             }
-            highway._onReady = null;
+            /** @type {any} */ (highway)._onReady = null;
         };
 
         highway.reconnect(currentFilename, index);
@@ -3381,14 +3476,14 @@ async function togglePlay() {
         if (isPlaying) {
             await jucePlayer.pause();
             isPlaying = false;
-            document.getElementById('btn-play').textContent = '▶ Play';
+            /** @type {HTMLElement} */ (document.getElementById('btn-play')).textContent = '▶ Play';
             window.slopsmith.isPlaying = false;
             window.slopsmith.emit('song:pause', _songEventPayload());
         } else {
             const started = await jucePlayer.play();
             if (!started) return; // startBacking() failed — IPC error already logged
             isPlaying = true;
-            document.getElementById('btn-play').textContent = '⏸ Pause';
+            /** @type {HTMLElement} */ (document.getElementById('btn-play')).textContent = '⏸ Pause';
             window.slopsmith.isPlaying = true;
             window.slopsmith.emit('song:play', _songEventPayload());
         }
@@ -3396,25 +3491,27 @@ async function togglePlay() {
     }
     if (isPlaying) {
         audio.pause(); isPlaying = false;
-        document.getElementById('btn-play').textContent = '▶ Play';
+        /** @type {HTMLElement} */ (document.getElementById('btn-play')).textContent = '▶ Play';
     } else {
         audio.play(); isPlaying = true;
-        document.getElementById('btn-play').textContent = '⏸ Pause';
+        /** @type {HTMLElement} */ (document.getElementById('btn-play')).textContent = '⏸ Pause';
     }
 }
 
+/** @param {number} s */
 async function seekBy(s) {
     await _audioSeek(Math.max(0, _audioTime() + s), 'seek-by');
 }
+/** @param {any} v */
 function setSpeed(v) {
     if (window._juceMode) {
         audio.playbackRate = 1.0;
-        document.getElementById('speed-slider').value = 100;
-        document.getElementById('speed-label').textContent = '1.0x';
+        /** @type {HTMLInputElement} */ (document.getElementById('speed-slider')).value = /** @type {any} */ (100);
+        /** @type {HTMLElement} */ (document.getElementById('speed-label')).textContent = '1.0x';
         return;
     }
     audio.playbackRate = parseFloat(v);
-    document.getElementById('speed-label').textContent = parseFloat(v).toFixed(2) + 'x';
+    /** @type {HTMLElement} */ (document.getElementById('speed-label')).textContent = parseFloat(v).toFixed(2) + 'x';
 }
 // Master-difficulty slider (slopsmith#48). Persists partial via
 // /api/settings — the POST handler merges only the keys present, so
@@ -3424,7 +3521,9 @@ function setSpeed(v) {
 // oninput per pixel — doesn't flood the server with concurrent writes
 // to config.json. highway.setMastery() still fires every oninput so
 // the chart re-filters in real time; only disk persistence waits.
+/** @type {any} */
 let _masteryPersistTimer = null;
+/** @param {number} pct */
 function _persistMastery(pct) {
     if (_masteryPersistTimer) clearTimeout(_masteryPersistTimer);
     _masteryPersistTimer = setTimeout(() => {
@@ -3436,6 +3535,7 @@ function _persistMastery(pct) {
         }).catch(() => { /* best-effort — next setMastery() will retry */ });
     }, 300);
 }
+/** @param {any} v */
 function setMastery(v) {
     // Guard + clamp: v might be a slider string, a programmatic call
     // from a plugin, or a restored settings value with a bad shape.
@@ -3443,7 +3543,7 @@ function setMastery(v) {
     const parsed = parseInt(v, 10);
     if (!Number.isFinite(parsed)) return;
     const pct = Math.max(0, Math.min(100, parsed));
-    document.getElementById('mastery-label').textContent = pct + '%';
+    /** @type {HTMLElement} */ (document.getElementById('mastery-label')).textContent = pct + '%';
     highway.setMastery(pct / 100);
     _persistMastery(pct);
 }
@@ -3451,8 +3551,9 @@ function setMastery(v) {
 // The server omits the `phrases` message entirely for single-level
 // sources (GP imports, legacy sloppak), so hasPhraseData() is the
 // right signal to enable/disable the slider.
+/** @param {boolean} hasPhraseData */
 function _applyMasteryAvailability(hasPhraseData) {
-    const slider = document.getElementById('mastery-slider');
+    const slider = /** @type {HTMLInputElement | null} */ (document.getElementById('mastery-slider'));
     if (!slider) return;
     if (hasPhraseData) {
         slider.disabled = false;
@@ -3467,14 +3568,14 @@ if (window.slopsmith) {
     // event.detail (see EventTarget setup around line 699), so the
     // handler receives an Event, not the raw payload.
     window.slopsmith.on('song:ready', (e) => {
-        _applyMasteryAvailability(!!e.detail?.hasPhraseData);
+        _applyMasteryAvailability(!!(/** @type {CustomEvent} */ (e).detail)?.hasPhraseData);
         // Auto mode: re-evaluate the active renderer against the
         // newly-loaded song. The picker's current <option> value is the
         // source of truth here — localStorage is a persistence mirror
         // that can throw in private / sandboxed contexts, and the
         // picker already reflects fresh-install / post-cleanup
         // fallthroughs to 'auto' even when writes failed.
-        const sel = document.getElementById('viz-picker');
+        const sel = /** @type {HTMLSelectElement | null} */ (document.getElementById('viz-picker'));
         if (sel && sel.value === 'auto') _autoMatchViz();
     });
     // Highway signals when it's auto-reverted to the default renderer
@@ -3483,7 +3584,7 @@ if (window.slopsmith) {
     // the broken choice and the user doesn't hit the same failure on
     // next reload.
     window.slopsmith.on('viz:reverted', (e) => {
-        const sel = document.getElementById('viz-picker');
+        const sel = /** @type {HTMLSelectElement | null} */ (document.getElementById('viz-picker'));
         if (sel) sel.value = 'default';
         // Cancel any pending viz:renderer:ready label listener — the renderer
         // that was queued never became (or stayed) active.
@@ -3493,7 +3594,7 @@ if (window.slopsmith) {
         _setAutoVizLabel(null);
         try { localStorage.setItem('vizSelection', 'default'); } catch (_) {}
         console.warn(
-            `viz picker: reverted to default renderer (${e.detail?.reason || 'unknown'}).`
+            `viz picker: reverted to default renderer (${/** @type {CustomEvent} */ (e).detail?.reason || 'unknown'}).`
         );
     });
 }
@@ -3518,6 +3619,7 @@ if (window.slopsmith) {
 // silently fall back to the Classic 2D Highway and flash a single toast
 // so the user knows why their highway looks different. Cached so we don't
 // thrash the GPU with repeat throwaway-canvas creations.
+/** @type {boolean | null} */
 let _webgl2Probe = null;
 function _canRun3D() {
     if (_webgl2Probe !== null) return _webgl2Probe;
@@ -3592,13 +3694,13 @@ function _showPromotionNag() {
         <button type="button" data-act="dismiss" aria-label="Dismiss" style="background:transparent;color:#6b7280;border:none;font-size:18px;cursor:pointer;padding:0 4px;line-height:1;">×</button>
     `;
     wrap.addEventListener('click', (ev) => {
-        const btn = ev.target.closest('button[data-act]');
+        const btn = /** @type {HTMLElement} */ (ev.target).closest('button[data-act]');
         if (!btn) return;
-        const act = btn.dataset.act;
+        const act = /** @type {any} */ (btn).dataset.act;
         if (act === 'tour') {
             try {
-                if (window.slopsmithTour && typeof window.slopsmithTour.start === 'function') {
-                    window.slopsmithTour.start('highway_3d');
+                if (window.slopsmithTour && typeof /** @type {any} */ (window.slopsmithTour).start === 'function') {
+                    /** @type {any} */ (window.slopsmithTour).start('highway_3d');
                 }
             } catch (_) {}
         } else if (act === 'back') {
@@ -3630,7 +3732,7 @@ function _showWebGL2FallbackToast() {
         <button type="button" data-act="dismiss" aria-label="Dismiss" style="background:transparent;color:#6b7280;border:none;font-size:16px;cursor:pointer;padding:0 4px;line-height:1;">×</button>
     `;
     wrap.addEventListener('click', (ev) => {
-        if (ev.target.closest('button[data-act]')) wrap.remove();
+        if (/** @type {HTMLElement} */ (ev.target).closest('button[data-act]')) wrap.remove();
     });
     document.body.appendChild(wrap);
     setTimeout(() => { try { wrap.remove(); } catch (_) {} }, 8000);
@@ -3639,8 +3741,9 @@ function _showWebGL2FallbackToast() {
 // The "default" option in the dropdown is the built-in 2D highway that
 // lives inside createHighway(); selecting it calls setRenderer(null) which
 // restores the default renderer.
+/** @param {any} plugins */
 async function _populateVizPicker(plugins) {
-    const sel = document.getElementById('viz-picker');
+    const sel = /** @type {HTMLSelectElement | null} */ (document.getElementById('viz-picker'));
     if (!sel) return;
     // Clear any previously-appended plugin options so calling this
     // function more than once (e.g. from DevTools, or a hot-reloaded
@@ -3662,7 +3765,7 @@ async function _populateVizPicker(plugins) {
             console.warn('viz picker: /api/plugins fetch failed', e);
         }
     }
-    const vizPlugins = plugins.filter(p => p && p.type === 'visualization');
+    const vizPlugins = plugins.filter((/** @type {any} */ p) => p && p.type === 'visualization');
     // "default" is reserved for the built-in 2D renderer option and
     // "auto" is reserved for the Auto-mode entry — both already in the
     // <select>. A plugin with either id would collide: the
@@ -3679,7 +3782,7 @@ async function _populateVizPicker(plugins) {
         // likely means the script failed to load, or the plugin declared
         // itself as a viz without shipping the factory yet.
         const factoryName = 'slopsmithViz_' + p.id;
-        if (typeof window[factoryName] !== 'function') {
+        if (typeof (/** @type {any} */ (window))[factoryName] !== 'function') {
             console.warn(`viz picker: plugin '${p.id}' has type=visualization but ${factoryName} is not a function; skipping`);
             continue;
         }
@@ -3695,6 +3798,7 @@ async function _populateVizPicker(plugins) {
     // localStorage.getItem can itself throw when storage is blocked
     // (private mode, sandboxed iframes, some strict test runners);
     // fall back to null so the startup chain doesn't abort.
+    /** @type {string | null} */
     let saved = null;
     try { saved = localStorage.getItem('vizSelection'); }
     catch (e) { console.warn('viz picker: unable to read vizSelection', e); }
@@ -3735,11 +3839,11 @@ async function _populateVizPicker(plugins) {
 
     const savedMatches = saved && Array.from(sel.options).some(opt => opt.value === saved);
     if (savedMatches) {
-        sel.value = saved;
+        sel.value = /** @type {string} */ (saved);
         // 'default' needs no setViz — the highway already starts with
         // the built-in renderer. 'auto' runs setViz so _autoMatchViz
         // fires, though it's a no-op before the first song_info frame.
-        if (saved !== 'default') setViz(saved);
+        if (saved !== 'default') setViz(/** @type {string} */ (saved));
     } else if (saved) {
         // Saved selection references an option that no longer exists —
         // plugin uninstalled since last session, renamed, or the plugin
@@ -3777,6 +3881,7 @@ async function _populateVizPicker(plugins) {
     if (sel.value === 'auto') _autoMatchViz();
 }
 
+/** @param {string} id */
 function setViz(id) {
     // Helper: reset the UI and persisted selection to the built-in
     // "default" entry. Called whenever the requested viz can't be
@@ -3785,7 +3890,7 @@ function setViz(id) {
     // highway's active renderer stay in sync.
     const fallbackToDefault = () => {
         try { localStorage.setItem('vizSelection', 'default'); } catch (_) {}
-        const sel = document.getElementById('viz-picker');
+        const sel = /** @type {HTMLSelectElement | null} */ (document.getElementById('viz-picker'));
         if (sel) sel.value = 'default';
         highway.setRenderer(null);
     };
@@ -3801,7 +3906,7 @@ function setViz(id) {
 
     if (id === 'default' || !id) {
         try { localStorage.setItem('vizSelection', id || 'default'); } catch (_) {}
-        const _sel = document.getElementById('viz-picker');
+        const _sel = /** @type {HTMLSelectElement | null} */ (document.getElementById('viz-picker'));
         if (_sel) _sel.value = 'default';
         highway.setRenderer(null);
         return;
@@ -3823,7 +3928,7 @@ function setViz(id) {
         fallbackToDefault();
         return;
     }
-    const factory = window['slopsmithViz_' + id];
+    const factory = (/** @type {any} */ (window))['slopsmithViz_' + id];
     if (typeof factory !== 'function') {
         console.error(`viz picker: factory slopsmithViz_${id} not available`);
         fallbackToDefault();
@@ -3864,9 +3969,11 @@ function setViz(id) {
 // Resets to the base label when called with no argument (at evaluation start).
 // _autoVizBaseLabel is captured from the DOM on first call so the reset text
 // always matches the initial markup rather than a hardcoded duplicate.
+/** @type {any} */
 let _autoVizBaseLabel = null;
+/** @param {string | null} [resolvedText] */
 function _setAutoVizLabel(resolvedText) {
-    const opt = document.querySelector('#viz-picker option[value="auto"]');
+    const opt = /** @type {HTMLOptionElement | null} */ (document.querySelector('#viz-picker option[value="auto"]'));
     if (!opt) return;
     if (_autoVizBaseLabel === null) _autoVizBaseLabel = opt.text;
     opt.text = resolvedText != null ? `Auto \u2192 ${resolvedText}` : _autoVizBaseLabel;
@@ -3875,10 +3982,11 @@ function _setAutoVizLabel(resolvedText) {
 // Holds a cleanup function for the pending viz:renderer:ready listener
 // registered by _autoMatchViz(). Called at the start of each new evaluation
 // to remove any listener left over from the previous match cycle.
+/** @type {any} */
 let _cancelPendingAutoLabel = null;
 
 function _autoMatchViz() {
-    const sel = document.getElementById('viz-picker');
+    const sel = /** @type {HTMLSelectElement | null} */ (document.getElementById('viz-picker'));
     if (!sel) return;
     // Cancel any pending viz:renderer:ready listener from a previous match
     // cycle. The song may change before the previous renderer's async init
@@ -3912,7 +4020,7 @@ function _autoMatchViz() {
         .map(o => o.value)
         .filter(v => v !== 'auto' && v !== 'default');
     for (const id of candidateIds) {
-        const factory = window['slopsmithViz_' + id];
+        const factory = (/** @type {any} */ (window))['slopsmithViz_' + id];
         if (typeof factory !== 'function') continue;
         // If the factory statically declares contextType='webgl2', gate on
         // WebGL2 availability so a match never installs a renderer that'll
@@ -3952,7 +4060,7 @@ function _autoMatchViz() {
         if (hasSong) {
             const matchedOpt = Array.from(sel.options).find(o => o.value === id);
             const labelText = matchedOpt ? matchedOpt.text : id;
-            function _onReady() { if (sel.value === 'auto') _setAutoVizLabel(labelText); }
+            function _onReady() { if (/** @type {HTMLSelectElement} */ (sel).value === 'auto') _setAutoVizLabel(labelText); }
             window.slopsmith.on('viz:renderer:ready', _onReady, { once: true });
             _cancelPendingAutoLabel = () => window.slopsmith.off('viz:renderer:ready', _onReady);
         }
@@ -3975,35 +4083,38 @@ function _autoMatchViz() {
     }
 }
 
+/** @param {number} s */
 function formatTime(s) { return `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`; }
 
 // ── A-B Loop ────────────────────────────────────────────────────────────
+/** @type {number | null} */
 let loopA = null;
+/** @type {number | null} */
 let loopB = null;
 
 function setLoopStart() {
     loopA = _audioTime();
-    document.getElementById('btn-loop-a').className = 'px-3 py-1.5 bg-green-900/50 rounded-lg text-xs text-green-300 transition';
+    /** @type {HTMLElement} */ (document.getElementById('btn-loop-a')).className = 'px-3 py-1.5 bg-green-900/50 rounded-lg text-xs text-green-300 transition';
     updateLoopUI();
 }
 
 function setLoopEnd() {
     if (loopA === null) return;
     loopB = _audioTime();
-    if (loopB <= loopA) { loopB = null; return; }
-    document.getElementById('btn-loop-b').className = 'px-3 py-1.5 bg-green-900/50 rounded-lg text-xs text-green-300 transition';
+    if (/** @type {number} */ (loopB) <= loopA) { loopB = null; return; }
+    /** @type {HTMLElement} */ (document.getElementById('btn-loop-b')).className = 'px-3 py-1.5 bg-green-900/50 rounded-lg text-xs text-green-300 transition';
     updateLoopUI();
 }
 
 function clearLoop() {
     loopA = null;
     loopB = null;
-    document.getElementById('btn-loop-a').className = 'px-3 py-1.5 bg-dark-600 hover:bg-dark-500 rounded-lg text-xs text-gray-300 transition';
-    document.getElementById('btn-loop-b').className = 'px-3 py-1.5 bg-dark-600 hover:bg-dark-500 rounded-lg text-xs text-gray-300 transition';
-    document.getElementById('btn-loop-clear').classList.add('hidden');
-    document.getElementById('btn-loop-save').classList.add('hidden');
-    document.getElementById('loop-label').textContent = '';
-    document.getElementById('saved-loops').value = '';
+    /** @type {HTMLElement} */ (document.getElementById('btn-loop-a')).className = 'px-3 py-1.5 bg-dark-600 hover:bg-dark-500 rounded-lg text-xs text-gray-300 transition';
+    /** @type {HTMLElement} */ (document.getElementById('btn-loop-b')).className = 'px-3 py-1.5 bg-dark-600 hover:bg-dark-500 rounded-lg text-xs text-gray-300 transition';
+    /** @type {HTMLElement} */ (document.getElementById('btn-loop-clear')).classList.add('hidden');
+    /** @type {HTMLElement} */ (document.getElementById('btn-loop-save')).classList.add('hidden');
+    /** @type {HTMLElement} */ (document.getElementById('loop-label')).textContent = '';
+    /** @type {HTMLInputElement} */ (document.getElementById('saved-loops')).value = '';
 }
 
 // Resync #saved-loops + #btn-loop-delete with the currently-active
@@ -4013,7 +4124,7 @@ function clearLoop() {
 // loop). Without this sync, deleteSelectedLoop could target a stale
 // option that doesn't match the active loop.
 function _syncSavedLoopSelection() {
-    const sel = document.getElementById('saved-loops');
+    const sel = /** @type {HTMLSelectElement | null} */ (document.getElementById('saved-loops'));
     const delBtn = document.getElementById('btn-loop-delete');
     if (!sel || !delBtn) return;
     let selected = '';
@@ -4039,6 +4150,7 @@ function _syncSavedLoopSelection() {
 // (JUCE clamp / HTML5 snap > 50ms from A). On false, loopA/loopB are NOT
 // committed and the UI is not painted — the prior loop (if any) stays
 // active. Throws on invalid inputs.
+/** @param {number} a @param {number} b */
 async function setLoop(a, b) {
     const aNum = Number(a);
     const bNum = Number(b);
@@ -4052,8 +4164,8 @@ async function setLoop(a, b) {
     if (!r.completed || Math.abs(r.to - aNum) > 0.05) return false;
     loopA = aNum;
     loopB = bNum;
-    document.getElementById('btn-loop-a').className = 'px-3 py-1.5 bg-green-900/50 rounded-lg text-xs text-green-300 transition';
-    document.getElementById('btn-loop-b').className = 'px-3 py-1.5 bg-green-900/50 rounded-lg text-xs text-green-300 transition';
+    /** @type {HTMLElement} */ (document.getElementById('btn-loop-a')).className = 'px-3 py-1.5 bg-green-900/50 rounded-lg text-xs text-green-300 transition';
+    /** @type {HTMLElement} */ (document.getElementById('btn-loop-b')).className = 'px-3 py-1.5 bg-green-900/50 rounded-lg text-xs text-green-300 transition';
     updateLoopUI();
     // Sync the saved-loops dropdown so a plugin-driven setLoop call
     // surfaces the matching saved option (and Delete button) — otherwise
@@ -4064,24 +4176,24 @@ async function setLoop(a, b) {
 }
 
 function updateLoopUI() {
-    const label = document.getElementById('loop-label');
+    const label = /** @type {HTMLElement} */ (document.getElementById('loop-label'));
     const hasLoop = loopA !== null && loopB !== null;
     if (hasLoop) {
-        label.textContent = `${formatTime(loopA)} → ${formatTime(loopB)}`;
-        document.getElementById('btn-loop-clear').classList.remove('hidden');
-        document.getElementById('btn-loop-save').classList.remove('hidden');
+        label.textContent = `${formatTime(/** @type {number} */ (loopA))} → ${formatTime(/** @type {number} */ (loopB))}`;
+        /** @type {HTMLElement} */ (document.getElementById('btn-loop-clear')).classList.remove('hidden');
+        /** @type {HTMLElement} */ (document.getElementById('btn-loop-save')).classList.remove('hidden');
     } else if (loopA !== null) {
         label.textContent = `${formatTime(loopA)} → ?`;
-        document.getElementById('btn-loop-clear').classList.add('hidden');
-        document.getElementById('btn-loop-save').classList.add('hidden');
+        /** @type {HTMLElement} */ (document.getElementById('btn-loop-clear')).classList.add('hidden');
+        /** @type {HTMLElement} */ (document.getElementById('btn-loop-save')).classList.add('hidden');
     } else {
         label.textContent = '';
     }
 }
 
 async function loadSavedLoops() {
-    const sel = document.getElementById('saved-loops');
-    const delBtn = document.getElementById('btn-loop-delete');
+    const sel = /** @type {HTMLElement} */ (document.getElementById('saved-loops'));
+    const delBtn = /** @type {HTMLElement} */ (document.getElementById('btn-loop-delete'));
     if (!currentFilename) { sel.classList.add('hidden'); delBtn.classList.add('hidden'); return; }
 
     const resp = await fetch(`/api/loops?filename=${encodeURIComponent(decodeURIComponent(currentFilename))}`);
@@ -4099,10 +4211,11 @@ async function loadSavedLoops() {
     delBtn.classList.add('hidden');
 }
 
+/** @param {string} loopId */
 async function loadSavedLoop(loopId) {
-    const sel = document.getElementById('saved-loops');
+    const sel = /** @type {HTMLSelectElement} */ (document.getElementById('saved-loops'));
     const opt = sel.selectedOptions[0];
-    const delBtn = document.getElementById('btn-loop-delete');
+    const delBtn = /** @type {HTMLElement} */ (document.getElementById('btn-loop-delete'));
     if (!loopId || !opt?.dataset.start) {
         delBtn.classList.add('hidden');
         return;
@@ -4112,7 +4225,7 @@ async function loadSavedLoop(loopId) {
         // Pass raw strings — setLoop's Number() coercion is stricter than
         // parseFloat (rejects "12abc") so malformed dataset values throw
         // and fall into the catch instead of silently truncating.
-        ok = await setLoop(opt.dataset.start, opt.dataset.end);
+        ok = await setLoop(/** @type {any} */ (opt.dataset.start), /** @type {any} */ (opt.dataset.end));
     } catch (err) {
         // Malformed dataset (server returned bad data): treat the same as
         // a failed seek so the dropdown resyncs and we don't propagate an
@@ -4147,11 +4260,11 @@ async function saveCurrentLoop() {
         }),
     });
     await loadSavedLoops();
-    document.getElementById('btn-loop-save').classList.add('hidden');
+    /** @type {HTMLElement} */ (document.getElementById('btn-loop-save')).classList.add('hidden');
 }
 
 async function deleteSelectedLoop() {
-    const sel = document.getElementById('saved-loops');
+    const sel = /** @type {HTMLSelectElement} */ (document.getElementById('saved-loops'));
     const loopId = sel.value;
     if (!loopId) return;
     await fetch(`/api/loops/${loopId}`, { method: 'DELETE' });
@@ -4160,9 +4273,11 @@ async function deleteSelectedLoop() {
 }
 
 // ── Count-in click sound (Web Audio API) ────────────────────────────────
+/** @type {any} */
 let _audioCtx = null;
+/** @param {boolean} [high] */
 function playClick(high = false) {
-    if (!_audioCtx) _audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (!_audioCtx) _audioCtx = new (window.AudioContext || /** @type {any} */ (window).webkitAudioContext)();
     const osc = _audioCtx.createOscillator();
     const gain = _audioCtx.createGain();
     osc.connect(gain);
@@ -4176,12 +4291,14 @@ function playClick(high = false) {
 }
 
 let _countingIn = false;
+/** @type {any} */
 let _countOverlay = null;
 // Generation token so teardown can cancel an in-progress count-in. Each
 // startCountIn() captures the gen at entry; rewindStep, the loop-wrap
 // then-callback, and beginCount's tick all bail when their captured gen
 // no longer matches. Bumped by _cancelCountIn().
 let _countInGen = 0;
+/** @type {any} */
 let _countInTimer = null;
 let _countInRaf = 0;
 function _cancelCountIn() {
@@ -4192,6 +4309,7 @@ function _cancelCountIn() {
     if (_countInRaf) { cancelAnimationFrame(_countInRaf); _countInRaf = 0; }
 }
 
+/** @param {number} n */
 function showCountOverlay(n) {
     if (!_countOverlay) {
         _countOverlay = document.createElement('div');
@@ -4213,7 +4331,7 @@ async function startCountIn() {
     // teardown bumped the gen mid-flight via _cancelCountIn().
     const gen = _countInGen;
     if (window._juceMode) {
-        await jucePlayer.pause().catch((err) => console.error('[app] jucePlayer.pause error in count-in:', err));
+        await jucePlayer.pause().catch((/** @type {any} */ err) => console.error('[app] jucePlayer.pause error in count-in:', err));
     } else {
         audio.pause();
     }
@@ -4225,13 +4343,14 @@ async function startCountIn() {
     const fromTime = loopB;
     const toTime = loopA;
 
+    /** @param {number} now */
     function rewindStep(now) {
         if (gen !== _countInGen) return; // teardown mid-rewind
         const elapsed = now - rewindStart;
         const t = Math.min(elapsed / rewindDuration, 1);
         // Ease out quad
         const eased = 1 - (1 - t) * (1 - t);
-        const currentT = fromTime + (toTime - fromTime) * eased;
+        const currentT = /** @type {number} */ (fromTime) + (/** @type {number} */ (toTime) - /** @type {number} */ (fromTime)) * eased;
         highway.setTime(currentT);
         if (t < 1) {
             _countInRaf = requestAnimationFrame(rewindStep);
@@ -4240,7 +4359,7 @@ async function startCountIn() {
             // Rewind done — set final position and start count.
             // Await the JUCE seek so the engine has repositioned before
             // we start the click track (HTML5 path is synchronous).
-            _audioSeek(loopA, 'loop-wrap').then((r) => {
+            _audioSeek(/** @type {number} */ (loopA), 'loop-wrap').then((r) => {
                 if (gen !== _countInGen) return; // teardown during seek
                 // Abort the loop restart in two cases:
                 //   1. Cancelled (player torn down): don't beginCount on a
@@ -4253,7 +4372,7 @@ async function startCountIn() {
                 //      of sync.
                 // 50 ms tolerance: well within JUCE's normal seek precision
                 // but tight enough to catch a real rollback or no-op.
-                if (!r.completed || Math.abs(r.to - loopA) > 0.05) {
+                if (!r.completed || Math.abs(r.to - /** @type {number} */ (loopA)) > 0.05) {
                     // startCountIn paused audio at entry but left isPlaying
                     // alone — beginCount would have set it on resume. On
                     // abort, sync the transport: audio is paused, so
@@ -4262,7 +4381,7 @@ async function startCountIn() {
                     _countingIn = false;
                     if (isPlaying) {
                         isPlaying = false;
-                        document.getElementById('btn-play').textContent = '▶ Play';
+                        /** @type {HTMLElement} */ (document.getElementById('btn-play')).textContent = '▶ Play';
                         if (window.slopsmith) {
                             window.slopsmith.isPlaying = false;
                             window.slopsmith.emit('song:pause', _songEventPayload());
@@ -4286,7 +4405,7 @@ async function startCountIn() {
     _countInRaf = requestAnimationFrame(rewindStep);
 
     function beginCount() {
-        const bpm = highway.getBPM(loopA);
+        const bpm = highway.getBPM(/** @type {number} */ (loopA));
         const beatInterval = 60 / bpm;
         let count = 0;
 
@@ -4297,18 +4416,18 @@ async function startCountIn() {
                 hideCountOverlay();
                 _countingIn = false;
                 if (window._juceMode) {
-                    jucePlayer.play().then((started) => {
+                    jucePlayer.play().then((/** @type {any} */ started) => {
                         if (gen !== _countInGen) return; // teardown during play start
                         if (!started) return;
                         isPlaying = true;
-                        document.getElementById('btn-play').textContent = '⏸ Pause';
+                        /** @type {HTMLElement} */ (document.getElementById('btn-play')).textContent = '⏸ Pause';
                         window.slopsmith.isPlaying = true;
                         window.slopsmith.emit('song:play', _songEventPayload());
-                    }).catch((err) => console.error('[app] jucePlayer.play error:', err));
+                    }).catch((/** @type {any} */ err) => console.error('[app] jucePlayer.play error:', err));
                 } else {
                     audio.play();
                     isPlaying = true;
-                    document.getElementById('btn-play').textContent = '⏸ Pause';
+                    /** @type {HTMLElement} */ (document.getElementById('btn-play')).textContent = '⏸ Pause';
                 }
                 return;
             }
@@ -4329,10 +4448,10 @@ setInterval(() => {
         // JUCE end-of-track: HTML5 fires 'ended'; JUCE needs a manual check
         if (window._juceMode && isPlaying && ct >= dur) {
             isPlaying = false;
-            document.getElementById('btn-play').textContent = '▶ Play';
+            /** @type {HTMLElement} */ (document.getElementById('btn-play')).textContent = '▶ Play';
             window.slopsmith.isPlaying = false;
             window.slopsmith.emit('song:ended', _songEventPayload());
-            jucePlayer.pause().catch((err) => console.warn('[app] end-of-track pause error:', err));
+            jucePlayer.pause().catch((/** @type {any} */ err) => console.warn('[app] end-of-track pause error:', err));
         }
         // A-B loop: count-in then seek back to A
         else if (loopA !== null && loopB !== null && ct >= loopB) {
@@ -4349,7 +4468,7 @@ setInterval(() => {
             ct = lastAudioTime;
         }
         lastAudioTime = ct;
-        document.getElementById('hud-time').textContent = `${formatTime(ct)} / ${formatTime(dur)}`;
+        /** @type {HTMLElement} */ (document.getElementById('hud-time')).textContent = `${formatTime(ct)} / ${formatTime(dur)}`;
     }
     if (!_countingIn) highway.setTime(ct);
 }, 1000 / 60);
@@ -4402,6 +4521,7 @@ setInterval(() => {
 // This is useful for popup windows (e.g., splitscreen plugin) that need their
 // own keyboard shortcuts.
 
+/** @type {string | null} */
 let _shortcutWindowId = null;
 
 window.getShortcutWindowId = () => {
@@ -4418,15 +4538,19 @@ window.getShortcutWindowId = () => {
 // (e.g., splitscreen) to have their own keyboard shortcuts without collisions.
 
 class ShortcutPanel {
+    /** @param {string} id */
     constructor(id) {
         this.id = id;
+        /** @type {Map<string, any>} */
         this.shortcuts = new Map();
     }
-    
+
+    /** @param {string} key @param {string} scope */
     _compositeKey(key, scope) {
         return `${scope}::${key}`;
     }
-    
+
+    /** @param {any} options */
     registerShortcut(options) {
         const { key, description, scope = 'global', condition = null, handler, modifiers = null } = options;
         
@@ -4452,6 +4576,7 @@ class ShortcutPanel {
         this.shortcuts.set(compositeKey, { key, description, scope, condition, handler, modifiers });
     }
     
+    /** @param {string} key @param {string} scope */
     unregisterShortcut(key, scope) {
         return this.shortcuts.delete(this._compositeKey(key, scope));
     }
@@ -4467,7 +4592,9 @@ class ShortcutPanel {
 
 // Global panel management
 const _panels = new Map();
+/** @type {string | null} */
 let _activePanel = null;
+/** @type {string | null} */
 let _defaultPanel = null;
 
 // Create default panel on init
@@ -4478,7 +4605,7 @@ _activePanel = 'default';
 
 // ── Panel API ───────────────────────────────────────────────────────────────
 
-window.createShortcutPanel = (id) => {
+window.createShortcutPanel = (/** @type {string} */ id) => {
     if (_panels.has(id)) {
         console.warn(`createShortcutPanel: panel '${id}' already exists`);
         return _panels.get(id);
@@ -4488,7 +4615,7 @@ window.createShortcutPanel = (id) => {
     return panel;
 };
 
-window.setActiveShortcutPanel = (id) => {
+window.setActiveShortcutPanel = (/** @type {string} */ id) => {
     if (!_panels.has(id)) {
         console.error(`setActiveShortcutPanel: panel '${id}' does not exist`);
         return;
@@ -4496,7 +4623,7 @@ window.setActiveShortcutPanel = (id) => {
     _activePanel = id;
 };
 
-window.getActiveShortcutPanel = () => _activePanel;
+window.getActiveShortcutPanel = () => /** @type {string} */ (_activePanel);
 
 window.isInShortcutPanel = () => {
     return _activePanel !== 'default';
@@ -4509,7 +4636,7 @@ window.getGlobalShortcutContext = () => {
 
 // ── Shortcut registry (routes to active panel) ───────────────────────────────
 
-window.registerShortcut = (options) => {
+window.registerShortcut = (/** @type {any} */ options) => {
     const panelId = _activePanel || _defaultPanel || 'default';
     const panel = _panels.get(panelId);
     
@@ -4521,7 +4648,7 @@ window.registerShortcut = (options) => {
     panel.registerShortcut(options);
 };
 
-window.unregisterShortcut = (key, scope) => {
+window.unregisterShortcut = (/** @type {string} */ key, /** @type {string|undefined} */ scope) => {
     // Try the active panel first to preserve panel isolation; fall back to
     // other panels so a shortcut registered before a panel switch is still
     // removable.
@@ -4540,7 +4667,7 @@ window.unregisterShortcut = (key, scope) => {
     return false;
 };
 
-window.clearWindowShortcuts = (windowId) => {
+window.clearWindowShortcuts = (/** @type {string} */ windowId) => {
     // Remove all shortcuts registered for a specific window
     // This is for backward compatibility with window-specific shortcuts
     let removed = 0;
@@ -4561,12 +4688,13 @@ function _getCurrentContext() {
         windowId: window.getShortcutWindowId(),
         activePanel: _activePanel,
         isPlayer: currentScreen === 'player',
-        isLibrary: ['home', 'favorites'].includes(currentScreen),
+        isLibrary: ['home', 'favorites'].includes(/** @type {string} */ (currentScreen)),
         isSettings: currentScreen === 'settings',
         isPlugin: currentScreen?.startsWith('plugin-')
     };
 }
 
+/** @param {any} shortcut @param {any} ctx */
 function _isShortcutActive(shortcut, ctx) {
     if (shortcut.scope === 'global') return true;
     if (shortcut.scope === 'player' && ctx.isPlayer) return true;
@@ -4579,6 +4707,7 @@ function _isShortcutActive(shortcut, ctx) {
     return false;
 }
 
+/** @param {KeyboardEvent} e @param {any} modifiers */
 function _modifiersMatch(e, modifiers) {
     if (!modifiers) return true;
     if (modifiers.ctrl !== undefined && modifiers.ctrl !== e.ctrlKey) return false;
@@ -4591,7 +4720,7 @@ function _modifiersMatch(e, modifiers) {
 // Debug mode for keyboard shortcuts
 let _DEBUG_SHORTCUTS = false;
 
-window._setDebugShortcuts = (enabled) => {
+window._setDebugShortcuts = (/** @type {boolean} */ enabled) => {
     _DEBUG_SHORTCUTS = enabled;
     console.log(`[Shortcuts] Debug mode ${enabled ? 'ENABLED' : 'DISABLED'}`);
 };
@@ -4625,10 +4754,11 @@ window._testShortcut = (key, scope) => {
 
         const ctx = _getCurrentContext();
         const active = _isShortcutActive(shortcut, ctx);
+        /** @type {any} */
         let conditionMet = true;
         if (shortcut.condition) {
             try { conditionMet = !!shortcut.condition(); }
-            catch (err) { conditionMet = `threw: ${err.message}`; }
+            catch (err) { conditionMet = `threw: ${/** @type {any} */ (err).message}`; }
         }
         console.log(`Shortcut '${key}' [${resolvedScope}] [${panelId}]:`, {
             description: shortcut.description,
@@ -4875,6 +5005,7 @@ registerShortcut({
 });
 
 // ── Edit metadata modal ─────────────────────────────────────────────────
+/** @param {any} songData @param {any} [openerEl] */
 function openEditModal(songData, openerEl) {
     const artUrl = `/api/song/${encodeURIComponent(songData.f)}/art?t=${Date.now()}`;
     const modal = document.createElement('div');
@@ -4897,7 +5028,7 @@ function openEditModal(songData, openerEl) {
     const _emActive = document.querySelector('.screen.active');
     const _emLast = (_lastLibSelected && document.body.contains(_lastLibSelected)
         && _emActive && _emActive.contains(_lastLibSelected)) ? _lastLibSelected : null;
-    modal._opener = (openerEl && document.body.contains(openerEl)) ? openerEl : _emLast;
+    /** @type {any} */ (modal)._opener = (openerEl && document.body.contains(openerEl)) ? openerEl : _emLast;
     modal.innerHTML = `
         <div class="bg-dark-700 border border-gray-700 rounded-2xl p-6 w-full max-w-md mx-4 shadow-2xl">
             <h3 class="text-lg font-bold text-white mb-4">Edit Song</h3>
@@ -4947,7 +5078,7 @@ function openEditModal(songData, openerEl) {
     // field — most edits are correcting spelling there. Caret-end
     // selection so the user can keep typing rather than overtype the
     // current value.
-    const titleInput = document.getElementById('edit-title');
+    const titleInput = /** @type {HTMLInputElement | null} */ (document.getElementById('edit-title'));
     if (titleInput) {
         titleInput.focus({ preventScroll: true });
         try {
@@ -4961,21 +5092,21 @@ function openEditModal(songData, openerEl) {
     _trapFocusInModal(modal);
 
     // Click on art triggers file input
-    document.getElementById('edit-art-wrapper').addEventListener('click', () => {
-        document.getElementById('edit-art-file').click();
+    /** @type {HTMLElement} */ (document.getElementById('edit-art-wrapper')).addEventListener('click', () => {
+        /** @type {HTMLElement} */ (document.getElementById('edit-art-file')).click();
     });
 
     const deleteBtn = modal.querySelector('[data-delete-filename]');
     if (deleteBtn) {
         deleteBtn.addEventListener('click', () => {
-            deleteSongFromModal(deleteBtn.dataset.deleteFilename);
+            deleteSongFromModal(/** @type {any} */ (deleteBtn).dataset.deleteFilename);
         });
     }
 
     // Close on backdrop click or Cancel button; restore focus to opener.
     modal.addEventListener('click', (e) => {
-        if (e.target === modal || e.target.closest('[data-edit-close]')) {
-            const opener = modal._opener;
+        if (e.target === modal || /** @type {HTMLElement} */ (e.target).closest('[data-edit-close]')) {
+            const opener = /** @type {any} */ (modal)._opener;
             modal.remove();
             const focusTarget = (opener && document.body.contains(opener)) ? opener
                 : (_lastLibSelected && document.body.contains(_lastLibSelected) ? _lastLibSelected : null);
@@ -4984,15 +5115,17 @@ function openEditModal(songData, openerEl) {
     });
 }
 
+/** @param {HTMLInputElement} input */
 function previewEditArt(input) {
     if (!input.files || !input.files[0]) return;
     const reader = new FileReader();
     reader.onload = (e) => {
-        document.getElementById('edit-art-preview').src = e.target.result;
+        /** @type {HTMLImageElement} */ (document.getElementById('edit-art-preview')).src = /** @type {any} */ (/** @type {FileReader} */ (e.target).result);
     };
     reader.readAsDataURL(input.files[0]);
 }
 
+/** @param {string} encodedFilename */
 async function saveEditModal(encodedFilename) {
     const filename = decodeURIComponent(encodedFilename);
 
@@ -5001,28 +5134,28 @@ async function saveEditModal(encodedFilename) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-            title: document.getElementById('edit-title').value.trim(),
-            artist: document.getElementById('edit-artist').value.trim(),
-            album: document.getElementById('edit-album').value.trim(),
+            title: /** @type {HTMLInputElement} */ (document.getElementById('edit-title')).value.trim(),
+            artist: /** @type {HTMLInputElement} */ (document.getElementById('edit-artist')).value.trim(),
+            album: /** @type {HTMLInputElement} */ (document.getElementById('edit-album')).value.trim(),
         }),
     });
 
     // Upload art if changed
-    const fileInput = document.getElementById('edit-art-file');
+    const fileInput = /** @type {HTMLInputElement} */ (document.getElementById('edit-art-file'));
     if (fileInput.files && fileInput.files[0]) {
         const reader = new FileReader();
         reader.onload = async (e) => {
             await fetch(`/api/song/${encodeURIComponent(filename)}/art/upload`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ image: e.target.result }),
+                body: JSON.stringify({ image: /** @type {FileReader} */ (e.target).result }),
             });
         };
         reader.readAsDataURL(fileInput.files[0]);
     }
 
     const modal = document.getElementById('edit-modal');
-    const opener = modal ? modal._opener : null;
+    const opener = modal ? /** @type {any} */ (modal)._opener : null;
     if (modal) modal.remove();
     // Restore focus to the entry the modal was opened from so subsequent
     // keyboard navigation resumes correctly (same as Esc / Cancel paths).
@@ -5035,8 +5168,9 @@ async function saveEditModal(encodedFilename) {
     else loadLibrary();
 }
 
+/** @param {string} filename */
 async function deleteSongFromModal(filename) {
-    const title = (document.getElementById('edit-title')?.value || filename).trim();
+    const title = (/** @type {HTMLInputElement | null} */ (document.getElementById('edit-title'))?.value || filename).trim();
     const ok = await _confirmDialog({
         title: 'Remove from library?',
         body: `<p class="text-sm text-gray-300">Remove <span class="font-semibold text-white">${_escAttr(title)}</span> from your library?</p>
@@ -5050,7 +5184,7 @@ async function deleteSongFromModal(filename) {
     try {
         resp = await fetch(`/api/song/${encodeURIComponent(filename)}`, { method: 'DELETE' });
     } catch (e) {
-        alert(`Delete failed: ${e.message}`);
+        alert(`Delete failed: ${/** @type {any} */ (e).message}`);
         return;
     }
     if (!resp.ok) {
@@ -5088,6 +5222,7 @@ async function deleteSongFromModal(filename) {
     // Main library grid view: DOM removal above is sufficient.
 }
 
+/** @param {string} filename */
 function _removeLibCardsForFilename(filename) {
     // The grid uses data-play="<encoded filename>" on each card; the
     // tree's song rows use the same attribute. encodeURIComponent
@@ -5118,7 +5253,7 @@ function _removeLibCardsForFilename(filename) {
 // Delegated click handlers
 document.addEventListener('click', e => {
     // Edit button
-    const edit = e.target.closest('.edit-btn');
+    const edit = /** @type {any} */ (/** @type {HTMLElement} */ (e.target).closest('.edit-btn'));
     if (edit) {
         e.stopPropagation();
         const entry = edit.closest('[data-play]');
@@ -5126,14 +5261,14 @@ document.addEventListener('click', e => {
         return;
     }
     // Favorite button
-    const fav = e.target.closest('.fav-btn');
+    const fav = /** @type {any} */ (/** @type {HTMLElement} */ (e.target).closest('.fav-btn'));
     if (fav) {
         e.stopPropagation();
         toggleFavorite(decodeURIComponent(fav.dataset.fav));
         return;
     }
     // Retune button
-    const btn = e.target.closest('.retune-btn');
+    const btn = /** @type {any} */ (/** @type {HTMLElement} */ (e.target).closest('.retune-btn'));
     if (btn) {
         e.stopPropagation();
         retuneSong(btn.dataset.retune, decodeURIComponent(btn.dataset.title), btn.dataset.tuning, btn.dataset.target || 'E Standard');
@@ -5148,8 +5283,8 @@ document.addEventListener('click', e => {
     // action. Known action buttons (.fav-btn, .edit-btn, .retune-btn)
     // already return early via stopPropagation() above; this catches
     // any remaining button that bubbles through.
-    const card = e.target.closest('[data-play]');
-    if (card && !e.target.closest('button')) {
+    const card = /** @type {any} */ (/** @type {HTMLElement} */ (e.target).closest('[data-play]'));
+    if (card && !(/** @type {HTMLElement} */ (e.target).closest('button'))) {
         _setLibSelection(card, { focus: false });
         playSong(card.dataset.play);
     }
@@ -5180,6 +5315,7 @@ function hideScanBanner() {
     if (el) el.remove();
 }
 
+/** @type {any} */
 let _scanPollId = null;
 
 async function pollScanStatus() {
@@ -5238,8 +5374,9 @@ async function checkScanAndLoad() {
 }
 
 // ── Plugin loader ───────────────────────────────────────────────────────
+/** @param {boolean} loading @param {string} [message] */
 function setPluginLoadingState(loading, message) {
-    console.log('[slopsmith] setPluginLoadingState', loading, message, new Error().stack.split('\n')[2]);
+    console.log('[slopsmith] setPluginLoadingState', loading, message, /** @type {string} */ (new Error().stack).split('\n')[2]);
     const navContainer = document.getElementById('nav-plugins');
     const mobileNavContainer = document.getElementById('mobile-nav-plugins');
     const settingsArea = document.getElementById('plugin-settings-area');
@@ -5262,6 +5399,7 @@ function _makeTimeoutStatus() {
     return { running: false, phase: 'timeout', message: 'Plugin startup timed out', error: null, current_plugin: '', loaded: 0, total: 0 };
 }
 
+/** @param {number} timeoutMs */
 async function _waitViaSSE(timeoutMs) {
     if (typeof EventSource === 'undefined') return null;
     // Must exceed the server's _SSE_KA_INTERVAL (15 s) — keepalives are data
@@ -5271,12 +5409,13 @@ async function _waitViaSSE(timeoutMs) {
     const MSG_DEADLINE_MS = 20000;
     return new Promise((resolve) => {
         let resolved = false;
+        /** @type {any} */
         let msgDeadlineTimer = null;
         const armDeadline = () => {
             clearTimeout(msgDeadlineTimer);
             msgDeadlineTimer = setTimeout(() => done(null), MSG_DEADLINE_MS);
         };
-        const done = (result) => {
+        const done = (/** @type {any} */ result) => {
             if (resolved) return;
             resolved = true;
             clearTimeout(timer);
@@ -5308,6 +5447,7 @@ async function _waitViaSSE(timeoutMs) {
     });
 }
 
+/** @param {number} timeoutMs */
 async function _waitViaPolling(timeoutMs) {
     const start = Date.now();
     let last = null;
@@ -5401,18 +5541,19 @@ async function loadPlugins() {
             loadedScripts = new Map();
             window.slopsmith._loadedPluginScripts = loadedScripts;
         }
-        const _removePluginScriptTags = (pluginId) => {
+        const _removePluginScriptTags = (/** @type {string} */ pluginId) => {
             // Filter via dataset rather than a CSS attribute selector —
             // CSS.escape is not universally available, and plugin IDs
             // aren't constrained server-side.
             document.querySelectorAll('script[data-plugin-id]').forEach((s) => {
-                if (s.dataset.pluginId === pluginId) s.remove();
+                if (/** @type {HTMLElement} */ (s).dataset.pluginId === pluginId) s.remove();
             });
         };
+        /** @type {Map<string, Element>} */
         const existingSettingsByPluginId = new Map();
         if (settingsContainer) {
             for (const child of settingsContainer.children) {
-                const pid = child.dataset ? child.dataset.pluginId : null;
+                const pid = /** @type {any} */ (child).dataset ? /** @type {any} */ (child).dataset.pluginId : null;
                 if (pid) existingSettingsByPluginId.set(pid, child);
             }
         }
@@ -5438,11 +5579,11 @@ async function loadPlugins() {
         // Clear plugin-owned containers, but keep already-hydrated plugins'
         // settings / screen DOM. Nav links carry no per-plugin script state,
         // so always rebuild them.
-        navContainer.innerHTML = '';
-        mobileNavContainer.innerHTML = '<span class="text-xs text-gray-600 uppercase tracking-wider">Plugins</span>';
+        /** @type {HTMLElement} */ (navContainer).innerHTML = '';
+        /** @type {HTMLElement} */ (mobileNavContainer).innerHTML = '<span class="text-xs text-gray-600 uppercase tracking-wider">Plugins</span>';
         if (settingsContainer) {
             [...settingsContainer.children].forEach((el) => {
-                const pid = el.dataset ? el.dataset.pluginId : null;
+                const pid = /** @type {any} */ (el).dataset ? /** @type {any} */ (el).dataset.pluginId : null;
                 if (!pid || !alreadyHydrated.has(pid)) el.remove();
             });
         }
@@ -5450,7 +5591,7 @@ async function loadPlugins() {
             // dataset.pluginId is the source of truth (set on injection);
             // the id-prefix fallback covers screens injected before this
             // change shipped — both forms strip a single leading "plugin-".
-            const pid = (el.dataset && el.dataset.pluginId)
+            const pid = (/** @type {any} */ (el).dataset && /** @type {any} */ (el).dataset.pluginId)
                 || el.id.replace(/^plugin-/, '');
             if (!alreadyHydrated.has(pid)) el.remove();
         });
@@ -5464,7 +5605,7 @@ async function loadPlugins() {
         }
 
         // Build plugin dropdown for desktop nav
-        const navPlugins = plugins.filter(p => p.nav);
+        const navPlugins = plugins.filter((/** @type {any} */ p) => p.nav);
         if (navPlugins.length > 0) {
             const dropdown = document.createElement('div');
             dropdown.className = 'relative';
@@ -5474,12 +5615,12 @@ async function loadPlugins() {
                     <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                 </button>
                 <div class="hidden absolute top-full left-0 mt-2 bg-dark-800 border border-gray-700 rounded-xl shadow-xl py-2 min-w-[180px] z-50" id="plugin-dropdown"></div>`;
-            navContainer.appendChild(dropdown);
-            const ddMenu = dropdown.querySelector('#plugin-dropdown');
+            /** @type {HTMLElement} */ (navContainer).appendChild(dropdown);
+            const ddMenu = /** @type {HTMLElement} */ (dropdown.querySelector('#plugin-dropdown'));
 
             // Close dropdown when clicking outside
             document.addEventListener('click', (e) => {
-                if (!dropdown.contains(e.target)) ddMenu.classList.add('hidden');
+                if (!dropdown.contains(/** @type {Node} */ (e.target))) ddMenu.classList.add('hidden');
             });
 
             for (const plugin of navPlugins) {
@@ -5496,8 +5637,8 @@ async function loadPlugins() {
                 ma.href = '#';
                 ma.className = 'text-gray-400 hover:text-white pl-4 text-sm';
                 ma.textContent = plugin.nav.label;
-                ma.onclick = (e) => { e.preventDefault(); showScreen(screenId); ma.closest('#mobile-menu').classList.add('hidden'); window.slopsmithDemoTrack?.('event/plugin-open/' + plugin.id); };
-                mobileNavContainer.appendChild(ma);
+                ma.onclick = (e) => { e.preventDefault(); showScreen(screenId); /** @type {HTMLElement} */ (ma.closest('#mobile-menu')).classList.add('hidden'); window.slopsmithDemoTrack?.('event/plugin-open/' + plugin.id); };
+                /** @type {HTMLElement} */ (mobileNavContainer).appendChild(ma);
             }
         }
 
@@ -5517,8 +5658,8 @@ async function loadPlugins() {
                 screenDiv.dataset.pluginId = plugin.id;
                 screenDiv.dataset.pluginVersion = plugin.version || '';
                 // Insert before the player screen
-                const player = document.getElementById('player');
-                player.parentNode.insertBefore(screenDiv, player);
+                const player = /** @type {HTMLElement} */ (document.getElementById('player'));
+                /** @type {ParentNode} */ (player.parentNode).insertBefore(screenDiv, player);
 
                 const htmlResp = await fetch(`/api/plugins/${plugin.id}/screen.html`);
                 screenDiv.innerHTML = await htmlResp.text();
@@ -5643,7 +5784,7 @@ async function loadPlugins() {
                         newScript.setAttribute(attr.name, attr.value);
                     }
                     newScript.textContent = oldScript.textContent;
-                    oldScript.parentNode.replaceChild(newScript, oldScript);
+                    /** @type {ParentNode & Node} */ (oldScript.parentNode).replaceChild(newScript, oldScript);
                 });
 
             }
@@ -5656,7 +5797,7 @@ async function loadPlugins() {
                     // remove the prior <script> tag for this plugin id so we
                     // don't accumulate stale versions on upgrade/downgrade.
                     _removePluginScriptTags(plugin.id);
-                    await new Promise((resolve, reject) => {
+                    await /** @type {Promise<void>} */ (new Promise((resolve, reject) => {
                         const script = document.createElement('script');
                         // Include version in URL so a plugin upgrade within the
                         // same browser session fetches the new screen.js instead
@@ -5669,7 +5810,7 @@ async function loadPlugins() {
                         script.onload = () => { loadedScripts.set(plugin.id, wantedVersion); resolve(); };
                         script.onerror = (err) => { loadedScripts.delete(plugin.id); reject(err); };
                         document.body.appendChild(script);
-                    });
+                    }));
                 }
             }
             } catch (e) {
@@ -5772,8 +5913,8 @@ async function bootstrapPluginsAndUi() {
     // picked previously.
     const savedSort = _readPersistedChoice(_LIB_SORT_KEY, _LIB_SORT_VALUES, 'artist');
     const savedFormat = _readPersistedChoice(_LIB_FORMAT_KEY, _LIB_FORMAT_VALUES, '');
-    const sortEl = document.getElementById('lib-sort');
-    const fmtEl = document.getElementById('lib-format');
+    const sortEl = /** @type {HTMLSelectElement | null} */ (document.getElementById('lib-sort'));
+    const fmtEl = /** @type {HTMLSelectElement | null} */ (document.getElementById('lib-format'));
     if (sortEl) sortEl.value = savedSort;
     if (fmtEl) fmtEl.value = savedFormat;
     // Treat the initial page load the same as a screen entry so the

@@ -188,9 +188,14 @@ test('window.slopsmith API surface declares setLoop/clearLoop/getLoop', () => {
     // renaming silently.
     const src = fs.readFileSync(APP_JS, 'utf8');
     // Find the slopsmith Object.assign block and check method presence.
-    const m = src.match(/window\.slopsmith\s*=\s*Object\.assign\(new EventTarget\(\),\s*\{([\s\S]*?)\}\);/);
-    assert.ok(m, 'slopsmith Object.assign block not found');
-    const block = m[1];
+    // Tolerates an optional `/** @type {...} */ (` JSDoc cast prefix on the
+    // assignment (added when app.js opted into `// @ts-check`).
+    const startMatch = src.match(
+        /window\.slopsmith\s*=\s*(?:\/\*\*[\s\S]*?\*\/\s*\(\s*)?Object\.assign\(new EventTarget\(\),\s*\{/);
+    assert.ok(startMatch, 'slopsmith Object.assign block not found');
+    // The setLoop/clearLoop/getLoop methods live within the literal that
+    // follows; a bounded slice is robust against `})`-containing bodies.
+    const block = src.slice(startMatch.index, startMatch.index + 2000);
     assert.match(block, /setLoop\s*\(/, 'setLoop method missing from slopsmith API');
     assert.match(block, /clearLoop\s*\(/, 'clearLoop method missing from slopsmith API');
     assert.match(block, /getLoop\s*\(/, 'getLoop method missing from slopsmith API');
