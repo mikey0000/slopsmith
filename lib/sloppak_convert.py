@@ -187,8 +187,13 @@ def cleanup_stale_temp_dirs(min_age_seconds: float = 0.0) -> int:
     import time
     now = time.time()
     removed = 0
+    # Stream the directory listing rather than materialize the whole
+    # set up front — `/tmp` can hold many thousands of entries on a
+    # busy host, and we only ever look at one at a time. The
+    # `iterdir()` call itself can still raise on listing failure,
+    # so wrap the iteration to swallow that uniformly.
     try:
-        entries = list(temp_root.iterdir())
+        entries = temp_root.iterdir()
     except OSError as e:
         log.debug("cleanup_stale_temp_dirs: cannot list %s: %s", temp_root, e)
         return 0

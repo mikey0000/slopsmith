@@ -1304,8 +1304,11 @@ async def startup_events():
     try:
         from sloppak_convert import cleanup_stale_temp_dirs
         cleanup_stale_temp_dirs()
-    except Exception as e:
-        log.warning("startup temp-dir cleanup failed: %s", e)
+    except Exception:
+        # `log.exception` (vs `log.warning(... %s, e)`) preserves the
+        # traceback — useful for distinguishing import errors,
+        # permission denials, and runtime failures inside the helper.
+        log.exception("startup temp-dir cleanup failed")
 
     _set_startup_status(
         running=True,
