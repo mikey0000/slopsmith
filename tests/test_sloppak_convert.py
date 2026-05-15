@@ -552,6 +552,36 @@ def test_cleanup_stale_temp_dirs_respects_min_age(tmp_path, monkeypatch):
     assert fresh.exists()
 
 
+def test_cleanup_stale_temp_dirs_uses_nested_mtime_as_activity_signal(
+    tmp_path, monkeypatch
+):
+    """A live Demucs job writes to files under nested subdirectories
+    (`s2p_split_xxx/model/track/stem.wav`); the *top* dir's mtime is
+    stale even though the job is actively writing. The cleanup must
+    use the deepest recent mtime in the tree as its activity signal,
+    or it would delete in-flight staging dirs of sibling instances."""
+    monkeypatch.setattr(sloppak_convert.tempfile, "gettempdir", lambda: str(tmp_path))
+
+    live = tmp_path / "s2p_split_active"
+    live.mkdir()
+    nested = live / "htdemucs_6s" / "song_a"
+    nested.mkdir(parents=True)
+    (nested / "vocals.wav").write_bytes(b"freshly-written")
+
+    # Backdate the top dir and the intermediate subdir to look ancient
+    # — only the leaf file has a recent mtime. A naive
+    # `entry.stat().st_mtime` check would conclude this dir is stale.
+    import os, time
+    past = time.time() - 7200
+    os.utime(live, (past, past))
+    os.utime(live / "htdemucs_6s", (past, past))
+
+    removed = sloppak_convert.cleanup_stale_temp_dirs(min_age_seconds=300.0)
+    assert removed == 0
+    assert live.exists()
+    assert (nested / "vocals.wav").exists()
+
+
 def test_cleanup_stale_temp_dirs_returns_zero_when_temp_root_missing(monkeypatch, tmp_path):
     """A non-existent temp root reports 0 removals and doesn't raise."""
     fake_root = tmp_path / "does_not_exist"

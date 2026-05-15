@@ -1304,15 +1304,17 @@ async def startup_events():
     # need a true filesystem no-op still get one.
     try:
         from sloppak_convert import cleanup_stale_temp_dirs
-        # 5 minutes — generous safety margin for multi-instance / shared
-        # `/tmp` deployments. A sibling slopsmith process running a
-        # conversion right now would have a staging dir whose mtime
-        # advances on every progress tick (PSARC extract, arrangement
-        # write, Demucs intermediates), so even a slow Demucs run won't
-        # let its dir cross this threshold while it's still live. The
-        # cost of being conservative here is that a kill less than 5
-        # minutes before *this* restart leaves its staging dir for the
-        # next startup pass — acceptable; we'll catch it then.
+        # 5 minutes — generous safety margin for multi-instance /
+        # shared-`/tmp` deployments. The helper checks the most recent
+        # mtime found *anywhere inside* the staging dir (recursive),
+        # not the top dir's own mtime, so a Demucs job writing under
+        # `s2p_split_*/htdemucs_6s/<track>/` is correctly seen as
+        # active even though the top dir's own mtime would be stale.
+        # 300s comfortably exceeds the inter-write gap on every
+        # routine in `lib/sloppak_convert.py`. Cost of being
+        # conservative: a kill less than 5 minutes before *this*
+        # restart leaves its staging dir for the next startup pass —
+        # fine; the next sweep catches it.
         cleanup_stale_temp_dirs(min_age_seconds=300.0)
     except Exception:
         # `log.exception` (vs `log.warning(... %s, e)`) preserves the

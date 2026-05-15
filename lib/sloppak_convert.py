@@ -153,6 +153,40 @@ def _zip_dir(src_dir: Path, out_zip: Path) -> None:
                 zf.write(f, f.relative_to(src_dir).as_posix())
 
 
+def _newest_mtime_within(dir_path: Path) -> float | None:
+    """Return the most recent mtime found anywhere inside `dir_path`
+    (including the directory itself), or `None` if stat() failed on
+    the directory entry itself.
+
+    Directory mtime on its own is not a reliable activity signal —
+    it advances when direct children are added/removed/renamed but
+    NOT when files deeper in the tree are written. A Demucs job
+    writing under `s2p_split_xxx/htdemucs_6s/<track>/` looks idle
+    from the top directory's perspective even mid-run. Walking
+    `rglob("*")` and taking the max mtime gives us a real
+    "any descendant touched recently" signal. Staging dirs in this
+    module hold tens to a few hundred files at most, so the walk
+    is cheap; individual entries that fail to stat are skipped
+    rather than aborting the whole comparison."""
+    try:
+        newest = dir_path.stat().st_mtime
+    except OSError:
+        return None
+    try:
+        for child in dir_path.rglob("*"):
+            try:
+                mtime = child.stat().st_mtime
+            except OSError:
+                continue
+            if mtime > newest:
+                newest = mtime
+    except OSError:
+        # rglob can raise mid-iteration on transient errors; whatever
+        # mtime we have so far is the best signal we've got.
+        pass
+    return newest
+
+
 def cleanup_stale_temp_dirs(min_age_seconds: float = 0.0) -> int:
     """Sweep `tempfile.gettempdir()` of orphaned `s2p_*` staging dirs left
     behind by killed conversions.
@@ -182,15 +216,24 @@ def cleanup_stale_temp_dirs(min_age_seconds: float = 0.0) -> int:
     - An external cleanup pass (cron `tmpwatch`, container init
       hooks) can race with this one.
 
-    `min_age_seconds` is the knob for that: pass a value safely
-    larger than any concurrent in-flight conversion's tick interval
-    so live dirs (their mtime advances continuously as PSARC
-    extraction / arrangement serialization / Demucs intermediate
-    writes happen) survive the sweep. The convert pipeline writes
-    to its staging dir on every progress step — within a couple of
-    minutes at the slowest. Server startup hands in 300s (5 minutes)
-    for that reason; the default of 0 is appropriate only for
-    callers who can prove exclusivity (e.g. test harnesses).
+    `min_age_seconds` is the safety knob for that. The "age" signal
+    is the most recent mtime found anywhere inside the staging dir
+    (recursive walk), NOT the top-level dir's own mtime — directory
+    mtime only advances when direct children are created / removed
+    / renamed, so a long Demucs run that writes under
+    `s2p_split_xxx/htdemucs_6s/track/` would leave the top dir's
+    own mtime stale even while the job is actively writing.
+    Recursive `rglob` over a staging dir is cheap (~tens to a few
+    hundred files for a real conversion) and gives us a reliable
+    "any descendant touched within the threshold" gate.
+
+    Pass a value safely larger than the longest stretch of "no
+    visible writes anywhere in the tree" a live conversion might
+    have. Server startup hands in 300s (5 minutes), which comfortably
+    exceeds the inter-write gap on every routine in this module.
+    The default of 0 is appropriate only for callers who can prove
+    filesystem exclusivity (e.g. test harnesses with isolated
+    `tmp_path` fixtures).
 
     For truly hostile shared-`/tmp` environments, the safer answer
     is a per-instance temp root (override via `TMPDIR`); this
@@ -222,11 +265,12 @@ def cleanup_stale_temp_dirs(min_age_seconds: float = 0.0) -> int:
         if entry.is_symlink() or not entry.is_dir():
             continue
         if min_age_seconds > 0:
-            try:
-                mtime = entry.stat().st_mtime
-            except OSError:
+            newest = _newest_mtime_within(entry)
+            if newest is None:
+                # Stat failed entirely — safer to skip than to delete
+                # a directory we can't read; the next sweep can retry.
                 continue
-            if (now - mtime) < min_age_seconds:
+            if (now - newest) < min_age_seconds:
                 continue
         try:
             shutil.rmtree(entry, ignore_errors=False)
