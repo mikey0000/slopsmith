@@ -1,9 +1,12 @@
+// @ts-check
 /**
  * Canvas-based Rocksmith highway renderer.
  * Receives note data via WebSocket, renders on requestAnimationFrame.
  */
 function createHighway() {
-    let canvas, ctx, ws;
+    let /** @type {any} */ canvas,
+        /** @type {any} */ ctx,
+        /** @type {any} */ ws;
     // Promise chain for serializing async ws.onmessage handlers —
     // reset on each connect() so reconnections start a fresh chain.
     let _msgChain = Promise.resolve();
@@ -74,22 +77,37 @@ function createHighway() {
     // .h3d-wrap overlay) can hide it. _visibleOverride !== null forces
     // the state for hosts that hide via opacity / visibility / clipping
     // where offsetParent === null isn't enough.
+    /** @type {boolean | null} */
     let _visibleOverride = null;
+    /** @type {boolean | null} */
     let _lastVisible = null;
+    /** @type {number | null} */
     let animFrame = null;
+    /** @type {Record<string, any>} */
     let _connectOpts = {};
+    /** @type {HTMLElement | null} */
     let _resizeContainer = null;
+    /** @type {((...args: any[]) => any) | null} */
     let _resizeHandler = null;
+    /** @type {((visible: boolean) => any) | null} */
     let _onLyricsChange = null;
 
     // Song data (populated via WebSocket)
+    /** @type {Record<string, any>} */
     let songInfo = {};
+    /** @type {any[]} */
     let notes = [];
+    /** @type {any[]} */
     let chords = [];
+    /** @type {any[]} */
     let handShapes = [];
+    /** @type {any[]} */
     let beats = [];
+    /** @type {any[]} */
     let sections = [];
+    /** @type {any[]} */
     let anchors = [];
+    /** @type {any[]} */
     let chordTemplates = [];
     // Number of strings on the active arrangement. Updated from the
     // `stringCount` field in each `song_info` WS message; falls back
@@ -97,7 +115,9 @@ function createHighway() {
     // stringCount) then to 6 (final safety). 4 = bass, 6 = guitar,
     // 7+ = extended-range GP imports.
     let stringCount = 6;
+    /** @type {any[]} */
     let lyrics = [];
+    /** @type {any[]} */
     let toneChanges = [];
     let toneBase = "";
     let ready = false;
@@ -109,15 +129,20 @@ function createHighway() {
     // stages _filteredNotes / _filteredChords for the render loop.
     // _filteredNotes === null means "fall through to flat notes" —
     // either no phrase data or filter not rebuilt yet.
+    /** @type {any[] | null} */
     let _phrases = null;
     // Default to full chart. Persistence lives in the caller (app.js
     // loadSettings, or a splitscreen plugin managing its own panel
     // state) so multiple createHighway() instances stay truly
     // per-instance — no shared localStorage key to race on.
     let _mastery = 1;
+    /** @type {any[] | null} */
     let _filteredNotes = null;
+    /** @type {any[] | null} */
     let _filteredChords = null;
+    /** @type {any[] | null} */
     let _filteredAnchors = null;
+    /** @type {any[] | null} */
     let _filteredHandShapes = null;
     // Tracks whether ANY phrase level carries handshape data. Lets us
     // distinguish "this difficulty has none" (respect strictly — even
@@ -129,22 +154,28 @@ function createHighway() {
     // have any.
     let _phrasesHaveHandShapes = false;
     let showLyrics = localStorage.getItem('showLyrics') !== 'false';
+    /** @type {Array<(ctx: CanvasRenderingContext2D, w: number, h: number) => void>} */
     let _drawHooks = [];  // plugin draw callbacks: fn(ctx, W, H)
     // slopsmith#254 — per-note judgment overlay. A plugin (note_detect)
     // registers fn(note, chartTime) -> 'hit' | 'active' | 'miss' | null
     // (or { state, alpha?, color? }); renderers consult it per visible
     // note so the gem itself can light up / a held sustain can glow,
     // instead of relying on a separate overlay ring. null = no provider.
+    /** @type {((note: any, chartTime: number) => any) | null} */
     let _noteStateProvider = null;
     let _renderScale = parseFloat(localStorage.getItem('renderScale') || '1');  // 1 = full, 0.5 = half res
     let _inverted = localStorage.getItem('invertHighway') === 'true';
     let _lefty = localStorage.getItem('lefty') === '1';
+    /** @type {any} */
     let _lastChordOnFretLine = null;  // chord object currently shown on fret line
+    /** @type {any[]} */
     let _chordFretLineNotes = [];  // notes to render on fret line
     const _frameMismatchWarned = new Set();  // chord ids already warned about (slopsmith#88)
     // Per-chord render info, computed lazily once per src array (slopsmith#88).
     const _chordRenderInfo = new WeakMap();  // chord -> { chainIndex, chainLen, isFull, baseFret }
+    /** @type {any[] | null} */
     let _chordRenderCacheSrc = null;
+    /** @type {boolean | null} */
     let _chordRenderCacheInverted = null;
 
     // Rendering config
@@ -174,6 +205,7 @@ function createHighway() {
     ];
 
     // ── Projection ───────────────────────────────────────────────────────
+    /** @param {number} tOffset */
     function project(tOffset) {
         if (tOffset > VISIBLE_SECONDS || tOffset < -0.05) return null;
         if (tOffset < 0) return { y: 0.82 + Math.abs(tOffset) * 0.3, scale: 1.0 };
@@ -193,6 +225,7 @@ function createHighway() {
     // When playing high frets, zoom out (more frets visible, smaller spacing).
     let displayMaxFret = 12;  // rightmost visible fret (smoothed)
 
+    /** @param {number} t */
     function getAnchorAt(t) {
         // Same master-difficulty fallback as the render loops — the
         // anchor ladder pairs with the note ladder.
@@ -205,6 +238,7 @@ function createHighway() {
         return a;
     }
 
+    /** @param {number} t */
     function getMaxFretInWindow(t) {
         // Find the highest fret needed across all anchors visible on screen
         const src = _filteredAnchors !== null ? _filteredAnchors : anchors;
@@ -218,6 +252,7 @@ function createHighway() {
         return maxFret;
     }
 
+    /** @param {any} anchor @param {number} dt */
     function updateSmoothAnchor(anchor, dt) {
         // Smoothing rate balances two regressions seen in slopsmith#88:
         //   rate=1.0 (was) snapped to target every frame — visible jitter
@@ -237,6 +272,7 @@ function createHighway() {
         displayMaxFret += (targetMax - displayMaxFret) * rate;
     }
 
+    /** @param {number} fret @param {number} scale @param {number} w */
     function fretX(fret, scale, w) {
         const hw = w * 0.52 * scale;
         const margin = hw * 0.06;
@@ -245,7 +281,10 @@ function createHighway() {
         return w / 2 - hw + margin + t * usable;
     }
 
-    /** Call while lefty mirror transform is active; keeps glyphs readable. */
+    /**
+     * Call while lefty mirror transform is active; keeps glyphs readable.
+     * @param {string} text @param {number} x @param {number} y
+     */
     function fillTextReadable(text, x, y) {
         // ctx may be null when the 2D context was never acquired
         // (canvas already locked to WebGL). No-op in that case —
@@ -272,6 +311,7 @@ function createHighway() {
     // same; the distinction (struck note vs currently-held sustain) is
     // there for renderers that want it. The provider owns all timing /
     // fade — `alpha` is whatever intensity it wants right now.
+    /** @param {any} note @param {number} chartTime */
     function _noteState(note, chartTime) {
         if (!_noteStateProvider) return null;
         let raw;
@@ -297,6 +337,10 @@ function createHighway() {
     // note flares and dies while a held sustain crackles continuously.
     // Caller draws the gem normally first, then calls this BEFORE any
     // glyph so a readable fret number can land on top.
+    /**
+     * @param {number} cx @param {number} cy @param {number} r
+     * @param {number} stringIdx @param {any} ns
+     */
     function _paintGemGlow(cx, cy, r, stringIdx, ns) {
         if (!ns || !ctx) return;
         ctx.save();
@@ -405,6 +449,7 @@ function createHighway() {
     // so renderers never touch _filteredX internals directly. Arrays
     // are live references (performance), NOT copies — renderers must
     // treat them as read-only.
+    /** @type {any} */
     let _renderer = null;
 
     // Tracks the rendering context type currently bound to the canvas
@@ -486,8 +531,10 @@ function createHighway() {
         };
     }
 
+    /** @type {any} */
     const _defaultRenderer = {
         _ctxWarned: false,
+        /** @param {any} canvasEl */
         init(canvasEl /* , bundle */) {
             // getContext('2d') returns null when the canvas is already
             // locked to another context type (e.g. a WebGL viz plugin
@@ -596,6 +643,7 @@ function createHighway() {
         _rendererInited = false;
     }
 
+    /** @param {string} reason */
     function _emitVizReverted(reason) {
         // Notify listeners (e.g. app.js's viz picker, splitscreen's
         // per-panel picker in Wave C) that the factory auto-reverted
@@ -625,6 +673,7 @@ function createHighway() {
     // WebGL2 renderers on _canRun3D()); here we receive the instance,
     // so we read the field off the instance itself. Absent → '2d'. The
     // built-in default renderer is always '2d'.
+    /** @param {any} r */
     function _resolveRendererContextType(r) {
         if (r === _defaultRenderer) return '2d';
         if (r && typeof r.contextType === 'string' && r.contextType) {
@@ -642,6 +691,7 @@ function createHighway() {
     // lazily inside their own event handlers automatically pick up the
     // new element; longer-lived references can listen for the
     // `highway:canvas-replaced` event emitted at the end.
+    /** @param {string} newType */
     function _replaceCanvas(newType) {
         if (!canvas) return;
         const oldCanvas = canvas;
@@ -697,6 +747,7 @@ function createHighway() {
         }
     }
 
+    /** @param {any} r */
     function _setRenderer(r) {
         _destroyCurrentIfInited();
         // null/undefined reverts to default. Anything else must provide
@@ -808,6 +859,7 @@ function createHighway() {
                 // Named handler for the rejection path so the async error
                 // contract is readable at a glance without unwrapping a long
                 // inline arrow function.
+                /** @param {any} e */
                 function _handleAsyncInitFailure(e) {
                     if (_renderer !== _installedRenderer) return;
                     console.error('renderer async init failure:', e);
@@ -921,6 +973,7 @@ function createHighway() {
         }
     }
 
+    /** @param {number} W @param {number} H */
     function drawHighway(W, H) {
         const strips = 40;
         for (let i = 0; i < strips; i++) {
@@ -943,6 +996,7 @@ function createHighway() {
         }
     }
 
+    /** @param {number} W @param {number} H */
     function drawFretLines(W, H) {
         const pad = 3;
         const lo = 0;
@@ -965,6 +1019,7 @@ function createHighway() {
         }
     }
 
+    /** @param {number} W @param {number} H */
     function drawBeats(W, H) {
         for (const beat of beats) {
             const tOff = beat.time - currentTime;
@@ -981,6 +1036,7 @@ function createHighway() {
         }
     }
 
+    /** @param {number} W @param {number} H */
     function drawStrings(W, H) {
         const strTop = H * 0.83;
         const strBot = H * 0.95;
@@ -1004,6 +1060,7 @@ function createHighway() {
         }
     }
 
+    /** @param {number} W @param {number} H */
     function drawNowLine(W, H) {
         const y = H * 0.82;
         const hw = W * 0.26;
@@ -1029,6 +1086,11 @@ function createHighway() {
         ctx.stroke();
     }
 
+    /**
+     * @param {number} W @param {number} H @param {number} x @param {number} y
+     * @param {number} scale @param {number} string @param {number} fret
+     * @param {any} opts @param {any} ns
+     */
     function drawNote(W, H, x, y, scale, string, fret, opts, ns) {
         // ns (slopsmith#254): normalized judgment state from _noteState,
         // or null/undefined. `lit` means render the gem in the bright
@@ -1296,6 +1358,7 @@ function createHighway() {
         }
     }
 
+    /** @param {number} W @param {number} H */
     function drawSustains(W, H) {
         // Same master-difficulty fallback as drawNotes/drawChords —
         // without this, sustain bars for filtered-out notes would
@@ -1375,6 +1438,7 @@ function createHighway() {
         }
     }
 
+    /** @param {number} W @param {number} H */
     function drawNotes(W, H) {
         // Master-difficulty filter (slopsmith#48): when the source had
         // phrase-level ladder data, render from the mastery-filtered
@@ -1415,6 +1479,7 @@ function createHighway() {
         drawUnisonBends(W, H, drawnNotes);
     }
 
+    /** @param {number} W @param {number} H @param {any} drawnNotes */
     function drawUnisonBends(W, H, drawnNotes) {
         // Group notes by time (within 0.01s tolerance)
         const groups = [];
@@ -1480,6 +1545,7 @@ function createHighway() {
         }
     }
 
+    /** @param {number} W @param {number} H */
     function drawChords(W, H) {
         // See drawNotes — _filteredChords is null for slider-disabled
         // sources so we fall through to the flat chords array.
@@ -1578,8 +1644,8 @@ function createHighway() {
                     y: p.y * H - actualTotalH / 2 + j * actualSpread,
                 }));
                 const barY = positions[0].y - sz * 0.7;
-                const barLeft = hasNonZero ? xMin : fretX(frameLeftFret, p.scale, W);
-                const barRight = hasNonZero ? xMax : fretX(frameRightFret, p.scale, W);
+                const barLeft = hasNonZero ? /** @type {number} */ (xMin) : fretX(frameLeftFret, p.scale, W);
+                const barRight = hasNonZero ? /** @type {number} */ (xMax) : fretX(frameRightFret, p.scale, W);
 
                 ctx.fillStyle = REPEAT_BOX_BAR;
                 ctx.lineWidth = Math.max(3, sz / 4);
@@ -1596,7 +1662,7 @@ function createHighway() {
                     ? (p.y * H - actualTotalH / 2 - sz * 0.7 - sz * 0.4)
                     : (p.y * H - sz * 0.8);
                 const labelX = hasNonZero
-                    ? (xMin + xMax) / 2
+                    ? (/** @type {number} */ (xMin) + /** @type {number} */ (xMax)) / 2
                     : (sorted.length >= 2
                         ? (fretX(frameLeftFret, p.scale, W) + fretX(frameRightFret, p.scale, W)) / 2
                         : fretX(sorted[0].f, p.scale, W));
@@ -1609,6 +1675,7 @@ function createHighway() {
 
             // Notes — wide colored bar for open strings inside a chord,
             // normal note glyph otherwise.
+            /** @type {any[]} */
             const chordPositions = [];
             const hasMultipleNotes = sorted.length >= 2;
 
@@ -1688,6 +1755,7 @@ function createHighway() {
         }
     }
 
+    /** @param {number} W @param {number} H */
     function drawFretNumbers(W, H) {
         const y = H * 0.97;
         const pad = 3;
@@ -1709,6 +1777,7 @@ function createHighway() {
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────
+    /** @param {number} W @param {number} H */
     function drawLyrics(W, H) {
         if (!lyrics.length) return;
 
@@ -1719,9 +1788,10 @@ function createHighway() {
         // next one into a single word (no space); a trailing "+" marks the end
         // of an authored line. Build a flat list of authored lines so we can
         // cap rendering to a 2-line rolling window (current + upcoming).
-        if (!lyrics._lines) {
+        if (!(/** @type {any} */ (lyrics))._lines) {
+            /** @type {any[]} */
             const lines = [];
-            let line = null, word = null;
+            let /** @type {any} */ line = null, /** @type {any} */ word = null;
 
             const flushWord = () => {
                 if (word && word.length) line.words.push(word);
@@ -1757,10 +1827,10 @@ function createHighway() {
             }
             flushLine();
 
-            lyrics._lines = lines;
+            (/** @type {any} */ (lyrics))._lines = lines;
         }
 
-        const allLines = lyrics._lines;
+        const allLines = (/** @type {any} */ (lyrics))._lines;
         if (!allLines.length) return;
 
         // Current line = most recently started line. Before the first line has
@@ -1785,7 +1855,7 @@ function createHighway() {
         const linesToShow = [currentLine];
         if (nextLine && gapToNext <= 3.0) linesToShow.push(nextLine);
 
-        const sylText = (s) => {
+        const sylText = (/** @type {any} */ s) => {
             const t = s.w || '';
             return (t.endsWith('+') || t.endsWith('-')) ? t.slice(0, -1) : t;
         };
@@ -1865,6 +1935,10 @@ function createHighway() {
         }
     }
 
+    /**
+     * @param {CanvasRenderingContext2D} ctx @param {number} x @param {number} y
+     * @param {number} w @param {number} h @param {number} r
+     */
     function roundRect(ctx, x, y, w, h, r) {
         ctx.beginPath();
         ctx.moveTo(x + r, y);
@@ -1879,6 +1953,7 @@ function createHighway() {
         ctx.closePath();
     }
 
+    /** @param {any[]} arr @param {number} time */
     function bsearch(arr, time) {
         let lo = 0, hi = arr.length;
         while (lo < hi) {
@@ -1888,6 +1963,7 @@ function createHighway() {
         }
         return lo;
     }
+    /** @param {any[]} arr @param {number} time */
     function bsearchChords(arr, time) {
         let lo = 0, hi = arr.length;
         while (lo < hi) {
@@ -1952,11 +2028,13 @@ function createHighway() {
     // open-string-in-chord wide bar)
     // bypass drawNote and so must fall back to the full path whenever a
     // technique flag is present, otherwise authored cues vanish silently.
+    /** @param {any} n */
     function _noteHasTechniqueFlags(n) {
         if (n.bn || n.ho || n.po || n.tp || n.pm || n.vb || n.tr || n.ac || n.hm || n.hp || n.mt) return true;
         if (typeof n.sl === 'number' && n.sl >= 0) return true;
         return false;
     }
+    /** @param {any} ch */
     function _chordHasTechniqueFlags(ch) {
         const notes = ch.notes;
         for (let i = 0; i < notes.length; i++) {
@@ -1967,17 +2045,19 @@ function createHighway() {
 
     // Template lookup: returns helpers that classify a chord note's fret
     // against its template. Open = template fret 0 (regardless of cn.f).
+    /** @param {any} chordId @param {any} chordTemplates */
     function getChordTemplateInfo(chordId, chordTemplates) {
         const tmpl = chordTemplates[chordId];
         const tmplFrets = tmpl && tmpl.frets ? tmpl.frets : [];
-        const getTemplateFret = (cn) => cn.s < tmplFrets.length ? tmplFrets[cn.s] : cn.f;
-        const isOpen = (cn) => getTemplateFret(cn) === 0;
+        const getTemplateFret = (/** @type {any} */ cn) => cn.s < tmplFrets.length ? tmplFrets[cn.s] : cn.f;
+        const isOpen = (/** @type {any} */ cn) => getTemplateFret(cn) === 0;
         return { tmpl, tmplFrets, getTemplateFret, isOpen };
     }
 
     // Build _chordRenderInfo for every chord in `src` if the cache is stale.
     // Two passes over the array: chain bounds, then base-fret resolution
     // (which can read previous chord's cached baseFret).
+    /** @param {any[]} src */
     function _ensureChordRenderCache(src) {
         if (_chordRenderCacheSrc === src && _chordRenderCacheInverted === _inverted) return;
         _chordRenderCacheSrc = src;
@@ -2036,6 +2116,10 @@ function createHighway() {
     // Compute the on-screen box for a chord (used by both muted and repeat
     // box renderings). Box height tracks the per-string note positions; box
     // width spans the CHORD_FRAME_FRETS frame anchored at info.baseFret.
+    /**
+     * @param {any} p @param {number} H @param {number} W @param {any} sorted
+     * @param {number} sz @param {number} actualSpread @param {number} baseFret
+     */
     function _computeChordBox(p, H, W, sorted, sz, actualSpread, baseFret) {
         const actualTotalH = actualSpread * Math.max(0, sorted.length - 1);
         const yCenter = p.y * H;
@@ -2052,6 +2136,7 @@ function createHighway() {
     // first visible chord. Updates _lastChordOnFretLine / _chordFretLineNotes
     // only when the active chord changes (lets the preview persist while a
     // chord is held).
+    /** @param {any[]} src @param {number} lo @param {number} hi */
     function _updateFretLinePreview(src, lo, hi) {
         const targetTime = currentTime + FRETLINE_TARGET_OFFSET;
         let activeChord = null;
@@ -2066,8 +2151,8 @@ function createHighway() {
                 bestChordTime = ch.t;
                 activeChord = ch;
                 const { isOpen } = getChordTemplateInfo(ch.id, chordTemplates);
-                const nonZero = ch.notes.filter(cn => !isOpen(cn));
-                activeNotesOnFret = nonZero.length >= 1 ? nonZero.map(cn => ({ s: cn.s, f: cn.f })) : [];
+                const nonZero = ch.notes.filter((/** @type {any} */ cn) => !isOpen(cn));
+                activeNotesOnFret = nonZero.length >= 1 ? nonZero.map((/** @type {any} */ cn) => ({ s: cn.s, f: cn.f })) : [];
             }
         }
 
@@ -2078,8 +2163,8 @@ function createHighway() {
                 if (!p) continue;
                 activeChord = ch;
                 const { isOpen } = getChordTemplateInfo(ch.id, chordTemplates);
-                const nonZero = ch.notes.filter(cn => !isOpen(cn));
-                activeNotesOnFret = nonZero.length >= 1 ? nonZero.map(cn => ({ s: cn.s, f: cn.f })) : [];
+                const nonZero = ch.notes.filter((/** @type {any} */ cn) => !isOpen(cn));
+                activeNotesOnFret = nonZero.length >= 1 ? nonZero.map((/** @type {any} */ cn) => ({ s: cn.s, f: cn.f })) : [];
                 break;
             }
         }
@@ -2094,6 +2179,7 @@ function createHighway() {
         }
     }
 
+    /** @param {number} W @param {number} H */
     function _drawFretLineChordPreview(W, H) {
         if (_chordFretLineNotes.length === 0) return;
         const strTop = H * 0.83;
@@ -2191,6 +2277,7 @@ function createHighway() {
 
     // ── Public API ───────────────────────────────────────────────────────
     const api = {
+        /** @param {any} canvasEl @param {any} [container] */
         init(canvasEl, container) {
             canvas = canvasEl;
             _resizeContainer = container || null;
@@ -2268,16 +2355,19 @@ function createHighway() {
             }
         },
 
+        /** @param {number} scale */
         setRenderScale(scale) {
             _renderScale = Math.max(0.25, Math.min(1, scale));
-            localStorage.setItem('renderScale', _renderScale);
+            localStorage.setItem('renderScale', /** @type {any} */ (_renderScale));
             this.resize();
         },
 
         getRenderScale() { return _renderScale; },
 
         getInverted() { return _inverted; },
-        setInverted(v) { _inverted = v; localStorage.setItem('invertHighway', v); },
+        /** @param {boolean} v */
+        setInverted(v) { _inverted = v; localStorage.setItem('invertHighway', /** @type {any} */ (v)); },
+        /** @param {boolean} on */
         setLefty(on) {
             _lefty = !!on;
             localStorage.setItem('lefty', _lefty ? '1' : '0');
@@ -2288,6 +2378,7 @@ function createHighway() {
         // Master-difficulty (slopsmith#48). Per-instance: splitscreen
         // plugins that call createHighway() separately get their own
         // _mastery via closure.
+        /** @param {number} fraction */
         setMastery(fraction) {
             // Same NaN guard as the init (plugins could pass undefined
             // or a string that coerces badly). Silently ignore — the
@@ -2307,6 +2398,7 @@ function createHighway() {
         // sentinel, same check, single source of truth.
         hasPhraseData() { return !!(_phrases && _phrases.length > 0); },
 
+        /** @param {string} wsUrl @param {Record<string, any>} [opts] */
         connect(wsUrl, opts = {}) {
             _connectOpts = opts;
             // Bump generation so async handlers from the previous connection
@@ -2316,13 +2408,14 @@ function createHighway() {
             _juceRoutingPromise = Promise.resolve();
             ws = new WebSocket(wsUrl);
             ws.onclose = () => { console.log('WS closed'); };
-            ws.onerror = (e) => { console.error('WS error', e); };
+            ws.onerror = (/** @type {any} */ e) => { console.error('WS error', e); };
             // Reset the serialization chain so old in-flight handlers
             // from a previous connection don't delay new messages.
             _msgChain = Promise.resolve();
 
             // Helper: attach the HTML5 audio buffering overlay to `audio`.
             // Shared by both the direct HTML5 path and the JUCE fallback path.
+            /** @param {any} audio */
             function _showAudioBufferingOverlay(audio) {
                 let overlay = document.getElementById('audio-buffer-overlay');
                 if (!overlay) {
@@ -2367,7 +2460,7 @@ function createHighway() {
                 audio.addEventListener('canplaythrough', cleanup, { once: true });
             }
 
-            ws.onmessage = (ev) => {
+            ws.onmessage = (/** @type {any} */ ev) => {
                 const data = ev.data;
                 // Capture generation synchronously before any async work so
                 // stale completions from a prior WebSocket can be detected.
@@ -2434,9 +2527,9 @@ function createHighway() {
                             if (opts.onSongInfo) {
                                 opts.onSongInfo(msg);
                             } else {
-                                document.getElementById('hud-artist').textContent = msg.artist;
-                                document.getElementById('hud-title').textContent = msg.title;
-                                document.getElementById('hud-arrangement').textContent = msg.arrangement;
+                                /** @type {HTMLElement} */ (document.getElementById('hud-artist')).textContent = msg.artist;
+                                /** @type {HTMLElement} */ (document.getElementById('hud-title')).textContent = msg.title;
+                                /** @type {HTMLElement} */ (document.getElementById('hud-arrangement')).textContent = msg.arrangement;
     
                                 // Clear any lingering audio-error banner from a prior song.
                                 const existingAudioErr = document.getElementById('audio-error-banner');
@@ -2458,13 +2551,13 @@ function createHighway() {
                                             </div>
                                             <button class="text-red-300 hover:text-white text-lg leading-none" aria-label="Dismiss">✕</button>
                                         </div>`;
-                                    banner.querySelector('.text-xs').textContent = msg.audio_error;
-                                    banner.querySelector('button').addEventListener('click', () => banner.remove());
+                                    /** @type {HTMLElement} */ (banner.querySelector('.text-xs')).textContent = msg.audio_error;
+                                    /** @type {HTMLElement} */ (banner.querySelector('button')).addEventListener('click', () => banner.remove());
                                     document.body.appendChild(banner);
                                 }
     
                                 if (msg.audio_url) {
-                                    const audio = document.getElementById('audio');
+                                    const audio = /** @type {HTMLAudioElement} */ (document.getElementById('audio'));
                                     const audioFilename = msg.audio_url.split('/').pop();
                                     const alreadyLoaded = window._juceMode
                                         ? window._juceAudioUrl === msg.audio_url
@@ -2494,7 +2587,7 @@ function createHighway() {
                                                         console.log('[highway] JUCE loadBackingTrack file=', pathLabel, 'ok=', ok);
                                                         if (ok === false) throw new Error('JUCE rejected backing track: ' + pathLabel);
                                                         if (gen !== _wsGen) return; // stale
-                                                        if (window.jucePlayer) window.jucePlayer._dur = await juceApi.getBackingDuration();
+                                                        if (window.jucePlayer) /** @type {any} */ (window.jucePlayer)._dur = await juceApi.getBackingDuration();
                                                         if (gen !== _wsGen) return; // stale
                                                         window._juceMode = true;
                                                         window._juceAudioUrl = audioUrl;
@@ -2516,7 +2609,7 @@ function createHighway() {
                                                                 // the mixer module hasn't registered yet.
                                                                 let storedPct = 80;
                                                                 try {
-                                                                    const s = parseFloat(localStorage.getItem('volume'));
+                                                                    const s = parseFloat(/** @type {any} */ (localStorage.getItem('volume')));
                                                                     if (Number.isFinite(s)) storedPct = Math.min(100, Math.max(0, s));
                                                                 } catch (_) { /* localStorage may be blocked */ }
                                                                 if (typeof juceApi.setGain === 'function') {
@@ -2563,8 +2656,8 @@ function createHighway() {
                                 }
                                 // Populate arrangement dropdown
                                 if (msg.arrangements) {
-                                    const sel = document.getElementById('arr-select');
-                                    sel.innerHTML = msg.arrangements.map(a =>
+                                    const sel = /** @type {HTMLElement} */ (document.getElementById('arr-select'));
+                                    sel.innerHTML = msg.arrangements.map((/** @type {any} */ a) =>
                                         `<option value="${a.index}" ${a.index === msg.arrangement_index ? 'selected' : ''}>${a.name} (${a.notes})</option>`
                                     ).join('');
                                 }
@@ -2635,7 +2728,7 @@ function createHighway() {
                             // so _juceMode is correctly set before _onReady and song:ready fire.
                             await _juceRoutingPromise.catch(() => {});
                             if (!animFrame) draw();
-                            if (api._onReady) await Promise.resolve(api._onReady()).catch((err) => console.error('[highway] _onReady error:', err));
+                            if (/** @type {any} */ (api)._onReady) await Promise.resolve(/** @type {any} */ (api)._onReady()).catch((/** @type {any} */ err) => console.error('[highway] _onReady error:', err));
                             // Broadcast to interested listeners (e.g. the
                             // difficulty-slider disabled-state update in
                             // app.js). Fires on every `ready`, including
@@ -2657,6 +2750,7 @@ function createHighway() {
             };
         },
 
+        /** @param {number} t */
         setTime(t) {
             // chartTime is what getTime() exposes to plugins — bake the
             // per-song offset in here so plugins (scoring, note detect,
@@ -2701,9 +2795,11 @@ function createHighway() {
                 _chartLastAdvanceAt = newPerfNow;
             }
         },
+        /** @param {number} ms */
         setAvOffset(ms) { avOffsetSec = (Number(ms) || 0) / 1000; currentTime = chartTime + avOffsetSec; },
         getAvOffset() { return avOffsetSec * 1000; },
 
+        /** @param {number} t */
         getBPM(t) {
             // Calculate BPM from beat intervals near time t
             if (beats.length < 2) return 120;
@@ -2760,7 +2856,7 @@ function createHighway() {
         // jucePlayer's clock and writes go through the seek queue, and
         // `audio.play/pause` route to the JUCE backing engine — so the
         // returned element behaves uniformly regardless of mode.
-        getAudioElement() { return document.getElementById('audio'); },
+        getAudioElement() { return /** @type {HTMLAudioElement | null} */ (document.getElementById('audio')); },
         // Force the highway's visibility state for the rAF skip
         // (#246). Pass `true` or `false` to override; pass `null` to
         // clear the override and resume DOM-based detection via
@@ -2769,6 +2865,7 @@ function createHighway() {
         // means that offsetParent doesn't catch. Emits any resulting
         // transition immediately rather than waiting for the next
         // rAF tick.
+        /** @param {boolean | null} v */
         setVisible(v) {
             _visibleOverride = (v === null || v === undefined) ? null : !!v;
             _emitVisibilityIfChanged();
@@ -2801,7 +2898,7 @@ function createHighway() {
         getToneChanges() { return toneChanges; },
         getToneBase() { return toneBase; },
         getSections() { return sections; },
-        getSongInfo() { return songInfo; },
+        getSongInfo() { return /** @type {any} */ (songInfo); },
         // Number of strings on the active arrangement
         // (slopsmith-plugin-3dhighway#7). 4 for bass, 6 for guitar,
         // 7+ for extended-range GP imports. Plugins should size
@@ -2809,7 +2906,9 @@ function createHighway() {
         // assuming 6. Defaults to 6 between songs (until the next
         // song_info message arrives).
         getStringCount() { return stringCount; },
+        /** @param {any} fn */
         addDrawHook(fn) { _drawHooks.push(fn); },
+        /** @param {any} fn */
         removeDrawHook(fn) { _drawHooks = _drawHooks.filter(h => h !== fn); },
         /**
          * Register a per-note judgment-state provider (slopsmith#254).
@@ -2828,9 +2927,11 @@ function createHighway() {
          * Pass `null` to clear. Only one provider is active at a time.
          * Custom renderers read the same data via `bundle.getNoteState`.
          */
+        /** @param {any} fn */
         setNoteStateProvider(fn) { _noteStateProvider = (typeof fn === 'function') ? fn : null; },
         getNoteStateProvider() { return _noteStateProvider; },
         /** Resolve the registered provider for one note (normalized). */
+        /** @param {any} note @param {number} chartTime */
         getNoteState(note, chartTime) { return _noteState(note, chartTime); },
         /**
          * Fire all registered draw hooks on the given 2D context.
@@ -2839,15 +2940,19 @@ function createHighway() {
          * plugins that use addDrawHook() keep working regardless of which
          * renderer is active.
          */
+        /** @param {any} ctx @param {number} W @param {number} H */
         fireDrawHooks(ctx, W, H) {
             for (const hook of _drawHooks) {
                 try { hook(ctx, W, H); } catch (e) { /* ignore */ }
             }
         },
-        project(tOffset) { return project(tOffset); },
+        /** @param {number} tOffset */
+        project(tOffset) { return /** @type {any} */ (project(tOffset)); },
+        /** @param {number} fret @param {number} scale @param {number} w */
         fretX(fret, scale, w) { return fretX(fret, scale, w); },
 
         /** Use when drawing text inside the lefty mirror; noop when not lefty. */
+        /** @param {string} text @param {number} x @param {number} y */
         fillTextUnmirrored(text, x, y) { fillTextReadable(text, x, y); },
 
         toggleLyrics() {
@@ -2857,12 +2962,15 @@ function createHighway() {
         },
 
         getLyricsVisible() { return showLyrics; },
+        /** @param {boolean} v */
         setLyricsVisible(v) {
             showLyrics = !!v;
             if (_onLyricsChange) _onLyricsChange(showLyrics);
         },
+        /** @param {any} fn */
         setOnLyricsChange(fn) { _onLyricsChange = fn; },
 
+        /** @param {string} filename @param {number} arrangement */
         reconnect(filename, arrangement) {
             // Close old WS but keep audio + animation running
             if (ws) { ws.close(); ws = null; }
@@ -2937,6 +3045,7 @@ function createHighway() {
          * of slider position. Use _drawHooks only for the default
          * renderer; they're a 2D-only contract.
          */
+        /** @param {any} r */
         setRenderer(r) { _setRenderer(r); },
         /**
          * True when the built-in 2D canvas highway is the active renderer
@@ -2955,7 +3064,7 @@ function createHighway() {
 }
 const highway = createHighway();
 window.highway = highway; // expose for plugins
-highway.setOnLyricsChange(function(visible) {
+highway.setOnLyricsChange(function(/** @type {boolean} */ visible) {
     const btn = document.getElementById('btn-lyrics');
     if (btn) {
         btn.textContent = visible ? 'Lyrics \u2713' : 'Lyrics \u2717';
