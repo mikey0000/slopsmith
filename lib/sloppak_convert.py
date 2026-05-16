@@ -249,43 +249,48 @@ def cleanup_stale_temp_dirs(min_age_seconds: float = 0.0) -> int:
     removed = 0
     # Stream the directory listing rather than materialize the whole
     # set up front — `/tmp` can hold many thousands of entries on a
-    # busy host, and we only ever look at one at a time. The
-    # `iterdir()` call itself can still raise on listing failure,
-    # so wrap the iteration to swallow that uniformly.
+    # busy host, and we only ever look at one at a time. `iterdir()`
+    # returns a lazy generator, so an `OSError` from the underlying
+    # `scandir` can be raised either at construction OR mid-iteration
+    # (e.g., the temp dir is unmounted while we're walking it). Wrap
+    # the whole `for` so either path lands the helper on the same
+    # graceful "give up and report what we got" branch — startup must
+    # not crash because /tmp had a transient hiccup.
     try:
-        entries = temp_root.iterdir()
+        for entry in temp_root.iterdir():
+            if not entry.name.startswith(_TEMP_DIR_PREFIX):
+                continue
+            # Skip files / symlinks — we only ever create directories with
+            # this prefix, so anything else under that name is foreign.
+            if entry.is_symlink() or not entry.is_dir():
+                continue
+            if min_age_seconds > 0:
+                newest = _newest_mtime_within(entry)
+                if newest is None:
+                    # Stat failed entirely — safer to skip than to delete
+                    # a directory we can't read; the next sweep can retry.
+                    continue
+                if (now - newest) < min_age_seconds:
+                    continue
+            try:
+                shutil.rmtree(entry, ignore_errors=False)
+                removed += 1
+            except FileNotFoundError:
+                # Race: another process / a concurrent startup removed the
+                # directory between `iterdir()` and the `rmtree`. Benign —
+                # the end state is what we wanted anyway, so DEBUG only.
+                log.debug("cleanup_stale_temp_dirs: %s vanished before removal", entry)
+            except OSError as e:
+                # A locked file on Windows or a permissions hiccup
+                # shouldn't crash startup; log at WARNING and move on so
+                # operators can see real failures (vs the benign race
+                # above) in the log.
+                log.warning("cleanup_stale_temp_dirs: could not remove %s: %s", entry, e)
     except OSError as e:
-        log.debug("cleanup_stale_temp_dirs: cannot list %s: %s", temp_root, e)
-        return 0
-    for entry in entries:
-        if not entry.name.startswith(_TEMP_DIR_PREFIX):
-            continue
-        # Skip files / symlinks — we only ever create directories with
-        # this prefix, so anything else under that name is foreign.
-        if entry.is_symlink() or not entry.is_dir():
-            continue
-        if min_age_seconds > 0:
-            newest = _newest_mtime_within(entry)
-            if newest is None:
-                # Stat failed entirely — safer to skip than to delete
-                # a directory we can't read; the next sweep can retry.
-                continue
-            if (now - newest) < min_age_seconds:
-                continue
-        try:
-            shutil.rmtree(entry, ignore_errors=False)
-            removed += 1
-        except FileNotFoundError:
-            # Race: another process / a concurrent startup removed the
-            # directory between `iterdir()` and the `rmtree`. Benign —
-            # the end state is what we wanted anyway, so DEBUG only.
-            log.debug("cleanup_stale_temp_dirs: %s vanished before removal", entry)
-        except OSError as e:
-            # A locked file on Windows or a permissions hiccup
-            # shouldn't crash startup; log at WARNING and move on so
-            # operators can see real failures (vs the benign race
-            # above) in the log.
-            log.warning("cleanup_stale_temp_dirs: could not remove %s: %s", entry, e)
+        # `iterdir()` / `scandir` failed either at construction or
+        # mid-iteration. Whatever we already removed stays counted;
+        # the next startup pass will retry.
+        log.debug("cleanup_stale_temp_dirs: listing %s failed: %s", temp_root, e)
     if removed:
         log.info("cleanup_stale_temp_dirs: removed %d orphaned dir(s) under %s",
                  removed, temp_root)

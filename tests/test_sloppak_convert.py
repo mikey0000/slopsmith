@@ -582,6 +582,30 @@ def test_cleanup_stale_temp_dirs_uses_nested_mtime_as_activity_signal(
     assert (nested / "vocals.wav").exists()
 
 
+def test_cleanup_stale_temp_dirs_handles_mid_iteration_oserror(
+    tmp_path, monkeypatch
+):
+    """`iterdir()` returns a lazy generator; an `OSError` from the
+    underlying `scandir` can fire mid-walk (temp root unmounted, fs
+    glitch). The helper must swallow it and return whatever it had
+    already removed, not let it bubble out and crash startup."""
+    monkeypatch.setattr(sloppak_convert.tempfile, "gettempdir", lambda: str(tmp_path))
+
+    good = tmp_path / "s2p_extract_first"
+    good.mkdir()
+
+    def _flaky_iterdir(self):
+        yield good
+        raise OSError("simulated scandir failure mid-iteration")
+
+    monkeypatch.setattr(sloppak_convert.Path, "iterdir", _flaky_iterdir)
+
+    # Must not raise.
+    removed = sloppak_convert.cleanup_stale_temp_dirs()
+    assert removed == 1
+    assert not good.exists()
+
+
 def test_cleanup_stale_temp_dirs_returns_zero_when_temp_root_missing(monkeypatch, tmp_path):
     """A non-existent temp root reports 0 removals and doesn't raise."""
     fake_root = tmp_path / "does_not_exist"
