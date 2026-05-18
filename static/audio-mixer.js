@@ -53,8 +53,15 @@ function _applySongVolume(v) {
     _songVolumeMemory = normalized;
     const a = _audioEl();
     if (a) a.volume = normalized / 100;
-    // Desktop + JUCE: song audio is mixed in the native engine; HTML5 volume is ignored.
     const linear = normalized / 100;
+    // Multi-stem sloppak: the stems plugin mutes the core <audio> element and
+    // routes every stem through its own master GainNode, so a.volume above is
+    // dead. Drive that master instead when the stems plugin has published its
+    // hook (it clears the hook on teardown for PSARC / stem-less songs).
+    var stemsSetMaster = window.slopsmith && window.slopsmith.stems
+        && window.slopsmith.stems.setMasterVolume;
+    if (typeof stemsSetMaster === 'function') stemsSetMaster(linear);
+    // Desktop + JUCE: song audio is mixed in the native engine; HTML5 volume is ignored.
     if (window._juceMode) {
         const setGain = window.slopsmithDesktop?.audio?.setGain;
         if (typeof setGain === 'function') {
