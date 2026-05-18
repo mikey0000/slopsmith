@@ -64,7 +64,9 @@ function _applySongVolume(v) {
         // is guarded: a synchronous throw or a rejected Promise from the plugin
         // must not abort _applySongVolume before it returns / persists.
         try {
-            Promise.resolve(stemsSetMaster(linear))
+            // `void` marks the floating Promise as intentionally discarded,
+            // consistent with the other ignored async calls in this module.
+            void Promise.resolve(stemsSetMaster(linear))
                 .catch(function () { /* stems hook unavailable */ });
         } catch (_) { /* stems hook unavailable */ }
     }
