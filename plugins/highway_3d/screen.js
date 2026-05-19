@@ -153,7 +153,7 @@
     const S_BASE = 3 * K;
     const S_GAP = 4 * K;
 
-    const AHEAD = 3.0;
+    const AHEAD = 4.0;
     const BEHIND = 0.5;
     // Sample approach offsets dt in [0, AHEAD] into strips. Lane quads use
     // z = dZ(dt) + TS*BEHIND = TS*(BEHIND - dt), while notes use z = dZ(n.t-now).
@@ -168,7 +168,8 @@
     /** Lane quad alpha: base + highwayIntensity * scale (readable on dark floor). */
     const HWY_LANE_STRIPE_OP_BASE = 0.12;
     const HWY_LANE_STRIPE_OP_INT  = 0.24;
-    const TS = 200 * K;
+    /** Note travel speed. Tuned to Rocksmith's default note feel via play tests (PR #303). */
+    const TS = 130 * K;
     /** Match `nextNoteByString` onset to this note (float + chart rounding; avoids ghost / glow flicker). */
     const NEXT_ON_STRING_T_EPS = 0.06;
     /**
@@ -226,14 +227,22 @@
 
     // Shorter, flatter notes (joel style)
     const NW = 5 * K, NH = 3 * K, ND = 0.5 * K;
-    // Sustain-trail X offsets per note class. Module-scoped to avoid
-    // per-call allocation in drawNote()'s hot path. Open strings get
-    // two parallel trails framed inside the wide flat note body;
-    // fretted notes get a single centered trail.
-    const OPEN_SUS_OFFSETS = Object.freeze([-NW * 3, NW * 3]);
+    // Sustain-trail X offset for fretted notes. Module-scoped + frozen
+    // so the hot path's `offsets.length` loop sees a stable singleton
+    // reference. The standalone-open-string path builds a fresh pair
+    // each call because its offset magnitude depends on the per-note
+    // `openWScale` (set in drawNote at line 7367 from the open-string
+    // body's lane width), so a module-scoped constant can't capture
+    // it; the allocation is the same one the prior code did via
+    // `const baseOff = NW * 3 * openWScale` plus the inline `[-, +]`
+    // literal in the chord-member branch — just consolidated.
     const SINGLE_SUS_OFFSETS = Object.freeze([0]);
     const BEND_HALFSTEP_WORLD_Y = S_GAP * 0.8;
     const VIBRATO_HALF_WAVE_S = 0.08;
+    // Bend ribbon envelope: fraction of the sustain spent ramping up to
+    // the bent pitch, and releasing back down (rest is the held plateau).
+    const BEND_ENV_RISE_FRAC = 0.35;
+    const BEND_ENV_RELEASE_FRAC = 0.30;
     const TREMOLO_BUMP_S = 0.06;
 
     /** Longitudinal samples for sustain-technique prism (indexed BufferGeometry). */
@@ -275,7 +284,7 @@
     const FOCUS_D = 600 * K;
     const CAM_LERP_BASE = 0.02;
 
-    // Camera-X targeting (issue #34). The visible AHEAD = 3.0 s window is
+    // Camera-X targeting (issue #34). The visible AHEAD = 4.0 s window is
     // far too coarse for picking where the camera should sit — a single
     // 17th-fret bend 2.5 s away yanks tgtX several frets even though the
     // immediate playing area hasn't moved. These constants are bounds for
@@ -472,10 +481,19 @@
     /** Interior gradient strip alpha on both stops (~32/255). */
     const CHORD_BOX_FILL_GRAD_ALPHA = 32 / 255;
     /** Arpeggio interior wash; dedicated gradient tex so teal map doesn’t dominate. */
-    const ARPEGGIO_BOX_LAVENDER_HEX = 0xf0e8ff;
-    const ARPEGGIO_BOX_LAVENDER_DARK_HEX = 0xd8c8f0;
-    /** Arpeggio rim accent and lane tint (magenta). */
-    const ARPEGGIO_MAGENTA_RIM_HEX = 0xc040ff;
+    const ARPEGGIO_BOX_BLUE_HEX = 0x454BB6;
+    const ARPEGGIO_BOX_BLUE_DARK_HEX = 0x2D3190;
+    /** Arpeggio rim accent and lane tint. */
+    const ARPEGGIO_RIM_BLUE_HEX = 0x454BB6;
+    /** Post-hit chord-frame rim tints driven by the note-state provider
+     *  (slopsmith#254). Applied only to the teal frame during the linger
+     *  fade (chDt <= 0) when a scorer is attached. */
+    const CHORD_BOX_HIT_HEX = 0x40e060;
+    const CHORD_BOX_MISS_HEX = 0xe04040;
+
+    /** Fret-number label tints — gold on approaching/active notes, muted blue when idle. */
+    const FRET_LABEL_GOLD_HEX = '#D8A636';
+    const FRET_LABEL_IDLE_HEX = '#9ab8cc';
 
     /** 3D chord-box rim bars (thin on all chords, including repeats in a sequence). */
     const CHORD_FRAME_RIM_MIN = 0.055;       // × K — floor thickness
@@ -527,21 +545,36 @@
      *  Pure helpers
      * ====================================================================== */
 
-    function bendText(bn) {
-        if (bn === 0.5) return '½';
-        if (bn === 1) return 'full';
-        if (bn === 1.5) return '1½';
-        if (bn >= 2) return String(Math.round(bn));
-        return bn.toFixed(1);
-    }
-
-    const fretX = f => {
+    // Logarithmic spacing — mirrors real guitar fret geometry (12th root of 2).
+    const _fretXLog = f => {
         if (f <= 0) return 0;
         const raw = SCALE - SCALE / Math.pow(2, f / 12);
         if (f <= FRET_SPACING_ANCHOR_F) return raw;
         const rawAnchor = SCALE - SCALE / Math.pow(2, FRET_SPACING_ANCHOR_F / 12);
         return rawAnchor + (raw - rawAnchor) * FRET_SPACING_STRETCH_ABOVE12;
     };
+    // Uniform spacing — same column width per fret (Rocksmith Remastered style).
+    // Total board width equals the logarithmic NFRETS position for consistency.
+    const _fretXUniStep = _fretXLog(NFRETS) / NFRETS;
+    const _fretXUni = f => f <= 0 ? 0 : f * _fretXUniStep;
+
+    let _h3dFretUniform = true;
+    try { _h3dFretUniform = localStorage.getItem('highway_3d.fretSpacing') !== 'logarithmic'; } catch (_) {}
+    const fretX = f => _h3dFretUniform ? _fretXUni(f) : _fretXLog(f);
+
+    window.h3dSetFretSpacing = mode => {
+        // Validate against the two supported modes before persisting so an
+        // unexpected input can't leave an invalid value in localStorage
+        // (mirrors h3dBgSetFretNumberGhostScope's allowlist guard). No-op
+        // when the stored mode is already what was requested.
+        const m = mode === 'logarithmic' ? 'logarithmic' : 'uniform';
+        try {
+            if (localStorage.getItem('highway_3d.fretSpacing') === m) return;
+            localStorage.setItem('highway_3d.fretSpacing', m);
+        } catch (_) {}
+        location.reload();
+    };
+
     const fretMid = f => (f <= 0 ? -2 * K : (fretX(f - 1) + fretX(f)) / 2);
     /** World-space width of fret column (wires f−1 .. f); used to scale row markers past ~12. */
     function fretColumnWorldW(f) {
@@ -628,6 +661,33 @@
             if (dt > 0) { sum += dt; count++; }
         }
         return count > 0 && sum > 0 ? 60 / (sum / count) : 120;
+    }
+
+    // Build a horizontal gaussian DataTexture for the sustain-rail bloom effect.
+    // Returns a W×1 RGBA texture where alpha follows exp(-0.5*(u−0.5)²/σ²),
+    // peaking at 1.0 in the centre. With the default σ=0.28 the edges retain
+    // ~0.20 alpha (not fully transparent) — a deliberately soft, wide falloff
+    // so the additive bloom fades gradually rather than cutting off sharply.
+    // Power-of-two width keeps WebGL mipmapping happy.
+    function _makeGaussTex(ThreeLib, w = 128, sigma = 0.28) {
+        const data = new Uint8Array(w * 4);
+        for (let i = 0; i < w; i++) {
+            const u = i / (w - 1);
+            const d = (u - 0.5) / sigma;
+            const v = Math.exp(-0.5 * d * d);
+            const a = Math.round(v * 255);
+            data[i * 4]     = 255;
+            data[i * 4 + 1] = 255;
+            data[i * 4 + 2] = 255;
+            data[i * 4 + 3] = a;
+        }
+        const tex = new ThreeLib.DataTexture(data, w, 1, ThreeLib.RGBAFormat);
+        // LinearFilter on both axes so the bloom plane interpolates smoothly
+        // when scaled — the default NearestFilter causes visible banding.
+        tex.magFilter = ThreeLib.LinearFilter;
+        tex.minFilter = ThreeLib.LinearFilter;
+        tex.needsUpdate = true;
+        return tex;
     }
 
     /* ======================================================================
@@ -1723,7 +1783,7 @@
         let _canvasReplacedHandler = null;
         let ambLight = null, dirLight = null;
         let fretG = null, tuningLblG = null, noteG = null, beatG = null, lblG = null;
-        let gNote = null, gSus = null, gBeat = null, gTechArrow = null, gTapChevron = null;
+        let gNote = null, gSus = null, gBeat = null, gTapChevron = null;
         let mStr = [], mGlow = [], mSus = [], mStrHitOutline = [], mAccentOutline = [], mAccentCore = [], mAccentHaloNear = [], mAccentHaloMid = [], mAccentHaloFar = [];
         let mWhiteOutline = null, mSusOutline = null;
         // Shared materials for the legato technique meshes — one per geometry
@@ -1731,7 +1791,7 @@
         // material allocation in dense HO/PO/tap passages. Allocated in
         // initScene() alongside the other scene materials and disposed in
         // teardown.
-        let mTechArrow = null, mTapChevron = null;
+        let mTapChevron = null;
         // Barre indicator material (white vertical line at the barre fret
         // during chord linger). Promoted from inline pool-factory authoring
         // to a named module-scope reference so _applyGlow() can mutate
@@ -1756,6 +1816,9 @@
         let _renderScale = 1;
         let lyricsCanvas = null, lyricsCtx = null;
         let _diagChord            = null;
+        let pSusRail = null, gSusRail = null, mSusRailBase = null;
+        let pSusRailBloom = null, gSusRailBloom = null, mSusRailBloomBase = null, _bloomGaussTex = null;
+        let pTechPlane = null, gTechPlane = null;
         let _diagPrev             = null;
         let _diagPrevOpacity      = 0;
         let _diagPrevStartOpacity = 0;
@@ -1794,6 +1857,14 @@
         let _arpGhostInferRefNotes = null;
         let _arpGhostInferRefTpl = null;
 
+        // Slide-target gem suppression. A Set of "t_s" keys for notes in
+        // bundle.notes that are the linkNext destination of a preceding note
+        // (single or chord). The gem is suppressed (skipBody=true) but the
+        // sustain/slide trail still renders so the slide motion stays visible.
+        let _slideTargetSet = null;
+        let _slideTargetNotesRef = null;
+        let _slideTargetChordsRef = null;
+
         let _laneRailFlagsRefHs = null;
         let _laneRailFlagsRefTpl = null;
 
@@ -1811,6 +1882,10 @@
         // by the scene.traverse-based dispose. Track them here so
         // teardown can dispose them explicitly.
         const _ownedClonedMats = [];
+        // Per-mesh technique-marker clones — keyed by mesh, disposed when
+        // the source sprite's map changes or on teardown. Replaces the old
+        // unbounded push-per-frame approach in _spriteMat2MeshMat.
+        const _techMeshMatClones = new Set();
         // Shared (non-clone) materials and geometries that pool factories
         // reference but that aren't guaranteed to be reachable via
         // scene.traverse() — e.g. mLaneEven is only reached if at least one
@@ -1935,6 +2010,21 @@
         // persists exactly as long as the provider keeps reporting
         // hit/active for it.
         let _ndSizzle = [];
+        // Per-chord-occurrence verdict latch for the chord-frame rim
+        // tint. Once a chord is observed all-hit/active during its linger
+        // fade we latch 'green' here so subsequent frames can't undo it
+        // as individual constituent glows decay and getNoteState starts
+        // returning null again (which would otherwise flicker the rim
+        // back to red mid-linger). Keyed by `${ch.id}|${ch.t}` — ch.id
+        // alone is the chord *template* id and is reused across every
+        // occurrence of the same shape, so id-only latching would bleed
+        // a single clean grab onto every later occurrence of that chord.
+        // Pre-hit-line invalidation (chDt > 0 path in the rim selection)
+        // evicts a chord's latch the next time it's seen approaching, so
+        // loops/rewinds re-judge from scratch and the Map can't grow
+        // beyond the current pre-hit-line frontier. Also cleared in
+        // destroy().
+        let _chordVerdicts = new Map();
         // Per-frame timestamp captured by update() and used by its
         // prune pass for the notedetect mark arrays. drawNote itself
         // no longer reads it — pruning lives once per frame so
@@ -1976,8 +2066,11 @@
         const _laneSegTHi = [];
         const _laneSegArp = [];
         let _laneSegLen = 0;
-        let pChordBox, pChordFrameFill, pChordLbl, pBarreLine;
-        let pNoteFretLabel, pConnectorLine, pDropLine, pTechArrow, pTapChevron, pAccentHalo;
+        let pChordBox, pChordFrameFill, pChordLbl, pBarreLine, pPMXFill, pFHXFill;
+        let gPMXFill = null; // shared geometry for PM X fill — disposed in teardown
+        let gFHXFill = null; // shared geometry for FH X fill — disposed in teardown
+        let pNoteFretLabel, pConnectorLine, pDropLine, pTapChevron, pAccentHalo;
+        let pChordAccentHalo = null, gChordAccentHalo = null; // per-instance cloned mats so opacity differs per shell
         let pSusRibbon = null, pSusRibbonOl = null;
         let pFretColMarker;
         /** Horizontal gradient for chord box interior fill. */
@@ -2323,179 +2416,45 @@
 
         function pinchHarmonicMat(col) {
             const baseCol = new T.Color(col != null ? col : '#ffd84d');
-            // Versioned cache key so icon-shape tweaks take effect even in
-            // long-lived panels that already cached an older PH sprite.
-            const k = 'technique|pinchHarmonicIcon|rs2014-v2|' + baseCol.getHexString();
+            // v5 — compact concentric ellipses:
+            //   1. black outer border  rx=0.430h ry=0.255h
+            //   2. string-color body   rx=0.418h ry=0.232h
+            //   3. black inner ring    rx=0.407h ry=0.218h
+            //   4. string-color inner  rx=0.264h ry=0.218h
+            //   5. black center dot    rx=0.134h ry=0.120h
+            const k = 'technique|pinchHarmonicIcon|rs2014-v5b|' + baseCol.getHexString();
             if (txtCache[k]) return txtCache[k];
 
-            const h = 256;
+            const h = 512;
             const c = document.createElement('canvas');
             c.width = h; c.height = h;
             const x = c.getContext('2d');
-            const cx = h / 2;
-            const cy = h / 2;
-            const r = Math.round(baseCol.r * 255);
-            const g = Math.round(baseCol.g * 255);
-            const b = Math.round(baseCol.b * 255);
-            const hiR = Math.min(255, Math.round(r + (255 - r) * 0.28));
-            const hiG = Math.min(255, Math.round(g + (255 - g) * 0.28));
-            const hiB = Math.min(255, Math.round(b + (255 - b) * 0.28));
-            const dkR = Math.max(0, Math.round(r * 0.38));
-            const dkG = Math.max(0, Math.round(g * 0.38));
-            const dkB = Math.max(0, Math.round(b * 0.38));
-            const midR = Math.min(255, Math.round(r * 0.82 + 22));
-            const midG = Math.min(255, Math.round(g * 0.82 + 18));
-            const midB = Math.min(255, Math.round(b * 0.82 + 10));
-            const rgba = (rr, gg, bb, a) => `rgba(${rr},${gg},${bb},${a})`;
             const TAU = Math.PI * 2;
-            const outerRx = h * 0.39;
-            const outerRy = h * 0.23;
-            const ringRx = h * 0.245;
-            const ringRy = h * 0.155;
-            const irisRx = h * 0.145;
-            const irisRy = h * 0.145;
-            const pupilRx = h * 0.062;
-            const pupilRy = h * 0.062;
-            const black = rgba(0, 0, 0, 1);
-            const white = rgba(255, 255, 255, 1);
-            const sideWing = (dir, sx = 1, sy = 1) => {
-                const s = dir < 0 ? -1 : 1;
-                x.beginPath();
-                x.moveTo(s * outerRx * 0.88 * sx, -outerRy * 0.13 * sy);
-                x.bezierCurveTo(
-                    s * outerRx * 1.18 * sx, -outerRy * 0.52 * sy,
-                    s * outerRx * 1.34 * sx, -outerRy * 0.2 * sy,
-                    s * outerRx * 1.28 * sx, 0
-                );
-                x.bezierCurveTo(
-                    s * outerRx * 1.34 * sx, outerRy * 0.2 * sy,
-                    s * outerRx * 1.18 * sx, outerRy * 0.52 * sy,
-                    s * outerRx * 0.88 * sx, outerRy * 0.13 * sy
-                );
-                x.closePath();
-            };
-            const innerSide = (dir) => {
-                const s = dir < 0 ? -1 : 1;
-                x.beginPath();
-                x.moveTo(s * outerRx * 0.71, -outerRy * 0.03);
-                x.bezierCurveTo(
-                    s * outerRx * 0.58, -outerRy * 0.54,
-                    s * outerRx * 0.33, -outerRy * 0.58,
-                    s * outerRx * 0.16, 0
-                );
-                x.bezierCurveTo(
-                    s * outerRx * 0.33, outerRy * 0.58,
-                    s * outerRx * 0.58, outerRy * 0.54,
-                    s * outerRx * 0.71, outerRy * 0.03
-                );
-                x.closePath();
-            };
+            const colStr = `rgb(${Math.round(baseCol.r * 255)},${Math.round(baseCol.g * 255)},${Math.round(baseCol.b * 255)})`;
 
             x.clearRect(0, 0, h, h);
             x.save();
-            x.translate(cx, cy);
+            x.translate(h / 2, h / 2);
 
-            const glow = x.createRadialGradient(0, 0, h * 0.04, 0, 0, h * 0.48);
-            glow.addColorStop(0, rgba(hiR, hiG, hiB, 0.24));
-            glow.addColorStop(0.56, rgba(r, g, b, 0.13));
-            glow.addColorStop(1, 'rgba(0,0,0,0)');
-            x.fillStyle = glow;
-            x.beginPath();
-            x.ellipse(0, 0, h * 0.47, h * 0.29, 0, 0, TAU);
-            x.fill();
+            // Form 1 — black outer border
+            x.fillStyle = '#000000';
+            x.beginPath(); x.ellipse(0, 0, h * 0.430, h * 0.255, 0, 0, TAU); x.fill();
 
-            x.lineCap = 'round';
-            x.fillStyle = black;
-            sideWing(-1, 1.06, 1.08);
-            x.fill();
-            sideWing(1, 1.06, 1.08);
-            x.fill();
-            x.beginPath();
-            x.ellipse(0, 0, outerRx * 1.05, outerRy * 1.08, 0, 0, TAU);
-            x.fill();
+            // Form 2 — string-color main body
+            x.fillStyle = colStr;
+            x.beginPath(); x.ellipse(0, 0, h * 0.418, h * 0.232, 0, 0, TAU); x.fill();
 
-            x.shadowColor = rgba(r, g, b, 0.28);
-            x.shadowBlur = 10;
-            x.fillStyle = rgba(midR, midG, midB, 0.98);
-            sideWing(-1);
-            x.fill();
-            sideWing(1);
-            x.fill();
-            x.beginPath();
-            x.ellipse(0, 0, outerRx * 0.96, outerRy * 0.94, 0, 0, TAU);
-            x.fill();
+            // Form 3 — black inner ring
+            x.fillStyle = '#000000';
+            x.beginPath(); x.ellipse(0, 0, h * 0.407, h * 0.218, 0, 0, TAU); x.fill();
 
-            x.shadowBlur = 0;
-            x.fillStyle = rgba(dkR, dkG, dkB, 0.82);
-            x.beginPath();
-            x.ellipse(0, 0, outerRx * 0.84, outerRy * 0.79, 0, 0, TAU);
-            x.fill();
+            // Form 4 — string-color inner spot (narrower)
+            x.fillStyle = colStr;
+            x.beginPath(); x.ellipse(0, 0, h * 0.2637, h * 0.218, 0, 0, TAU); x.fill();
 
-            x.fillStyle = rgba(255, 255, 255, 0.96);
-            x.beginPath();
-            x.ellipse(0, 0, outerRx * 0.69, outerRy * 0.63, 0, 0, TAU);
-            x.fill();
-
-            x.fillStyle = black;
-            innerSide(-1);
-            x.fill();
-            innerSide(1);
-            x.fill();
-
-            x.fillStyle = rgba(midR, midG, midB, 0.96);
-            x.beginPath();
-            x.ellipse(0, 0, ringRx, ringRy, 0, 0, TAU);
-            x.fill();
-
-            x.strokeStyle = black;
-            x.lineWidth = 7;
-            x.beginPath();
-            x.ellipse(0, 0, ringRx * 1.02, ringRy * 1.02, 0, 0, TAU);
-            x.stroke();
-
-            x.strokeStyle = white;
-            x.lineWidth = 6;
-            x.beginPath();
-            x.ellipse(0, 0, ringRx, ringRy, 0, 0, TAU);
-            x.stroke();
-
-            x.fillStyle = rgba(r, g, b, 0.94);
-            x.beginPath();
-            x.ellipse(0, 0, irisRx, irisRy, 0, 0, TAU);
-            x.fill();
-
-            x.strokeStyle = black;
-            x.lineWidth = 5;
-            x.beginPath();
-            x.ellipse(0, 0, irisRx, irisRy, 0, 0, TAU);
-            x.stroke();
-
-            x.strokeStyle = white;
-            x.lineWidth = 2.5;
-            x.beginPath();
-            x.ellipse(0, 0, irisRx, irisRy, 0, 0, TAU);
-            x.stroke();
-
-            x.shadowColor = rgba(r, g, b, 0.24);
-            x.shadowBlur = 6;
-            x.fillStyle = black;
-            x.beginPath();
-            x.ellipse(0, 0, pupilRx, pupilRy, 0, 0, TAU);
-            x.fill();
-
-            x.shadowBlur = 0;
-            x.strokeStyle = white;
-            x.lineWidth = 3;
-            x.beginPath();
-            x.ellipse(0, 0, pupilRx * 1.28, pupilRy * 1.28, 0, 0, TAU);
-            x.stroke();
-
-            x.strokeStyle = black;
-            x.lineWidth = 4;
-            sideWing(-1);
-            x.stroke();
-            sideWing(1);
-            x.stroke();
+            // Form 5 — black center dot
+            x.fillStyle = '#000000';
+            x.beginPath(); x.ellipse(0, 0, h * 0.134, h * 0.120, 0, 0, TAU); x.fill();
 
             x.restore();
 
@@ -2504,7 +2463,6 @@
                 transparent: true,
                 depthTest: false,
                 depthWrite: false,
-                opacity: 0.9,
             });
             txtCache[k] = mat;
             return mat;
@@ -2574,27 +2532,37 @@
         }
 
         function muteXMat(fillCol, strokeCol) {
-            const k = 'technique|muteX|v1|' + String(fillCol) + '|' + String(strokeCol);
+            const k = 'technique|muteX|v2|' + String(fillCol) + '|' + String(strokeCol);
             if (txtCache[k]) return txtCache[k];
 
-            const h = 256;
+            // lineCap:'square' gives flat tips. For a 45° diagonal the square-cap
+            // corners sit at ±outerW/2 rotated 45° from the endpoint — they land
+            // outside the canvas unless pad ≥ outerW/√2 (the common mistake is
+            // using outerW/2, which is too small). With the correct pad the white
+            // cap is fully inside the canvas and the border is visible at every tip.
+            const h = 512;
+            const outerW = 132, innerW = 114;
+            // pad must satisfy: pad ≥ outerW / Math.SQRT2  (≈ outerW × 0.707)
+            const pad = Math.ceil(outerW / Math.SQRT2) + 2; // 96
             const c = document.createElement('canvas');
             c.width = h; c.height = h;
             const x = c.getContext('2d');
-            const str = 'X';
-            const font = '900 180px "Arial Black", "Helvetica Neue", Arial, sans-serif';
 
             x.clearRect(0, 0, h, h);
-            x.font = font;
-            x.textAlign = 'center';
-            x.textBaseline = 'middle';
-            x.lineJoin = 'round';
-            x.miterLimit = 2;
-            x.lineWidth = 18;
+            x.lineCap = 'square';
+
+            // Draw each diagonal in its own stroke() call — caps of the two
+            // diagonals don't interact, and the white outer is drawn before the
+            // black inner so the border is clean at every edge and tip.
             x.strokeStyle = strokeCol;
-            x.strokeText(str, h / 2, h / 2);
-            x.fillStyle = fillCol;
-            x.fillText(str, h / 2, h / 2);
+            x.lineWidth = outerW;
+            x.beginPath(); x.moveTo(pad, pad); x.lineTo(h - pad, h - pad); x.stroke();
+            x.beginPath(); x.moveTo(h - pad, pad); x.lineTo(pad, h - pad); x.stroke();
+
+            x.strokeStyle = fillCol;
+            x.lineWidth = innerW;
+            x.beginPath(); x.moveTo(pad, pad); x.lineTo(h - pad, h - pad); x.stroke();
+            x.beginPath(); x.moveTo(h - pad, pad); x.lineTo(pad, h - pad); x.stroke();
 
             const mat = new T.SpriteMaterial({
                 map: new T.CanvasTexture(c),
@@ -2603,6 +2571,76 @@
                 depthWrite: false,
             });
             txtCache[k] = mat;
+            return mat;
+        }
+
+        // Technique-marker sprite materials (triangle / chevron). Keyed by a
+        // packed NUMBER, not a string — triMat/bendChevronMat are called from
+        // the drawNote hot path, so a string cache key would allocate per
+        // note per frame. Disposed in teardown. `hex` is a 0xRRGGBB number;
+        // the low nibble of the key tags the variant (0 ▲, 1 ▼, 3-6 chevron
+        // step-count) so triangle and chevron entries can't collide.
+        const _techMatCache = new Map();
+
+        // Hammer-on / pull-off triangle marker: a white ▲ (up) / ▼ (down)
+        // with a thick border in the gem's string colour.
+        function triMat(up, hex) {
+            const h = (hex >>> 0) & 0xffffff;
+            const key = h * 16 + (up ? 0 : 1);
+            const cached = _techMatCache.get(key);
+            if (cached) return cached;
+            const S = 256, m = S * 0.15;
+            const c = document.createElement('canvas');
+            c.width = c.height = S;
+            const g = c.getContext('2d');
+            g.beginPath();
+            if (up) { g.moveTo(S / 2, m); g.lineTo(S - m, S - m); g.lineTo(m, S - m); }
+            else    { g.moveTo(S / 2, S - m); g.lineTo(S - m, m); g.lineTo(m, m); }
+            g.closePath();
+            g.lineJoin = 'round';
+            g.fillStyle = '#ffffff';
+            g.fill();
+            g.lineWidth = S * 0.122;
+            g.strokeStyle = '#' + (hex >>> 0).toString(16).padStart(6, '0');
+            g.stroke();
+            const mat = new T.SpriteMaterial({
+                map: new T.CanvasTexture(c), transparent: true,
+                depthTest: false, depthWrite: false,
+            });
+            _techMatCache.set(key, mat);
+            return mat;
+        }
+
+        // Strength-of-bend chevron stack: `steps` (1-4) chevrons in the gem's
+        // string colour (Rocksmith bend notation — 1 per half-step).
+        function bendChevronMat(steps, hex) {
+            const h = (hex >>> 0) & 0xffffff;
+            const key = h * 16 + 2 + steps;   // steps 1-4 → low nibble 3-6
+            const cached = _techMatCache.get(key);
+            if (cached) return cached;
+            const S = 256;
+            const c = document.createElement('canvas');
+            c.width = c.height = S;
+            const g = c.getContext('2d');
+            g.strokeStyle = '#' + (hex >>> 0).toString(16).padStart(6, '0');
+            g.lineWidth = S * 0.10;
+            g.lineJoin = g.lineCap = 'round';
+            const padX = S * 0.18;
+            const rowH = S / steps;
+            const amp = Math.min(rowH * 0.55, S * 0.24);
+            for (let i = 0; i < steps; i++) {
+                const cy = (i + 0.5) * rowH;
+                g.beginPath();
+                g.moveTo(padX, cy + amp * 0.5);
+                g.lineTo(S / 2, cy - amp * 0.5);
+                g.lineTo(S - padX, cy + amp * 0.5);
+                g.stroke();
+            }
+            const mat = new T.SpriteMaterial({
+                map: new T.CanvasTexture(c), transparent: true,
+                depthTest: false, depthWrite: false,
+            });
+            _techMatCache.set(key, mat);
             return mat;
         }
 
@@ -2619,6 +2657,53 @@
                 spriteMat.userData.h3dGhostFretMeshMat = mb;
             }
             return mb;
+        }
+
+        /**
+         * Convert any SpriteMaterial to a MeshBasicMaterial that shares its canvas
+         * texture, so technique markers can be applied to a rotatable PlaneGeometry
+         * mesh instead of a billboard Sprite. Cached on userData to avoid allocations.
+         */
+        function _spriteMat2MeshMat(mesh, sm) {
+            // Cache the cloned MeshBasicMaterial on the receiving mesh so the
+            // same mesh–sprite pairing reuses one material object across frames
+            // instead of allocating a new clone every frame (unbounded growth).
+            // The clone is invalidated only when the source sprite's map changes
+            // (different technique or colour). Opacity is always set by the
+            // caller immediately after, so stale-value risk is zero.
+            const cached = mesh.userData.h3dTechMeshMatClone;
+            if (cached && cached.map === sm.map) return cached;
+            // Source texture changed or first call for this mesh — dispose old.
+            if (cached) {
+                _techMeshMatClones.delete(cached);
+                cached.dispose();
+                mesh.userData.h3dTechMeshMatClone = null;
+            }
+            let base = sm.userData.h3dTechMeshMat;
+            if (!base) {
+                base = new T.MeshBasicMaterial({
+                    map: sm.map,
+                    transparent: true,
+                    depthTest: false,
+                    depthWrite: false,
+                    side: T.DoubleSide,
+                });
+                sm.userData.h3dTechMeshMat = base;
+            }
+            // First conversion for this mesh: the pTechPlane pool factory gave
+            // it a placeholder MeshBasicMaterial that the caller is about to
+            // overwrite with the clone below. Dispose it now — once
+            // mesh.material is reassigned the placeholder is orphaned and
+            // teardown's scene.traverse() pass can no longer reach it, so it
+            // would leak one GPU material per pooled mesh for the renderer's
+            // lifetime.
+            if (!cached && mesh.material && mesh.material !== base) {
+                mesh.material.dispose?.();
+            }
+            const clone = base.clone();
+            mesh.userData.h3dTechMeshMatClone = clone;
+            _techMeshMatClones.add(clone);
+            return clone;
         }
 
         function _disposeOpenStringPitchSprites() {
@@ -3553,17 +3638,6 @@
             gBeat = new T.BufferGeometry().setFromPoints(
                 [new T.Vector3(0, 0, 0), new T.Vector3(1, 0, 0)],
             );
-            const arrowShape = new T.Shape();
-            arrowShape.moveTo(-0.5, 0);
-            arrowShape.lineTo(0, 1);
-            arrowShape.lineTo(0.5, 0);
-            arrowShape.closePath();
-            gTechArrow = new T.ExtrudeGeometry(arrowShape, {
-                depth: 0.04 * K,
-                bevelEnabled: false,
-            });
-            gTechArrow.translate(0, -0.5, 0); // Center the geometry vertically
-
             // Tap chevron (open V pointing downward) — filled outline for extrusion into a solid mesh
 
             const chevronShape = new T.Shape();
@@ -3599,22 +3673,26 @@
             }));
             mGlow = activePalette.map(c => new T.MeshLambertMaterial({
                 color: 0xffffff, emissive: c, emissiveIntensity: 1.5,
+                transparent: true, opacity: 1.0, depthWrite: false,
             }));
             _laneTargetColor = new T.Color(0x4488ff);
             mSus = activePalette.map(c => new T.MeshLambertMaterial({
                 color: c, transparent: true, opacity: 0.35,
             }));
-            mWhiteOutline = new T.MeshLambertMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.6 });
+            mWhiteOutline = new T.MeshLambertMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.6, transparent: true, opacity: 1.0, depthWrite: false });
             mStrHitOutline = activePalette.map(c => new T.MeshLambertMaterial({
                 color: c, emissive: c, emissiveIntensity: 1.0,
+                transparent: true, opacity: 1.0, depthWrite: false,
             }));
             // Stronger coloured rim + body for accented notes (.ac); drawNote swaps these in behind ND hit/miss.
             mAccentOutline = activePalette.map(c => new T.MeshLambertMaterial({
                 color: c, emissive: c, emissiveIntensity: ACCENT_RIM_BASE_EMISSIVE,
+                transparent: true, opacity: 1.0, depthWrite: false,
             }));
             // Same colour response as mGlow (vibrancy lerp) but separate emissive drive for extra accent punch.
             mAccentCore = activePalette.map(c => new T.MeshLambertMaterial({
                 color: 0xffffff, emissive: c, emissiveIntensity: 1.5,
+                transparent: true, opacity: 1.0, depthWrite: false,
             }));
             const mkAccentHaloMats = (baseOp) => activePalette.map(c => new T.MeshBasicMaterial({
                 color: new T.Color(c),
@@ -3629,12 +3707,26 @@
             mAccentHaloNear = mkAccentHaloMats(ACCENT_HALO_OP_NEAR);
             mAccentHaloMid = mkAccentHaloMats(ACCENT_HALO_OP_MID);
             mAccentHaloFar = mkAccentHaloMats(ACCENT_HALO_OP_FAR);
+            // Chord/arpeggio frame accent bloom — per-instance cloned materials
+            // so near/far shells can have independent opacity values.
+            // Shared unit-box geometry — pooled halo meshes are scaled/rotated
+            // per draw, so one geometry serves the whole pool (same pattern as
+            // gNote / gSusRailBloom). Materials stay per-instance below so each
+            // accent shell can carry its own opacity.
+            gChordAccentHalo = new T.BoxGeometry(1, 1, 1);
+            pChordAccentHalo = pool(noteG, () => new T.Mesh(
+                gChordAccentHalo,
+                new T.MeshBasicMaterial({
+                    transparent: true, opacity: 0.8, depthWrite: false,
+                    blending: T.AdditiveBlending, side: T.DoubleSide, fog: true,
+                }),
+            ));
             // Notedetect feedback (issue #9): bright green / red outline
             // tints. Note rendering swaps its outline.material between
             // mWhiteOutline / mHitOutline / mMissOutline based on
             // recent notedetect events.
-            mHitOutline = new T.MeshLambertMaterial({ color: 0x40ff70, emissive: 0x40ff70, emissiveIntensity: 1.0 });
-            mMissOutline = new T.MeshLambertMaterial({ color: 0xff4040, emissive: 0xff4040, emissiveIntensity: 1.0 });
+            mHitOutline = new T.MeshLambertMaterial({ color: 0x40ff70, emissive: 0x40ff70, emissiveIntensity: 1.0, transparent: true, opacity: 1.0, depthWrite: false });
+            mMissOutline = new T.MeshLambertMaterial({ color: 0xff4040, emissive: 0xff4040, emissiveIntensity: 1.0, transparent: true, opacity: 1.0, depthWrite: false });
             mSusOutline = new T.MeshLambertMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.3, transparent: true, opacity: 0.75, depthWrite: false });
             mBeatM = new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.25 });
             mBeatQ = new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.07 });
@@ -3651,13 +3743,15 @@
                     opacity: 0.65,
                     roughness: 1,
                     depthWrite: false,
-                    polygonOffset: true,
-                    polygonOffsetFactor: -2,
-                    polygonOffsetUnits: -2,
+                    depthTest: false,
                 });
                 const m = new T.Mesh(geo, mat);
                 m.visible = false;
-                m.renderOrder = 2;
+                // Board projection ghost frame. depthTest:false above, so
+                // renderOrder alone decides stacking — keep it above the
+                // chord frame (12/13) but below note gems (20/21) so it
+                // stays visible on the fretboard without covering notes.
+                m.renderOrder = 14;
                 noteG.add(m);
                 return m;
             });
@@ -3716,19 +3810,8 @@
             // hands out fresh meshes that all reference the same material,
             // so a dense HO/PO passage doesn't churn N MeshLambertMaterial
             // allocations and N GPU material switches.
-            // Transparent + no depth write/test so HO/PO draws in the transparent
-            // pass where drawNote assigns renderOrder 1000 — otherwise an opaque
-            // arrow renders before mStr core and gets fully covered (# technique).
-            mTechArrow = new T.MeshLambertMaterial({
-                color: 0xffffff,
-                emissive: 0xffffff,
-                emissiveIntensity: 0.9,
-                transparent: true,
-                opacity: 1.0,
-                side: T.DoubleSide,
-                depthWrite: false,
-                depthTest: false,
-            });
+            // Transparent + no depth write/test so the tap chevron draws in
+            // the transparent pass where drawNote assigns renderOrder 1000.
             mTapChevron = new T.MeshLambertMaterial({
                 color: 0xd4d4d4,
                 emissive: 0xd4d4d4,
@@ -3739,11 +3822,64 @@
                 depthWrite: false,
                 depthTest: false,
             });
-            pTechArrow = pool(noteG, () => new T.Mesh(gTechArrow, mTechArrow));
             pTapChevron = pool(noteG, () => new T.Mesh(gTapChevron, mTapChevron));
             pLbl  = pool(lblG,  () => new T.Sprite(txtMat('0', '#fff', false, 'technique')));
             pBeat = pool(beatG, () => new T.Line(gBeat, mBeatQ));
             pSec  = pool(lblG,  () => new T.Sprite(txtMat('', '#0dd', true, 'section')));
+
+            // Chord sustain length indicator — thin horizontal plane rails.
+            // Unit plane (1×1 in XZ) laid flat; scaled to (railWidth, 1, railLen).
+            // A horizontal plane seen from the camera looking down-forward is
+            // face-on and has real apparent thickness — unlike T.Line (always 1px).
+            // depthTest:false so they never occlude gems; renderOrder 16 places
+            // them behind notes (20/21) but in front of chord fill (10).
+            gSusRail = new T.PlaneGeometry(1, 1);
+            gSusRail.rotateX(-Math.PI / 2); // lay flat in XZ plane
+            mSusRailBase = new T.MeshBasicMaterial({
+                color: CHORD_BOX_TEAL_HEX,
+                transparent: true, opacity: 0.85,
+                depthTest: false, depthWrite: false,
+                fog: false, side: T.DoubleSide,
+            });
+            pSusRail = pool(noteG, () => {
+                const m = new T.Mesh(gSusRail, mSusRailBase.clone());
+                m.renderOrder = 16;
+                return m;
+            });
+
+            // Bloom glow for chord sustain rails — wider plane with a gaussian
+            // falloff texture (bright centre → transparent edges in X direction)
+            // and additive blending, so it brightens whatever is behind it.
+            // renderOrder 14 places it behind the core rail (16).
+            _bloomGaussTex = _makeGaussTex(T);
+            gSusRailBloom = new T.PlaneGeometry(1, 1);
+            gSusRailBloom.rotateX(-Math.PI / 2);
+            mSusRailBloomBase = new T.MeshBasicMaterial({
+                color: CHORD_BOX_TEAL_HEX,
+                map: _bloomGaussTex,
+                transparent: true, opacity: 0.55,
+                blending: T.AdditiveBlending,
+                depthTest: false, depthWrite: false,
+                fog: false, side: T.DoubleSide,
+            });
+            pSusRailBloom = pool(noteG, () => {
+                const m = new T.Mesh(gSusRailBloom, mSusRailBloomBase.clone());
+                m.renderOrder = 14;
+                return m;
+            });
+
+            // Rotatable plane pool for technique markers (pm, mt, hm, hp, H/P, bend).
+            // Unlike T.Sprite, a PlaneGeometry mesh accepts rotation.z = approachRot
+            // so markers stay coplanar with the gem as it tilts from vertical to flat.
+            gTechPlane = new T.PlaneGeometry(1, 1);
+            pTechPlane = pool(noteG, () => {
+                const m = new T.Mesh(gTechPlane, new T.MeshBasicMaterial({
+                    transparent: true, depthTest: false, depthWrite: false, side: T.DoubleSide,
+                }));
+                m.renderOrder = 1000;
+                return m;
+            });
+
 
             // Dynamic fret number labels (heat-coloured, updated each frame)
             pFretLbl = pool(lblG, () => new T.Sprite(txtMat('0', '#888', false, 'fretRow')));
@@ -3787,7 +3923,7 @@
                 color: 0xffffff, transparent: true, opacity: 0.08, fog: false, depthWrite: false,
             });
             mLaneDividerArp = new T.MeshBasicMaterial({
-                color: ARPEGGIO_MAGENTA_RIM_HEX,
+                color: ARPEGGIO_RIM_BLUE_HEX,
                 transparent: true, opacity: 0.08, fog: false, depthWrite: false,
             });
             _ownedSharedMats.push(mLaneDivider, mLaneDividerArp);
@@ -3813,12 +3949,12 @@
             chordFrameGradTex.colorSpace = T.SRGBColorSpace;
             chordFrameGradTex.needsUpdate = true;
 
-            const arR = ARPEGGIO_BOX_LAVENDER_HEX >> 16 & 255;
-            const arG = ARPEGGIO_BOX_LAVENDER_HEX >> 8 & 255;
-            const arB = ARPEGGIO_BOX_LAVENDER_HEX & 255;
-            const arDR = ARPEGGIO_BOX_LAVENDER_DARK_HEX >> 16 & 255;
-            const arDG = ARPEGGIO_BOX_LAVENDER_DARK_HEX >> 8 & 255;
-            const arDB = ARPEGGIO_BOX_LAVENDER_DARK_HEX & 255;
+            const arR = ARPEGGIO_BOX_BLUE_HEX >> 16 & 255;
+            const arG = ARPEGGIO_BOX_BLUE_HEX >> 8 & 255;
+            const arB = ARPEGGIO_BOX_BLUE_HEX & 255;
+            const arDR = ARPEGGIO_BOX_BLUE_DARK_HEX >> 16 & 255;
+            const arDG = ARPEGGIO_BOX_BLUE_DARK_HEX >> 8 & 255;
+            const arDB = ARPEGGIO_BOX_BLUE_DARK_HEX & 255;
             chordFrameGradTexArp = new T.DataTexture(
                 new Uint8Array([ arR, arG, arB, aFill, arDR, arDG, arDB, aFill, arR, arG, arB, aFill ]),
                 3, 1, T.RGBAFormat);
@@ -3836,11 +3972,9 @@
                     transparent: true,
                     opacity: 1,
                     depthWrite: false,
+                    depthTest: false,
                     fog: false,
                     side: T.DoubleSide,
-                    polygonOffset: true,
-                    polygonOffsetFactor: 1,
-                    polygonOffsetUnits: 1,
                 }),
             ));
             pChordBox = pool(noteG, () => new T.Mesh(
@@ -3850,11 +3984,130 @@
                     transparent: true,
                     opacity: CHORD_BOX_EDGE_ALPHA,
                     depthWrite: false,
+                    depthTest: false,
                     fog: false,
                     side: T.DoubleSide,
-                    polygonOffset: true,
-                    polygonOffsetFactor: -0.6,
-                    polygonOffsetUnits: 1,
+                }),
+            ));
+
+            // PM strum X fill — 4 corner regions + centre; the 4 arms (L,R,T,B) are left empty.
+            // 16 vertices, 14 triangles.
+            //  0=A(-1,1)  1=TLC(-0.48,1)  2=T(-0.012,0.257)  3=TRC(0.5,1)
+            //  4=BR(1,1)  5=REB(1,0.5)   6=R(0.476,-0.011)  7=RET(1,-0.5)
+            //  8=C(1,-1)  9=BRC(0.48,-1) 10=B(-0.003,-0.276) 11=BLC(-0.48,-1)
+            // 12=D(-1,-1) 13=LET(-1,-0.5) 14=L(-0.494,-0.011) 15=LEB(-1,0.5)
+            {
+                // prettier-ignore
+                const pos = new Float32Array([
+                    -1,      1,      0,  //  0  A
+                    -0.480,  1,      0,  //  1  TLC
+                    -0.012,  0.257,  0,  //  2  T
+                     0.500,  1,      0,  //  3  TRC
+                     1,      1,      0,  //  4  BR
+                     1,      0.5,    0,  //  5  REB
+                     0.476, -0.011,  0,  //  6  R
+                     1,     -0.5,    0,  //  7  RET
+                     1,     -1,      0,  //  8  C
+                     0.480, -1,      0,  //  9  BRC
+                    -0.003, -0.276,  0,  // 10  B
+                    -0.480, -1,      0,  // 11  BLC
+                    -1,     -1,      0,  // 12  D
+                    -1,     -0.5,    0,  // 13  LET
+                    -0.494, -0.011,  0,  // 14  L
+                    -1,      0.5,    0,  // 15  LEB
+                ]);
+                // prettier-ignore
+                const idx = new Uint16Array([
+                    // top-left corner: A,TLC,T,L,LEB
+                     0,  1,  2,
+                     0,  2, 14,
+                     0, 14, 15,
+                    // top-right corner: TRC,BR,REB,R,T
+                     3,  4,  5,
+                     3,  5,  6,
+                     3,  6,  2,
+                    // centre: T,R,B,L
+                     2,  6, 10,
+                     2, 10, 14,
+                    // bottom-right corner: RET,C,BRC,B,R
+                     7,  8,  9,
+                     7,  9, 10,
+                     7, 10,  6,
+                    // bottom-left corner: LET,L,B,BLC,D
+                    13, 14, 10,
+                    13, 10, 11,
+                    13, 11, 12,
+                ]);
+                gPMXFill = new T.BufferGeometry();
+                gPMXFill.setAttribute('position', new T.BufferAttribute(pos, 3));
+                gPMXFill.setIndex(new T.BufferAttribute(idx, 1));
+            }
+            pPMXFill = pool(noteG, () => new T.Mesh(
+                gPMXFill,
+                new T.MeshBasicMaterial({
+                    color: 0x000000,
+                    transparent: true,
+                    opacity: 1.0,
+                    depthWrite: false,
+                    depthTest: false,
+                    fog: false,
+                    side: T.DoubleSide,
+                }),
+            ));
+
+            // FH (frethand mute) strum X fill — 5 regions: 4 corner quadrants + centre diamond.
+            // 12 vertices, 10 triangles. L/R wings stop at fx=±0.50 (no solid lateral blocks).
+            //  0=LET(-0.50,+1)  1=TLC(-0.15,+1)  2=T(0,+0.42)   3=TRC(+0.15,+1)
+            //  4=RET(+0.50,+1)  5=REB(+0.50,-1)  6=R(+0.28,0)   7=B(0,-0.42)
+            //  8=BRC(+0.15,-1)  9=BLC(-0.15,-1) 10=LEB(-0.50,-1) 11=L(-0.28,0)
+            {
+                // prettier-ignore
+                const pos = new Float32Array([
+                    -0.50,  1,      0,  //  0  LET
+                    -0.15,  1,      0,  //  1  TLC
+                     0,     0.42,   0,  //  2  T
+                     0.15,  1,      0,  //  3  TRC
+                     0.50,  1,      0,  //  4  RET
+                     0.50, -1,      0,  //  5  REB
+                     0.28,  0,      0,  //  6  R
+                     0,    -0.42,   0,  //  7  B
+                     0.15, -1,      0,  //  8  BRC
+                    -0.15, -1,      0,  //  9  BLC
+                    -0.50, -1,      0,  // 10  LEB
+                    -0.28,  0,      0,  // 11  L
+                ]);
+                // prettier-ignore
+                const idx = new Uint16Array([
+                    // top-left corner: LET,TLC,T,L
+                     0,  1,  2,
+                     0,  2, 11,
+                    // top-right corner: TRC,RET,R,T
+                     3,  4,  6,
+                     3,  6,  2,
+                    // bottom-right corner: REB,R,B,BRC
+                     5,  6,  7,
+                     5,  7,  8,
+                    // bottom-left corner: LEB,L,B,BLC
+                    10, 11,  7,
+                    10,  7,  9,
+                    // centre diamond: L,T,R,B
+                    11,  2,  6,
+                    11,  6,  7,
+                ]);
+                gFHXFill = new T.BufferGeometry();
+                gFHXFill.setAttribute('position', new T.BufferAttribute(pos, 3));
+                gFHXFill.setIndex(new T.BufferAttribute(idx, 1));
+            }
+            pFHXFill = pool(noteG, () => new T.Mesh(
+                gFHXFill,
+                new T.MeshBasicMaterial({
+                    color: 0x000000,
+                    transparent: true,
+                    opacity: 1.0,
+                    depthWrite: false,
+                    depthTest: false,
+                    fog: false,
+                    side: T.DoubleSide,
                 }),
             ));
 
@@ -3866,7 +4119,7 @@
             pBarreLine  = pool(noteG, () => new T.Mesh(new T.BoxGeometry(1, 1, 1), mBarre));
 
             // Per-note fret number below note with connector line
-            pNoteFretLabel = pool(lblG, () => new T.Sprite(txtMat('0', '#ffffff', false, 'noteFret').clone()));
+            pNoteFretLabel = pool(lblG, () => new T.Sprite(txtMat('0', FRET_LABEL_GOLD_HEX, false, 'noteFret').clone()));
             pConnectorLine = pool(noteG, () => new T.Line(
                 new T.BufferGeometry().setFromPoints([new T.Vector3(0, 0, 0), new T.Vector3(0, 1, 0)]),
                 new T.LineBasicMaterial({ color: 0xaaaaaa, transparent: true, opacity: 0.5 }),
@@ -4308,7 +4561,6 @@
             if (mHitOutline)   mHitOutline.emissiveIntensity   = 1.0 * g;
             if (mMissOutline)  mMissOutline.emissiveIntensity  = 1.0 * g;
             if (mSusOutline)   mSusOutline.emissiveIntensity   = 0.3 * g;
-            if (mTechArrow)    mTechArrow.emissiveIntensity    = 0.9 * g;
             if (mTapChevron)   mTapChevron.emissiveIntensity   = 0.9 * g;
             if (mBarre)        mBarre.emissiveIntensity        = 0.9 * g;
             for (let si = 0; si < activePalette.length; si++) {
@@ -5432,14 +5684,14 @@
             }
             _syncOpenStringPitchLabels(bundle);
 
-            pNote.reset(); pSus.reset(); pSusOutline.reset(); pSusRibbon.reset(); pSusRibbonOl.reset(); pTechArrow.reset(); pTapChevron.reset(); pAccentHalo.reset(); pLbl.reset();
+            pNote.reset(); pSus.reset(); pSusOutline.reset(); pSusRibbon.reset(); pSusRibbonOl.reset(); pTapChevron.reset(); pAccentHalo.reset(); pLbl.reset();
             pBeat.reset(); pSec.reset();
             if (projMeshArr) for (const m of projMeshArr) m.visible = false;
             pFretLbl.reset(); pLane.reset(); pLaneDivider.reset();
             if (pGhostFretLbl) pGhostFretLbl.reset();
-            pChordBox.reset(); pChordFrameFill.reset(); pChordLbl.reset(); pBarreLine.reset();
+            pChordBox.reset(); pChordFrameFill.reset(); pChordLbl.reset(); pBarreLine.reset(); pChordAccentHalo.reset(); pPMXFill.reset(); pFHXFill.reset();
             pNoteFretLabel.reset(); pConnectorLine.reset(); pDropLine.reset();
-            pFretColMarker.reset();
+            pFretColMarker.reset(); pSusRail.reset(); pSusRailBloom.reset(); pTechPlane.reset();
             _ndLabels = [];
             let hwyLaneArpOuterDividers = false;
             _ndSizzle = [];
@@ -5502,6 +5754,66 @@
                     _arpGhostInferRefTpl = bundle.chordTemplates;
                 }
                 arpGhostHsInfer = _arpGhostHsInferScratch;
+            }
+
+            // ── Slide-target gem-suppression pre-pass (chart-static) ──────
+            // Detects notes in bundle.notes that are the slide/link destination
+            // of a preceding note. The gem (outline+core) is suppressed via
+            // skipBody=true, but the sustain/slide trail still renders because
+            // the trail block is now outside the !skipBody gate in drawNote().
+            //
+            // NOTE: an authored `linkNext` flag is NOT present in bundle.notes —
+            // note_to_wire() in lib/song.py emits only t, s, f, sus, sl, slu,
+            // bn, ho, po, hm, hp, pm, mt, vb, tr, ac, tp. So this is an
+            // intentional timing/fret heuristic, not a link-flag lookup.
+            //
+            // Two source patterns (source has sus > 0):
+            //   Case 1 — source has sl/slu: destination.f === source's slide target
+            //   Case 2 — same fret (hold), destination has sl/slu (hold→slide)
+            //
+            // Sources can be single notes OR chord notes (bundle.chords).
+            if (notes !== _slideTargetNotesRef || bundle.chords !== _slideTargetChordsRef) {
+                _slideTargetSet = null;
+                if (notes && notes.length) {
+                    const stSet = new Set();
+                    const checkSrc = (srcT, srcS, srcF, srcSus, srcSl) => {
+                        if (!(srcSus > 0)) return;
+                        const endT = srcT + srcSus;
+                        // Reuse the renderer's shared next-on-string tolerance
+                        // rather than a separate hardcoded literal.
+                        const EPS = NEXT_ON_STRING_T_EPS;
+                        let lo = 0, hi = notes.length;
+                        while (lo < hi) { const m = (lo + hi) >> 1; if (notes[m].t < endT - EPS) lo = m + 1; else hi = m; }
+                        for (let j = lo; j < notes.length; j++) {
+                            const q = notes[j];
+                            if (q.t > endT + EPS) break;
+                            if (q.s !== srcS || Math.abs(q.t - endT) >= EPS) continue;
+                            const qSl = (Number.isFinite(q.sl) && q.sl >= 0) ? q.sl
+                                      : (Number.isFinite(q.slu) && q.slu >= 0) ? q.slu : -1;
+                            if (srcSl >= 0 && q.f === srcSl) { stSet.add(`${q.t}_${q.s}`); break; } // case 1
+                            if (q.f === srcF && qSl >= 0)    { stSet.add(`${q.t}_${q.s}`); break; } // case 2
+                        }
+                    };
+                    for (let i = 0; i < notes.length; i++) {
+                        const p = notes[i];
+                        checkSrc(p.t, p.s, p.f, p.sus,
+                            (Number.isFinite(p.sl) && p.sl >= 0) ? p.sl : (Number.isFinite(p.slu) && p.slu >= 0) ? p.slu : -1);
+                    }
+                    const rc = bundle.chords;
+                    if (rc && rc.length) {
+                        for (let ci = 0; ci < rc.length; ci++) {
+                            const ch = rc[ci]; if (!ch.notes) continue;
+                            for (let ni = 0; ni < ch.notes.length; ni++) {
+                                const cn = ch.notes[ni];
+                                checkSrc(ch.t, cn.s, cn.f, cn.sus,
+                                    (Number.isFinite(cn.sl) && cn.sl >= 0) ? cn.sl : (Number.isFinite(cn.slu) && cn.slu >= 0) ? cn.slu : -1);
+                            }
+                        }
+                    }
+                    if (stSet.size > 0) _slideTargetSet = stSet;
+                }
+                _slideTargetNotesRef = notes;
+                _slideTargetChordsRef = bundle.chords;
             }
 
             /** Arpeggio lane purple rails — authored-marker cache + bounds cache. */
@@ -5938,6 +6250,10 @@
                     }
                     if (n.t + (n.sus || 0) < t0 || n.t > t1) continue;
                     if (!validString(n.s)) continue;
+                    // Suppress the gem for linkNext slide-target notes (skipBody=true).
+                    // The sustain/slide trail still renders because it now lives outside
+                    // the !skipBody gate in drawNote().
+                    const _isSlideTgt = !!(_slideTargetSet && _slideTargetSet.has(`${n.t}_${n.s}`));
                     const skipLabel = lastFretForString[n.s] === n.f;
                     let singleOpenX;
                     if (n.f === 0) {
@@ -5957,7 +6273,7 @@
                         now,
                         singleOpenX,
                         skipLabel,
-                        false,
+                        _isSlideTgt,
                         GHOST_HOLD_AFTER_ONSET,
                         singleOpenLaneW,
                         arGhostCid != null,
@@ -6066,7 +6382,14 @@
                     prevChordSig = runSig;
                     prevChordTime = ch.t;
 
-                    const chAncB = anchorLaneBoundsAt(anchors, ch.t);
+                    // For upcoming chords use the anchor at ch.t so the frame
+                    // previews the correct neck region. For lingering past chords
+                    // (chDt <= 0) use the anchor at `now` so the frame stays
+                    // aligned with the current lane as the song transitions between
+                    // anchor regions — otherwise a post-hit linger frame keeps its
+                    // old X while the lane has already moved to a new position.
+                    const chDtEarly = ch.t - now;
+                    const chAncB = anchorLaneBoundsAt(anchors, chDtEarly > 0 ? ch.t : now);
                     // Open-string X: chart <anchor> lane centre when present (not curX /
                     // fretted centroid), matching highway span.
                     let chordCX = curX;
@@ -6087,35 +6410,42 @@
                     // Horizontals for chord frame + open-string mesh width. With anchors,
                     // span matches HWY lane columns (wire dMin..dMax); no extra pad.
                     let chordFrameXL = null, chordFrameXR = null, chordOpenBoxW = null;
+                    let chordFrameAnchorMatched = false;
                     if (chShape.size > 1) {
+                        let fMinCh = 99, fMaxCh = 0, anyFretted = false;
+                        for (const [, f] of chShape) {
+                            if (f > 0) {
+                                anyFretted = true;
+                                fMinCh = Math.min(fMinCh, f);
+                                fMaxCh = Math.max(fMaxCh, f);
+                            }
+                        }
+                        // Always prefer the anchor span so chord frames and
+                        // arpeggio frames align with the highway lane window.
+                        // Fretted-note span is only used when no anchor is
+                        // available (e.g. sloppak without anchor data).
                         if (chAncB) {
                             chordFrameXL = xFret(chAncB.dMin);
                             chordFrameXR = xFret(chAncB.dMax);
+                            chordFrameAnchorMatched = true;
+                        } else if (anyFretted) {
+                            chordFrameXL = xFret(fMinCh - 1);
+                            chordFrameXR = xFret(Math.max(fMaxCh, fMinCh + 2));
                         } else {
-                            let fMinCh = 99, fMaxCh = 0, anyFretted = false;
-                            for (const [, f] of chShape) {
-                                if (f > 0) {
-                                    anyFretted = true;
-                                    fMinCh = Math.min(fMinCh, f);
-                                    fMaxCh = Math.max(fMaxCh, f);
-                                }
-                            }
-                            if (anyFretted) {
-                                chordFrameXL = xFret(fMinCh - 1);
-                                chordFrameXR = xFret(Math.max(fMaxCh, fMinCh + 2));
-                            } else {
-                                const wNut = openNoteLaneBoxW(ch.t);
-                                chordFrameXL = chordCX - wNut * 0.5;
-                                chordFrameXR = chordCX + wNut * 0.5;
-                            }
+                            const wNut = openNoteLaneBoxW(ch.t);
+                            chordFrameXL = chordCX - wNut * 0.5;
+                            chordFrameXR = chordCX + wNut * 0.5;
                         }
                         if (chordFrameXL != null && chordFrameXR != null) {
                             const span = Math.abs(chordFrameXR - chordFrameXL);
                             if (span > 1e-8) {
                                 // Anchor-driven lane stripes span [dMin..dMax] wire-to-wire with
-                                // no horizontal pad — match that so the 3D frame doesn’t spill past
-                                // the blue dynamic highway columns.
-                                if (chAncB) chordOpenBoxW = span;
+                                // no horizontal pad — match that ONLY when the frame is actually
+                                // following the anchor (all-open chord, fallback path). The
+                                // fretted-span path always pads so the frame breathes around
+                                // the outermost fretted notes; without the pad it sat exactly
+                                // on the fret lines and looked clipped.
+                                if (chordFrameAnchorMatched) chordOpenBoxW = span;
                                 else {
                                     const padX = NW * 0.4;
                                     chordOpenBoxW = span + padX * 2;
@@ -6247,7 +6577,7 @@
                     }
 
                     // Chord frame-box: rim bars + interior fill gradient.
-                    const chDt = ch.t - now;
+                    const chDt = chDtEarly; // already computed above for anchor selection
                     const chordTailMul = hwyPostHitTailFadeMul(chDt, chordTailHoldS, chordNextSoon, chordTailFadeS);
                     if (chShape.size > 1 && chDt > -chordTailHoldS && chDt < AHEAD && chordOpenBoxW != null
                     ) {
@@ -6262,9 +6592,17 @@
                         const fullChordBoxH = yMaxF - yMinF;
                         let height = fullChordBoxH;
                         if (isRepeat) height *= 0.5;
-                        const cY = (yMinF + yMaxF) / 2;
-                        const yBot = cY - height * 0.5;
-                        const yTop = cY + height * 0.5;
+                        // Repeat frames use half height but anchor at yMinF (board
+                        // level) rather than centering in the string range. With the
+                        // camera tilted downward, a centered half-height frame puts
+                        // its bottom bar mid-strings — far above the board — causing
+                        // perspective-induced apparent X-misalignment with the lane
+                        // tiles (which sit at board level). Anchoring at yMinF keeps
+                        // the bottom bar near the board so both frame and lane tile
+                        // edges share the same projected screen X.
+                        const yBot = yMinF;
+                        const yTop = yMinF + height;
+                        const cY = (yBot + yTop) * 0.5;
                         const fade = Math.max(0, 1 - chDt / AHEAD);
                         const chordAccent = chordNotes.some(cn => cn.ac);
 
@@ -6275,9 +6613,58 @@
                         // Lavender frame: authored arpeggio marker only.
                         // RS ``highDensity`` is kept out — it tags gallops & repeated
                         // strums (Frantic ~2:46), not arpeggio.
-                        const isArpeggioFrame = !isRepeat && chordHighwayLavenderArpVisual;
+                        const isArpeggioFrame = chordHighwayLavenderArpVisual;
                         const ftSide = isArpeggioFrame ? ft * 1.55 : ft;
-                        const rimHex = isArpeggioFrame ? ARPEGGIO_MAGENTA_RIM_HEX : CHORD_BOX_TEAL_HEX;
+                        let rimHex = isArpeggioFrame ? ARPEGGIO_RIM_BLUE_HEX : CHORD_BOX_TEAL_HEX;
+                        // slopsmith#254 — once the chord crosses the hit
+                        // line, force the teal frame to red during its
+                        // linger fade unless every chord note is scored
+                        // as hit/active, in which case it's green. The
+                        // green verdict is latched in _chordVerdicts on
+                        // first observation: getNoteState returns null
+                        // once individual constituent glows decay, which
+                        // would otherwise flip the rim back to red mid-
+                        // linger and flicker the box on fast sequences.
+                        // Anything less than a clean grab (miss, partial,
+                        // not-yet-decided) reads as red so the player
+                        // gets a hard fail signal instead of a soft fade.
+                        // Only engages when a scorer is attached — without
+                        // one the teal default holds. Arpeggio frames
+                        // keep their blue identity.
+                        // Per-occurrence key — ch.id is the template id
+                        // (reused across same-shape chord occurrences) so
+                        // composing it with ch.t gives one entry per
+                        // physical onset in the chart.
+                        const verdictKey = ch.id != null ? `${ch.id}|${ch.t}` : `_|${ch.t}`;
+                        // Evict any stale latch the next time the chord
+                        // re-enters the pre-hit window (rewinds, section
+                        // loops, full restarts). Bounds Map growth too —
+                        // entries only live from the hit-line crossing
+                        // until the next pre-hit-line observation, so the
+                        // working set is at most "chords currently in the
+                        // linger fade."
+                        if (chDt > 0 && _chordVerdicts.has(verdictKey)) {
+                            _chordVerdicts.delete(verdictKey);
+                        }
+                        if (!isArpeggioFrame && chDt <= 0 && _ndGetNoteState) {
+                            if (_chordVerdicts.get(verdictKey) === 'green') {
+                                rimHex = CHORD_BOX_HIT_HEX;
+                            } else {
+                                let allHit = chordNotes.length > 0;
+                                for (const cn of chordNotes) {
+                                    let cs = null;
+                                    try { cs = _ndGetNoteState(cn, ch.t); } catch (e) { cs = null; }
+                                    const st = (cs && typeof cs === 'object') ? cs.state : cs;
+                                    if (st !== 'hit' && st !== 'active') { allHit = false; break; }
+                                }
+                                if (allHit) {
+                                    _chordVerdicts.set(verdictKey, 'green');
+                                    rimHex = CHORD_BOX_HIT_HEX;
+                                } else {
+                                    rimHex = CHORD_BOX_MISS_HEX;
+                                }
+                            }
+                        }
 
                         const repDim = isRepeat ? 0.78 : 1;
                         const edgeOp = fade * repDim * CHORD_BOX_EDGE_ALPHA * (isRepeat ? 0.85 : 1) * chordTailMul;
@@ -6288,6 +6675,7 @@
                             b.material.color.setHex(rimHex);
                             b.position.set(px, py, z);
                             b.scale.set(sx, sy, thickZ);
+                            b.rotation.set(0, 0, 0);
                             b.material.opacity = edgeOp;
                         };
 
@@ -6305,18 +6693,53 @@
                         fill.material.map = isArpeggioFrame ? chordFrameGradTexArp : chordFrameGradTex;
                         fill.material.color.setRGB(1, 1, 1);
 
-                        drawFrameBox(cx, yBot + ft * 0.5, width, ft, 12);
+                        // renderOrder 17/18 — above sustain rails (16) but below note gems (20/21)
+                        drawFrameBox(cx, yBot + ft * 0.5, width, ft, 17);
                         const withTopFrame = !isRepeat;
                         if (withTopFrame) {
-                            drawFrameBox(cx, yTop - ft * 0.5, width, ft, 12);
+                            drawFrameBox(cx, yTop - ft * 0.5, width, ft, 17);
                         }
 
                         const ySideLo = yBot + ft;
                         const ySideHi = withTopFrame ? yTop - ft : yTop - ft * 0.15;
                         const sideH = Math.max(ySideHi - ySideLo, ft * 1.25);
                         const sideCy = ySideLo + sideH * 0.5;
-                        drawFrameBox(cx - width * 0.5 + ftSide * 0.5, sideCy, ftSide, sideH, 13);
-                        drawFrameBox(cx + width * 0.5 - ftSide * 0.5, sideCy, ftSide, sideH, 13);
+                        drawFrameBox(cx - width * 0.5 + ftSide * 0.5, sideCy, ftSide, sideH, 18);
+                        drawFrameBox(cx + width * 0.5 - ftSide * 0.5, sideCy, ftSide, sideH, 18);
+
+                        // Accent bloom on frame edges: 4 additive shells with
+                        // Gaussian-style falloff. Each border expands only in its
+                        // perpendicular axis so bloom never leaves the frame boundary:
+                        //   horizontal bars (top/bottom) → expand Y only
+                        //   vertical bars (left/right)   → expand X only
+                        if (chordAccent && pChordAccentHalo) {
+                            const haloHex = isArpeggioFrame ? ARPEGGIO_RIM_BLUE_HEX : CHORD_BOX_TEAL_HEX;
+                            const bloomShells = [
+                                [1.00, 0.90],
+                                [1.10, 0.65],
+                                [1.25, 0.38],
+                                [1.45, 0.18],
+                            ];
+                            // ex, ey: expand multiplier per axis
+                            const drawHalo = (px, py, sx, sy, ex, ey, op) => {
+                                const b = pChordAccentHalo.get();
+                                b.material.color.setHex(haloHex);
+                                b.material.opacity = fade * op * chordTailMul;
+                                b.renderOrder = 19;
+                                b.position.set(px, py, z - 0.001 * K);
+                                b.scale.set(sx * ex, sy * ey, thickZ * 2.0);
+                                b.rotation.set(0, 0, 0);
+                            };
+                            for (const [expand, op] of bloomShells) {
+                                // horizontal bars — expand Y only
+                                drawHalo(cx, yBot + ft * 0.5,                         width,  ft,    1.0, expand, op);
+                                if (withTopFrame)
+                                drawHalo(cx, yTop - ft * 0.5,                         width,  ft,    1.0, expand, op);
+                                // vertical bars — expand X only
+                                drawHalo(cx - width * 0.5 + ftSide * 0.5, sideCy, ftSide, sideH, expand, 1.0, op);
+                                drawHalo(cx + width * 0.5 - ftSide * 0.5, sideCy, ftSide, sideH, expand, 1.0, op);
+                            }
+                        }
 
                         const chordName = chordTemplateLabel(bundle.chordTemplates?.[ch.id]);
                         if (chordName && firstInShapeRun && !chordWireHighDensity(ch)) {
@@ -6408,6 +6831,129 @@
                             }
                         }
 
+                        // ── Palm-mute strum indicator — X outline + dark fill ──────────
+                        // Eight lines forming a star/asterisk across the inner chord box,
+                        // with a semi-transparent dark fill covering the same 5 regions.
+                        // Geometry fractions: ±1 = inner-box edge, Y-up (Three.js).
+                        if (isRepeat && chordNotes.some(cn => cn.pm)) {
+                            // Fill (dark, transparent) — renderOrder 10 = below lines
+                            const pmf = pPMXFill.get();
+                            pmf.renderOrder = 10.5; // above pChordFrameFill (10), below X lines (11)
+                            pmf.rotation.set(0, 0, 0);
+                            pmf.position.set(cx, cY, z - 0.0045 * K);
+                            pmf.scale.set(innerW * 0.5, -innerH * 0.5, 1); // Y negated: mirrors XLINES convention (ay = cY - fya*hH)
+                            pmf.material.opacity = edgeOp;
+
+                            const lw  = ft * 0.55;      // line visual thickness
+                            const hW  = innerW * 0.5;
+                            const hH  = innerH * 0.5;
+                            // [fx_a, fy_a, fx_b, fy_b] — junction points where pairs converge
+                            const XLINES = [
+                                [-1.000, -0.500, -0.494, -0.011], // LET → L
+                                [-1.000,  0.500, -0.494, -0.011], // LEB → L
+                                [ 1.000, -0.500,  0.476, -0.011], // RET → R
+                                [ 1.000,  0.500,  0.476, -0.011], // REB → R
+                                [-0.480,  1.000, -0.012,  0.257], // BLC → B
+                                [ 0.500,  1.000, -0.012,  0.257], // BRC → B
+                                [ 0.480, -1.000,  0.000, -0.276], // TRC → T
+                                [-0.480, -1.000, -0.006, -0.276], // TLC → T
+                            ];
+                            for (const [fxa, fya, fxb, fyb] of XLINES) {
+                                const ax = cx + fxa * hW,  ay = cY - fya * hH;
+                                const bx = cx + fxb * hW,  by = cY - fyb * hH;
+                                const mx = (ax + bx) * 0.5, my = (ay + by) * 0.5;
+                                const len = Math.hypot(bx - ax, by - ay);
+                                const ang = Math.atan2(by - ay, bx - ax);
+                                const seg = pChordBox.get();
+                                seg.renderOrder = 11;
+                                seg.material.color.setHex(rimHex);
+                                seg.position.set(mx, my, z - 0.005 * K);
+                                seg.scale.set(len, lw, thickZ * 0.5);
+                                seg.rotation.set(0, 0, ang);
+                                seg.material.opacity = edgeOp * 0.85;
+                            }
+                        }
+
+                        // ── Frethand-mute strum indicator — FH X outline + dark fill ───
+                        // 4 convergence nodes (L,R,T,B) + 8 terminals on top/bottom borders.
+                        // L/R wings stop at fx=±0.50 — no solid lateral fill blocks.
+                        if (isRepeat && chordNotes.some(cn => cn.mt)) {
+                            // Fill (dark) — renderOrder 10.5 = above frame fill, below X lines
+                            const fhf = pFHXFill.get();
+                            fhf.renderOrder = 10.5;
+                            fhf.rotation.set(0, 0, 0);
+                            fhf.position.set(cx, cY, z - 0.0045 * K);
+                            fhf.scale.set(innerW * 0.5, -innerH * 0.5, 1); // Y negated: fy+ = up in geometry space
+                            fhf.material.opacity = edgeOp;
+
+                            const lw = ft * 0.55;
+                            const hW = innerW * 0.5;
+                            const hH = innerH * 0.5;
+                            // [fx_a, fy_a, fx_b, fy_b]
+                            const FH_XLINES = [
+                                [-0.50,  1.00, -0.28,  0.00], // LET → L
+                                [-0.50, -1.00, -0.28,  0.00], // LEB → L
+                                [ 0.50,  1.00,  0.28,  0.00], // RET → R
+                                [ 0.50, -1.00,  0.28,  0.00], // REB → R
+                                [-0.15, -1.00,  0.00, -0.42], // BLC → B
+                                [ 0.15, -1.00,  0.00, -0.42], // BRC → B
+                                [ 0.15,  1.00,  0.00,  0.42], // TRC → T
+                                [-0.15,  1.00,  0.00,  0.42], // TLC → T
+                            ];
+                            for (const [fxa, fya, fxb, fyb] of FH_XLINES) {
+                                const ax = cx + fxa * hW,  ay = cY - fya * hH;
+                                const bx = cx + fxb * hW,  by = cY - fyb * hH;
+                                const mx = (ax + bx) * 0.5, my = (ay + by) * 0.5;
+                                const len = Math.hypot(bx - ax, by - ay);
+                                const ang = Math.atan2(by - ay, bx - ax);
+                                const seg = pChordBox.get();
+                                seg.renderOrder = 11;
+                                seg.material.color.setHex(rimHex);
+                                seg.position.set(mx, my, z - 0.005 * K);
+                                seg.scale.set(len, lw, thickZ * 0.5);
+                                seg.rotation.set(0, 0, ang);
+                                seg.material.opacity = edgeOp * 0.85;
+                            }
+                        }
+
+                    }
+
+                    // ── Chord sustain length indicator — 3D plane rails ─────────────
+                    // Left + right rail as plane meshes (PlaneGeometry +
+                    // MeshBasicMaterial) in the WebGL scene so they respect
+                    // renderOrder (16) and never occlude note gems (20/21).
+                    if (chShape.size > 1 && chordOpenBoxW != null && !isRepeat && chDt < AHEAD) {
+                        const _effSus    = Math.max(maxSus, 0.4);
+                        const _dtSusEnd  = chDt + _effSus;
+                        if (_dtSusEnd > 0) {
+                            const _zNear = chDt > 0 ? dZ(chDt) : 0;
+                            const _zFar  = dZ(Math.min(_dtSusEnd, AHEAD));
+                            const _railLen = _zNear - _zFar;
+                            if (_railLen > 0.001) {
+                                const _yA   = sY(0), _yB = sY(nStr - 1);
+                                const _yBot = Math.min(_yA, _yB) - S_GAP * 0.8;
+                                const _fadeAhead = chDt > 0 ? Math.max(0, 1 - chDt / AHEAD) : 1;
+                                const _fadeSus   = Math.min(1, _dtSusEnd / 0.25);
+                                const _op  = _fadeAhead * _fadeSus * 0.9;
+                                const _hex = chordHighwayLavenderArpVisual ? ARPEGGIO_RIM_BLUE_HEX : CHORD_BOX_TEAL_HEX;
+                                const _railW = 2.5 * K; // visual width of each rail strip
+                                const _zMid  = _zNear - _railLen * 0.5; // centre in Z
+                                for (const _rx of [chordFrameXL, chordFrameXR]) {
+                                    // Core rail
+                                    const rl = pSusRail.get();
+                                    rl.material.color.setHex(_hex);
+                                    rl.material.opacity = _op;
+                                    rl.position.set(_rx, _yBot, _zMid);
+                                    rl.scale.set(_railW, 1, _railLen);
+                                    // Bloom glow — wider gaussian plane, additive blending
+                                    const bl = pSusRailBloom.get();
+                                    bl.material.color.setHex(_hex);
+                                    bl.material.opacity = _op * 0.8;
+                                    bl.position.set(_rx, _yBot + 0.001, _zMid);
+                                    bl.scale.set(4 * K, 1, _railLen);
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -6690,7 +7236,7 @@
                     const isGold = anchorGold
                         ? (f >= anchorGold.f0 && f <= anchorGold.f1)
                         : activeFrets.has(f);
-                    lb.material    = txtMat(f, isGold ? '#ffe84d' : '#9ab8cc', false, 'fretRow');
+                    lb.material    = txtMat(f, isGold ? FRET_LABEL_GOLD_HEX : FRET_LABEL_IDLE_HEX, false, 'fretRow');
                     lb.position.set(xFretMid(f), yBottom - S_GAP * 1.4, 0.5 * K);
                     const intensity = noteState.fretHeat[f];
                     lb.material.opacity = 0.35 + intensity * 0.65;
@@ -7108,7 +7654,17 @@
             const bn = Number(n?.bn) || 0;
             if (!(bn > 0) || !(n?.sus > 0)) return 0;
             const p = Math.max(0, Math.min(1, (chartTime - n.t) / Math.max(n.sus, 1e-6)));
-            return bn * p;
+            // rise → hold → release: ramp up over the first ~35 %, hold, then
+            // release back down over the last ~30 %. Depicts the bend gesture
+            // (up and back down) rather than a monotone climb that only ever
+            // showed the bend going up. Drives both the sustain ribbon's Y
+            // contour and the gem's techniqueYNow offset.
+            const RISE = BEND_ENV_RISE_FRAC, REL = BEND_ENV_RELEASE_FRAC;
+            let env;
+            if (p < RISE) env = p / RISE;
+            else if (p < 1 - REL) env = 1;
+            else env = (1 - p) / REL;
+            return bn * Math.max(0, Math.min(1, env));
         }
 
         function vibratoSemisAtTime(n, chartTime) {
@@ -7187,10 +7743,42 @@
                 openWScale = Math.max(0.22, (openChordBoxWidth * 0.96) / OPEN_NOTE_WORLD_W);
             }
 
+            // Hoisted so both !skipBody blocks (gem and technique labels) and
+            // the unconditional sustain trail all share one declaration.
+            // For skipBody=true (slide targets), defaults are safe no-ops.
+            const openSlabThickMul = n.f === 0 ? 1.5 : 1;
+            const approachRot = n.f > 0 ? Math.max(0, Math.min(1, dt / AHEAD)) * Math.PI / 2 : 0;
+            const PROJ_WIN_G = 0.6;
+            const projFactorG = Math.max(0, Math.min(1, 1 - Math.max(dt, 0) / PROJ_WIN_G));
+            const inGhostWin = n.f > 0 && isNextOnString && dt > -ghostHold && dt < PROJ_WIN_G && projFactorG > 0.001;
+            // slopsmith#254 — query the provider once per note, before both !skipBody
+            // blocks, so _showHit can be a const and _ndGood is available for the
+            // sustain trail (which renders even when skipBody=true for slide targets).
+            let _ndGood = false;    // true when provider confirms hit/active
+            let _ndState = null;    // 'hit'|'active'|'miss'|null; null → fall back to proximity heuristic
+            let _ndCs = null;       // raw provider response kept for alpha/color in _ndSizzle
+            let _ndCsIsObj = false; // typeof _ndCs === 'object'
+            if (_ndGetNoteState) {
+                let _raw = null;
+                try { _raw = _ndGetNoteState(n, n.t); } catch (e) { _raw = null; }
+                if (_raw) {
+                    _ndCsIsObj = typeof _raw === 'object';
+                    const _st = _ndCsIsObj ? _raw.state : _raw;
+                    if (_st === 'miss') {
+                        _ndState = 'miss';
+                        _ndCs = _raw;
+                    } else if (_st === 'hit' || _st === 'active') {
+                        _ndState = _st;
+                        _ndGood = true;
+                        _ndCs = _raw;
+                    }
+                }
+            }
+            // Provider verdict wins when present; otherwise fall back to the
+            // proximity heuristic, including the pre-hit ghost window preview.
+            const _showHit = (_ndState === 'miss') ? false : (_ndState ? _ndGood : (hit || (n.f > 0 && inGhostWin)));
+
             if (!skipBody) {
-                // Rotate from vertical (π/2) when entering to horizontal (0) at the hit line; skip for open strings
-                const approachRot = n.f > 0 ? Math.max(0, Math.min(1, dt / AHEAD)) * Math.PI / 2 : 0;
-                const openSlabThickMul = n.f === 0 ? 1.5 : 1;
 
                 // ── Outline (slightly larger, bright emissive) ────────────
                 // Notedetect feedback (#9): if a recent hit/miss event
@@ -7233,60 +7821,39 @@
                         labels: _ndMatchedMark.labels,
                     });
                 }
-                const PROJ_WIN_G = 0.6;
-                const projFactorG = Math.max(0, Math.min(1, 1 - Math.max(dt, 0) / PROJ_WIN_G));
-                const inGhostWin = n.f > 0 && isNextOnString && dt > -ghostHold && dt < PROJ_WIN_G &&
-                    projFactorG > 0.001;
+                // (approachRot / PROJ_WIN_G / projFactorG / inGhostWin hoisted above)
 
                 const rimXY = n.ac ? ACCENT_RIM_XY_SCALE_MUL : 1;
                 const rimZ = n.ac ? ACCENT_RIM_Z_SCALE_MUL : 1;
 
-                // slopsmith#254 — core's per-note judgment provider is
-                // authoritative over the event-driven marks above (and over
-                // the proximity-based `hit` heuristic). 'active' (a sustained
-                // note currently being held on-pitch) reads the same as
-                // 'hit': bright string-tinted outline (mGlow[s]) + bright
-                // body + bright sustain trail + the contained sparkle/sizzle
-                // overlay (drawNotedetectSizzle). 'miss' → red outline AND
-                // suppress the bright body even if the note is near the line.
-                // Called with the note's chart time, not `now`: note_detect
-                // keys its noteResults map by chart time, so `n.t` is the key
-                // (it reads the live time internally for the fade window).
-                let _ndGood = false, _ndState = null;
-                if (_ndGetNoteState) {
-                    let _cs = null;
-                    try { _cs = _ndGetNoteState(n, n.t); } catch (e) { _cs = null; }
-                    if (_cs) {
-                        const _isObj = typeof _cs === 'object';
-                        const _st = _isObj ? _cs.state : _cs;
-                        if (_st === 'miss') {
-                            _ndState = 'miss';
-                            _ndOutline = mMissOutline;
-                        } else if (_st === 'hit' || _st === 'active') {
-                            _ndState = _st;
-                            _ndGood = true;
-                            _ndOutline = mGlow[s];
-                            // Carry the provider's alpha (and optional color)
-                            // through to the sizzle so a struck-note fade or a
-                            // custom palette comes through (#254 review).
-                            // _noteState already clamps alpha to [0,1] and only
-                            // returns the object when alpha > 0.
-                            if (_ndSizzle.length < 40) {
-                                const _a = (_isObj && Number.isFinite(_cs.alpha)) ? Math.max(0, Math.min(1, _cs.alpha)) : 1;
-                                const _col = (_isObj && typeof _cs.color === 'string') ? _cs.color : null;
-                                _ndSizzle.push({ x, y: y + techniqueYNow, z: noteZ, s, alpha: _a, color: _col });
-                            }
+                // slopsmith#254 — apply visual overrides from the provider verdict
+                // (_ndState/_ndGood/_ndCs computed in the hoisted block above).
+                // 'miss' → red outline; 'hit'/'active' → string-tinted outline + sizzle.
+                // The authoritative _showHit (body brightness, sustain glow) is
+                // already a const from the hoisted block — no reassignment needed here.
+                if (_ndCs) {
+                    if (_ndState === 'miss') {
+                        _ndOutline = mMissOutline;
+                    } else if (_ndGood) {
+                        _ndOutline = mGlow[s];
+                        // Carry the provider's alpha (and optional color) through
+                        // to the sizzle so a struck-note fade or custom palette
+                        // comes through (#254 review).
+                        // Skip sizzle on chord constituents — per-note sparkles
+                        // on every chord note at lenient scoring rates became a
+                        // measurable framerate hit; standalone notes still sparkle.
+                        if (!fromChord && _ndSizzle.length < 40) {
+                            const _a = (_ndCsIsObj && Number.isFinite(_ndCs.alpha)) ? Math.max(0, Math.min(1, _ndCs.alpha)) : 1;
+                            const _col = (_ndCsIsObj && typeof _ndCs.color === 'string') ? _ndCs.color : null;
+                            _ndSizzle.push({ x, y: y + techniqueYNow, z: noteZ, s, alpha: _a, color: _col });
                         }
                     }
                 }
-                // Provider verdict wins when present; otherwise fall back to
-                // the proximity heuristic, including the pre-hit ghost window.
-                const _showHit = (_ndState === 'miss') ? false : (_ndState ? _ndGood : (hit || (n.f > 0 && inGhostWin)));
 
                 // Accent: soft neon outer glow (reference: diffused halo fading out).
                 // Three additive shells drawn behind outline/core; colour = string hue.
                 if (n.ac && mAccentHaloNear[s]) {
-                    const rZ = approachRot + (isHarm ? Math.PI / 4 : 0);
+                    const rZ = approachRot;
                     const accentShells = [
                         { mat: mAccentHaloFar[s], ixy: ACCENT_HALO_XY_OUTER, iz: ACCENT_HALO_Z_OUTER, zK: 0.012 },
                         { mat: mAccentHaloMid[s], ixy: ACCENT_HALO_XY_MID, iz: ACCENT_HALO_Z_MID, zK: 0.008 },
@@ -7299,9 +7866,14 @@
                         glow.rotation.z = rZ;
                         glow.position.set(x, y + techniqueYNow, noteZ - sh.zK * K);
                         if (n.f === 0) {
-                            const slabPuff = Math.max(2.4, 1 + (sh.ixy - 1) * 3.2);
+                            // Inside a chord/arpeggio frame: bloom only vertically so the
+                            // halo doesn't burst past the chord box edges horizontally.
+                            // Outside a frame: modest horizontal cap (1.4×) so it doesn't
+                            // overflow into adjacent lane visuals.
+                            const openIxy = fromChord ? 1.0 : Math.min(sh.ixy, 1.4);
+                            const slabPuff = Math.max(1.4, sh.ixy);
                             glow.scale.set(
-                                (40 * K / NW) * rimXY * sh.ixy * openWScale,
+                                (40 * K / NW) * rimXY * openIxy * openWScale,
                                 0.1 * openSlabThickMul * slabPuff,
                                 0.6 * rimZ * sh.iz,
                             );
@@ -7313,8 +7885,9 @@
                 const outline = pNote.get();
                 outline.material = (_ndMatchedMark != null || _ndState != null) ? _ndOutline
                     : (n.ac ? mAccentOutline[s] : _ndOutline);
+                outline.renderOrder = 20;
                 outline.position.set(x, y + techniqueYNow, noteZ);
-                outline.rotation.z = approachRot + (isHarm ? Math.PI / 4 : 0);
+                outline.rotation.z = approachRot;
                 if (n.f === 0) {
                     outline.scale.set(
                         (35 * K / NW) * 1.1 * rimXY * openWScale,
@@ -7328,8 +7901,9 @@
                 // ── Core (filled note body) ───────────────────────────────
                 const core = pNote.get();
                 core.material = n.ac ? mAccentCore[s] : (_showHit ? mGlow[s] : mStr[s]);
+                core.renderOrder = 21;
                 core.position.set(x, y + techniqueYNow, noteZ + 0.001);
-                core.rotation.z = approachRot + (isHarm ? Math.PI / 4 : 0);
+                core.rotation.z = approachRot;
                 if (n.f === 0) {
                     core.scale.set(
                         (40 * K / NW) * rimXY * openWScale,
@@ -7339,21 +7913,26 @@
                 } else {
                     core.scale.set(rimXY, rimXY, 2.5 * rimZ);
                 }
-                if (n.f === 0) {
-                    // "0" label on open string
-                    const lb = pLbl.get();
-                    lb.material = txtMat(0, _showHit ? '#fff' : '#ddd', false, 'open');
-                    lb.scale.set(NW * 0.7 * _textSizeMul * openWScale, NH * 0.8 * _textSizeMul * openWScale, 1);
-                    lb.position.set(x, y + techniqueYNow, noteZ + 0.01 * K);
-                }
                 // Fret digits on fretted (n.f > 0) flying notes deliberately
                 // omitted: the showFretOnNote setting and its UI helper text
                 // promise digits on the fretboard ghost only, never on the
                 // gems coming down the highway. The ghost path is at
                 // pGhostFretLbl below.
+            } // end gem block — technique labels reopen !skipBody below
 
-                // ── Sustain trail ─────────────────────────────────────────
-                if (hasSus) {
+            // ── Sustain trail ─────────────────────────────────────────────
+            // Rendered for ALL notes with sustain, including skipBody=true
+            // slide-target notes (e.g. linkNext hold→slide: gem suppressed,
+            // slide trail stays visible as the continuation of the sustain).
+            // _ndGetNoteState is queried for every note (skipBody slide
+            // targets included), so the trail picks bright mGlow[s] when the
+            // provider confirms hit/active and dim mSus[s] otherwise — a
+            // slide-target trail is not forced dim.
+            // Chord-member open strings (fromChord && f === 0) skip the
+            // sustain trail entirely — fretted constituents already carry
+            // the chord's sustains; an extra ribbon under the wide open
+            // body looked like clutter. The note BODY still draws above.
+            if (hasSus && !(fromChord && n.f === 0)) {
                     const susStart = Math.max(n.t, now);
                     const remSus = susEnd - susStart;
                     if (remSus > 0.01) {
@@ -7374,26 +7953,25 @@
                             }
                             tw = Math.max(tw, ftSide * 1.05);
                         }
-                        // Open strings get two parallel trails offset along
-                        // X — visually echoes the wide flat open-note body.
-                        // Fretted notes keep the single-trail path. Offsets
-                        // arrays are module-scoped (see OPEN_SUS_OFFSETS /
-                        // SINGLE_SUS_OFFSETS) so this hot path doesn't
-                        // allocate per call.
-                        let offsets;
-                        if (n.f === 0) {
-                            if (openChordBoxWidth != null && openChordBoxWidth > 1e-8) {
-                                const boxHalf = openChordBoxWidth * 0.48;
-                                const baseOff = NW * 3 * openWScale;
-                                const maxOff = Math.max(0, boxHalf - tw * 0.5 - 0.25 * K);
-                                const xOffMag = Math.min(baseOff, maxOff);
-                                offsets = xOffMag > 0.12 * K ? [-xOffMag, xOffMag] : [0];
-                            } else {
-                                offsets = OPEN_SUS_OFFSETS;
-                            }
-                        } else {
-                            offsets = SINGLE_SUS_OFFSETS;
-                        }
+                        // Standalone open strings get two parallel trails
+                        // offset along X — visually echoes the wide flat
+                        // open-note body. Fretted notes keep the
+                        // single-trail path. Offsets are scaled by
+                        // `openWScale` (the same body-width scale
+                        // computed at line 7367) so the trails stay
+                        // underneath the body's edges no matter how wide
+                        // the anchor lane is. Chord-member open strings
+                        // can't reach here (guarded at the `hasSus`
+                        // check above).
+                        //
+                        // openTrailOff is always > 0 because openWScale
+                        // is clamped >= 0.22 at line 7368 (or defaults
+                        // to 1 when there's no openChordBoxWidth), so
+                        // openTrailOff >= NW * 3 * 0.22 = 3.3 * K.
+                        // No degenerate-small-offset fallback needed.
+                        const offsets = (n.f === 0)
+                            ? [-(NW * 3 * openWScale), NW * 3 * openWScale]
+                            : SINGLE_SUS_OFFSETS;
                         const slideSt = slideTrailEnd(n);
                         const ribbonSusTrail = !!(
                             (slideSt && n.f > 0 && (n.sus || 0) > 1e-4)
@@ -7405,6 +7983,7 @@
                             for (let i = 0; i < offsets.length; i++) {
                                 const xOff = xCenter + offsets[i];
                                 const trOut = pSusOutline.get();
+                                trOut.renderOrder = 18;
                                 trOut.position.set(xOff, y, zCenter);
                                 trOut.scale.set(tw + 0.4 * K, th + 0.4 * K, segLen);
                                 const tr = pSus.get();
@@ -7412,6 +7991,7 @@
                                 // held correctly glows bright (mGlow), else
                                 // the usual dim sustain material.
                                 tr.material = _ndGood ? mGlow[s] : mSus[s];
+                                tr.renderOrder = 19;
                                 tr.position.set(xOff, y, zCenter);
                                 tr.scale.set(tw, th, segLen);
                             }
@@ -7424,6 +8004,7 @@
                             for (let si = 0; si < offsets.length; si++) {
                                 const strandX = x + offsets[si];
                                 const olMesh = pSusRibbonOl.get();
+                                olMesh.renderOrder = 18;
                                 olMesh.scale.set(1, 1, 1);
                                 olMesh.rotation.set(0, 0, 0);
                                 olMesh.position.set(0, 0, 0);
@@ -7434,6 +8015,7 @@
                                     y, sliceDur, susStart, now, n, slideSt,
                                 );
                                 const body = pSusRibbon.get();
+                                body.renderOrder = 19;
                                 body.scale.set(1, 1, 1);
                                 body.rotation.set(0, 0, 0);
                                 body.position.set(0, 0, 0);
@@ -7445,8 +8027,9 @@
                             }
                         }
                     }
-                }
+            }
 
+            if (!skipBody) {
                 // ── Technique labels ──────────────────────────────────────
                 // Label scale = base × LBL_MULT × distFactor.
                 // distFactor compensates for perspective shrink so a
@@ -7480,66 +8063,79 @@
                     ? NH * 1.5 * sLbl * openWScale
                     : NH * 1.5 * sLbl;
                 if (n.bn > 0) {
-                    const l = pLbl.get();
-                    l.material = txtMat('↑' + bendText(n.bn), '#fff', true, 'technique');
-                    l.scale.set(NH * 3.6 * sLbl, NH * 1.5 * sLbl, 1); l.position.set(x, yo, noteZ); yo += NH * 1.2 * sLbl;
+                    // Bend chevron stack — PlaneGeometry mesh so it tilts with
+                    // the gem (approachRot). Fixed world size so it perspective-
+                    // shrinks naturally without distFactor compensation.
+                    const steps = Math.max(1, Math.min(4, Math.round(n.bn)));
+                    const bendSm = bendChevronMat(steps, activePalette[s] || 0xffffff);
+                    const l = pTechPlane.get();
+                    l.material = _spriteMat2MeshMat(l, bendSm);
+                    const cs = NH * 2.4;
+                    l.scale.set(cs, cs, 1);
+                    l.position.set(x, y + techniqueYNow + NH * 1.1, noteZ + 0.005);
+                    l.rotation.z = approachRot;
                     l.renderOrder = TECH_RO;
+                    // Reserve stack space above the chevron.
+                    yo = Math.max(yo, y + techniqueYNow + NH * 2.5);
                 }
                 if (n.ho || n.po || n.tp) {
                     if (n.ho || n.po) {
-                        const arrow = pTechArrow.get();
-                        const arrowScale = NH * 0.75 * sLbl;
-                        arrow.position.set(x, y + techniqueYNow, noteZ + 1.1 * K);
-                        arrow.rotation.z = (isHarm ? Math.PI / 4 : 0);
-                        // gTechArrow points UP in local space (apex at +y).
-                        // HO ascends in pitch → arrow stays up (positive y-scale).
-                        // PO descends in pitch → flip y-scale negative so the
-                        // arrow points down.
-                        arrow.scale.set(arrowScale, n.ho ? arrowScale : -arrowScale, 1);
-                        arrow.renderOrder = TECH_RO;
+                        // Hammer-on / pull-off: ▲/▼ triangle — PlaneGeometry mesh
+                        // so it tilts with the gem instead of billboarding.
+                        const triSm = triMat(!!n.ho, activePalette[s] || 0xffffff);
+                        const tri = pTechPlane.get();
+                        tri.material = _spriteMat2MeshMat(tri, triSm);
+                        tri.scale.set(NH * 1.8, NH * 1.60, 1);
+                        tri.position.set(x, y + techniqueYNow, noteZ + 0.005);
+                        tri.rotation.z = approachRot;
+                        tri.renderOrder = TECH_RO;
+                        // Reserve stack space above the triangle for stacked labels.
+                        yo = Math.max(yo, y + techniqueYNow + NH * 1.0);
                     } else {
                         const chevron = pTapChevron.get();
-                        const chevronScale = NH * 0.8 * sLbl; // Slightly increased for readability
+                        const chevronScale = NH * 0.8 * sLbl;
                         chevron.position.set(x, y + techniqueYNow, noteZ + 1.1 * K);
-                        chevron.rotation.z = (isHarm ? Math.PI / 4 : 0);
+                        chevron.rotation.z = approachRot;
                         chevron.scale.set(chevronScale, chevronScale, 1);
                         chevron.renderOrder = TECH_RO;
                     }
                 }
-                if (n.tr) {
-                    const l = pLbl.get();
-                    l.material = txtMat('~~~', '#ff0', true, 'technique');
-                    l.scale.set(NH * 3.0 * sLbl, NH * 1.2 * sLbl, 1); l.position.set(x, yo, noteZ);
-                    l.renderOrder = TECH_RO;
-                }
+                // Tremolo label ('~~~') removed — trail shape already conveys it visually.
                 if (n.pm || n.mt) {
-                    // Muted notes: on-body X overlay. Palm mute = black X with
-                    // white border; fret-hand mute = white X with black border.
-                    const muteMark = pLbl.get();
+                    // Muted notes: on-body X overlay — PlaneGeometry mesh so it
+                    // rotates with the gem (approachRot) instead of billboarding.
+                    // Palm mute = black X / white border; fret-hand mute = inverse.
                     const fretHandMute = !!n.mt;
-                    muteMark.material = fretHandMute
+                    const muteSprite = fretHandMute
                         ? muteXMat('#ffffff', '#000000')
                         : muteXMat('#000000', '#ffffff');
-                    muteMark.position.set(x, y + techniqueYNow, noteZ + 0.1 * K);
-                    muteMark.scale.set(specialMarkerScale, specialMarkerScale, 1);
+                    const muteMark = pTechPlane.get();
+                    muteMark.material = _spriteMat2MeshMat(muteMark, muteSprite);
                     muteMark.material.opacity = hit ? 1.0 : 0.8;
+                    // Arms cover 62.5% of canvas (pad=outerW/√2 for square caps).
+                    // Scale by 1/0.625 = 1.60 to map arm tips to gem corners.
+                    const muteScaleX = n.f === 0
+                        ? NW * 1.60 * openWScale
+                        : NW * 1.60;
+                    const muteScaleY = NH * 1.60;
+                    muteMark.scale.set(muteScaleX, muteScaleY, 1);
+                    muteMark.position.set(x, y + techniqueYNow, noteZ + 0.1 * K);
+                    muteMark.rotation.z = approachRot;
                     muteMark.renderOrder = TECH_RO;
                 }
-                if (n.hm) {
-                    const nhMark = pLbl.get();
-                    nhMark.material = naturalHarmonicMat();
-                    nhMark.position.set(x, y + techniqueYNow, noteZ + 0.22 * K);
-                    nhMark.scale.set(specialMarkerScale, specialMarkerScale, 1);
-                    nhMark.material.opacity = hit ? 1.0 : 0.95;
-                    nhMark.renderOrder = TECH_RO + 1;
-                }
-                if (n.hp) {
-                    const phMark = pLbl.get();
-                    phMark.material = pinchHarmonicMat(activePalette[s]);
-                    phMark.position.set(x, y + techniqueYNow, noteZ + 0.22 * K);
-                    phMark.scale.set(specialMarkerScale, specialMarkerScale, 1);
-                    phMark.material.opacity = hit ? 1.0 : 0.95;
-                    phMark.renderOrder = TECH_RO + 1;
+                // hm / hp — PlaneGeometry overlay sized like the palm-mute X,
+                // so the symbol only appears on the front face and matches
+                // the palm-mute marker proportions.
+                if (n.hm || n.hp) {
+                    const harmSprite = n.hm ? naturalHarmonicMat() : pinchHarmonicMat(activePalette[s]);
+                    const harmMark = pTechPlane.get();
+                    harmMark.material = _spriteMat2MeshMat(harmMark, harmSprite);
+                    harmMark.material.opacity = _showHit ? 1.0 : 0.85;
+                    const harmScaleX = n.f === 0 ? NW * 1.90 * openWScale : NW * 1.90;
+                    harmMark.scale.set(harmScaleX, NH * 2.0, 1);
+                    harmMark.position.set(x, y + techniqueYNow, noteZ + 0.15 * K);
+                    harmMark.rotation.z = approachRot;
+                    harmMark.renderOrder = TECH_RO;
                 }
 
                 // ── Per-note fret connector label ─────────────────────────
@@ -7550,7 +8146,7 @@
                     const alpha = Math.max(0, Math.min(1, dt / 0.5)) * Math.min(1, (AHEAD - dt) / (AHEAD * 0.4));
 
                     const fretLabel  = pNoteFretLabel.get();
-                    const cachedMat  = txtMat(n.f, '#ffffff', false, 'noteFret');
+                    const cachedMat  = txtMat(n.f, FRET_LABEL_GOLD_HEX, false, 'noteFret');
                     if (fretLabel.material.map !== cachedMat.map) {
                         fretLabel.material.map = cachedMat.map;
                         fretLabel.material.needsUpdate = true;
@@ -7580,7 +8176,7 @@
             if (n.f > 0 && isNextOnString && projectionVisible && dt > -ghostHold && dt < PROJ_WIN && projFactor > 0.001 && !isBlocked) {
                 // Ghost stays at final "on the board" orientation — not the
                 // incoming approachRot sweep — so it nests with the note at impact.
-                const projRim = isHarm ? Math.PI / 4 : 0;
+                const projRim = 0; // harmonic gems now land horizontal (no diamond offset)
                 const proj = projMeshArr[s];
                 // _vibrancyProjOp (0.15..0.5) is the vibrancy-scaled idle floor;
                 // scale the whole opacity by (_vibrancyProjOp / 0.15) so the slider
@@ -7855,6 +8451,7 @@
             _ndMissMarks = [];
             _ndLabels = [];
             _ndSizzle = [];
+            _chordVerdicts = new Map();
             _bgUnmountStyle();
             bgGroup = null; _bgLastT = 0;
             _diagChord = null; _diagPrev = null; _diagPrevOpacity = 0; _diagPrevStartOpacity = 0; _diagPrevStartT = null;
@@ -7884,7 +8481,12 @@
                 chordFrameGradTex?.dispose?.();
                 chordFrameGradTexArp?.dispose?.();
             }
-            gNote?.dispose?.(); gSus?.dispose?.(); gBeat?.dispose?.(); gTechArrow?.dispose?.(); gTapChevron?.dispose?.();
+            gNote?.dispose?.(); gSus?.dispose?.(); gBeat?.dispose?.(); gSusRail?.dispose?.(); gTapChevron?.dispose?.();
+            mSusRailBase?.dispose?.(); mSusRailBase = null; gSusRail = null; pSusRail = null;
+            gSusRailBloom?.dispose?.(); mSusRailBloomBase?.dispose?.(); _bloomGaussTex?.dispose?.();
+            gSusRailBloom = null; mSusRailBloomBase = null; _bloomGaussTex = null; pSusRailBloom = null;
+            gTechPlane?.dispose?.(); gTechPlane = null; pTechPlane = null;
+            gChordAccentHalo?.dispose?.(); gChordAccentHalo = null;
             for (const m of mStr) m?.dispose?.();
             for (const m of mGlow) m?.dispose?.();
             for (const m of mSus) m?.dispose?.();
@@ -7903,15 +8505,29 @@
                 const tm = txtCache[k];
                 tm.userData.h3dGhostFretMeshMat?.dispose?.();
                 tm.userData.h3dGhostFretMeshMat = null;
+                tm.userData.h3dTechMeshMat?.dispose?.();
+                tm.userData.h3dTechMeshMat = null;
                 tm.map?.dispose();
                 tm.dispose();
             }
+            // Technique-marker sprite materials (triMat / bendChevronMat) —
+            // own numeric-keyed cache, not reachable via txtCache.
+            for (const tm of _techMatCache.values()) {
+                tm.map?.dispose();
+                tm.dispose();
+            }
+            _techMatCache.clear();
             // Dispose per-sprite cloned materials (e.g. pmMark._pmMat).
             // These aren't reachable via scene.traverse once the sprite
             // gets reassigned a different material, so the array tracks
             // them at allocation time.
             for (const m of _ownedClonedMats) m?.dispose?.();
             _ownedClonedMats.length = 0;
+            // Per-mesh technique-marker clones (from _spriteMat2MeshMat).
+            // The Set tracks the live clone for each pool mesh; dispose all
+            // on teardown so no GPU material leaks between init() cycles.
+            for (const m of _techMeshMatClones) m?.dispose?.();
+            _techMeshMatClones.clear();
             // Shared pool-factory materials/geometries (mLaneOdd/Even, etc.) —
             // see _ownedSharedMats comment near the declaration. Dispose is
             // idempotent so the scene.traverse() pass above won't double-free.
@@ -7925,10 +8541,11 @@
             ambLight = dirLight = null;
             mStr = []; mGlow = []; mSus = []; mStrHitOutline = []; mAccentOutline = []; mAccentCore = []; mAccentHaloNear = []; mAccentHaloMid = []; mAccentHaloFar = []; mWhiteOutline = mSusOutline = null; mHitOutline = mMissOutline = null; stringLines = []; stringLineGlows = [];
             for (const m of _inlayMats) m?.dispose?.(); _inlayMats = []; _inlayLabels = [];
-            // mTechArrow / mTapChevron are owned by pooled meshes attached
-            // to noteG; the scene.traverse() dispose pass above already
-            // frees them once any pool factory has instantiated a mesh.
-            mTechArrow = mTapChevron = null;
+            // mTapChevron: dispose explicitly — if no tap marker ever
+            // spawned a pooled mesh, the scene.traverse() pass above never
+            // reaches this material.
+            mTapChevron?.dispose?.();
+            mTapChevron = null;
             // mBarre is a shared material that all pBarreLine pool meshes
             // reference. If no barre chord ever appears, the pool factory
             // is never called, so no mesh carries mBarre into the scene
@@ -7949,12 +8566,14 @@
             _renderScale = 1;
             mBeatM = mBeatQ = null;
             pNote = pSus = pSusOutline = pSusRibbon = pSusRibbonOl = pLbl = pBeat = pSec = null;
-            pFretLbl = pLane = pLaneDivider = pGhostFretLbl = pChordBox = pChordFrameFill = pChordLbl = pBarreLine = pNoteFretLabel = pConnectorLine = pDropLine = pTechArrow = pTapChevron = pAccentHalo = null;
+            pFretLbl = pLane = pLaneDivider = pGhostFretLbl = pChordBox = pChordFrameFill = pChordLbl = pBarreLine = pNoteFretLabel = pConnectorLine = pDropLine = pTapChevron = pAccentHalo = pChordAccentHalo = pPMXFill = pFHXFill = null;
+            if (gPMXFill) { gPMXFill.dispose(); gPMXFill = null; }
+            if (gFHXFill) { gFHXFill.dispose(); gFHXFill = null; }
             mLaneOdd = mLaneEven = mLaneDivider = mLaneDividerArp = gLanePlane = gGhostFretPlane = null;
             chordFrameGradTex = chordFrameGradTexArp = null;
             pFretColMarker = null;
             _fretMarkerWaveCache.clear();
-            gNote = gSus = gBeat = gTechArrow = gTapChevron = null;
+            gNote = gSus = gBeat = gTapChevron = null;
             tgtX = curX = xFretMid(CAM_LOCK_CENTER_FRET); tgtDist = curDist = CAM_DIST_BASE; tgtLookY = curLookY = 0; nStr = NSTR; _oobStringWarned = false;
             _lookaheadCamX = xFretMid(CAM_LOCK_CENTER_FRET);
             _lookaheadFretSpan = DEFAULT_LOOKAHEAD_FRET_SPAN;
@@ -7966,6 +8585,9 @@
             _camSnapped = false;
             _camPreScanned = false;
             _songKey = null;
+            _slideTargetSet = null;
+            _slideTargetNotesRef = null;
+            _slideTargetChordsRef = null;
         }
 
         function canvasSize(canvas) {
