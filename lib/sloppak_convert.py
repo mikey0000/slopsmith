@@ -155,8 +155,16 @@ def _zip_dir(src_dir: Path, out_zip: Path) -> None:
 
 def _newest_mtime_within(dir_path: Path) -> float | None:
     """Return the most recent mtime found anywhere inside `dir_path`
-    (including the directory itself), or `None` if stat() failed on
-    the directory entry itself.
+    (including the directory itself), or ``None`` if:
+
+    * ``stat()`` failed on the directory entry itself, or
+    * the recursive ``rglob`` walk raised an ``OSError`` mid-iteration.
+
+    Callers treat ``None`` as "unknown activity — do not delete".
+    Returning a partial mtime when the walk was interrupted is unsafe:
+    traversal may have stopped before reaching a recently-written leaf,
+    causing an under-estimate that would incorrectly classify an
+    in-flight staging dir as stale.
 
     Directory mtime on its own is not a reliable activity signal —
     it advances when direct children are added/removed/renamed but
@@ -181,9 +189,14 @@ def _newest_mtime_within(dir_path: Path) -> float | None:
             if mtime > newest:
                 newest = mtime
     except OSError:
-        # rglob can raise mid-iteration on transient errors; whatever
-        # mtime we have so far is the best signal we've got.
-        pass
+        # rglob can raise mid-iteration on a transient I/O error.
+        # Returning the partial mtime accumulated so far is unsafe:
+        # if traversal stopped before reaching a recently-written leaf
+        # we would under-estimate the newest mtime and could delete an
+        # in-flight staging dir. Returning None signals the caller to
+        # skip this entry entirely (treat unknown activity as active).
+        log.debug("_newest_mtime_within: walk of %s failed, treating as active", dir_path)
+        return None
     return newest
 
 
