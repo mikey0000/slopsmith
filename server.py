@@ -1304,18 +1304,25 @@ async def startup_events():
     # need a true filesystem no-op still get one.
     try:
         from sloppak_convert import cleanup_stale_temp_dirs
-        # 5 minutes — generous safety margin for multi-instance /
-        # shared-`/tmp` deployments. The helper checks the most recent
-        # mtime found *anywhere inside* the staging dir (recursive),
-        # not the top dir's own mtime, so a Demucs job writing under
-        # `s2p_split_*/htdemucs_6s/<track>/` is correctly seen as
-        # active even though the top dir's own mtime would be stale.
-        # 300s comfortably exceeds the inter-write gap on every
-        # routine in `lib/sloppak_convert.py`. Cost of being
-        # conservative: a kill less than 5 minutes before *this*
-        # restart leaves its staging dir for the next startup pass —
-        # fine; the next sweep catches it.
-        cleanup_stale_temp_dirs(min_age_seconds=300.0)
+        # 15 minutes — safety margin chosen to cover the worst-case
+        # file-write gap of any routine in `lib/sloppak_convert.py`.
+        # The remote Demucs path (`_run_demucs_remote`) uploads the
+        # audio and then polls the server for up to 10 minutes
+        # (`for _ in range(120): time.sleep(5)`) before downloading
+        # the stems; during that poll no files are written under the
+        # staging dir. A concurrent server restart at the 5-minute
+        # mark would see an `s2p_split_*` dir with no descendants
+        # touched in >300s and delete it — breaking the live job when
+        # downloads start. 900s (15 min) clears the full 10-min poll
+        # plus a generous margin for upload and download time.
+        # For local Demucs / PSARC / WEM routines, which write
+        # continuously, the recursive mtime check correctly keeps
+        # active dirs alive; the 15-min threshold is still far shorter
+        # than the weeks a truly stranded dir would accumulate.
+        # Cost of being conservative: a kill less than 15 minutes
+        # before *this* restart leaves its staging dir for the next
+        # startup pass — fine; the next sweep catches it.
+        cleanup_stale_temp_dirs(min_age_seconds=900.0)
     except Exception:
         # `log.exception` (vs `log.warning(... %s, e)`) preserves the
         # traceback — useful for distinguishing import errors,
