@@ -243,8 +243,12 @@ def cleanup_stale_temp_dirs(min_age_seconds: float = 0.0) -> int:
 
     Pass a value safely larger than the longest stretch of "no
     visible writes anywhere in the tree" a live conversion might
-    have. Server startup hands in 300s (5 minutes), which comfortably
-    exceeds the inter-write gap on every routine in this module.
+    have. Server startup hands in 900s (15 minutes), which covers
+    the remote Demucs polling window (up to 10 minutes with no
+    file writes while the server-side job runs) plus margin for
+    upload and download time. For local Demucs / PSARC / WEM
+    routines that write continuously, the recursive mtime check
+    keeps active dirs alive regardless of threshold.
     The default of 0 is appropriate only for callers who can prove
     filesystem exclusivity (e.g. test harnesses with isolated
     `tmp_path` fixtures).
