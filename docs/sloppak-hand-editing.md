@@ -31,11 +31,13 @@ Once you have the directory form, you can edit any file inside and Slopsmith wil
 
 ### Cache: when changes don't appear
 
-The first time Slopsmith opens a zip-form sloppak, it extracts a working copy to `static/sloppak_cache/<name>.sloppak/`. If you edit the **original zip** after that, Slopsmith re-extracts automatically when the zip's modification time or size changes — usually no action needed.
+The first time Slopsmith opens a zip-form sloppak, it extracts a working copy into its config directory's cache (`${CONFIG_DIR}/sloppak_cache/<safe-id>/` — in the standard Docker setup that's inside the `slopsmith-config` volume, mounted at `/config` in the container). The `<safe-id>` is the sloppak filename with path separators and spaces replaced by underscores; for a typical `My-Song.sloppak` it's just `My-Song.sloppak/`.
 
-If you're editing the **directory form** that lives in `sloppak_cache/`, your changes are seen on the next song load.
+You almost never need to touch this cache directly. If you edit the **original zip** in your DLC folder, Slopsmith re-extracts automatically when the zip's modification time or size changes — just save your edits and reload.
 
-If a change isn't appearing for some reason, delete the matching folder under `static/sloppak_cache/` and reload — Slopsmith will rebuild it from the source.
+If a change still isn't appearing, the simplest reset is to remove the matching cache folder so Slopsmith rebuilds it on the next song load. In a default Docker install that's `docker exec <container> rm -rf /config/sloppak_cache/<safe-id>` (or the equivalent for your setup).
+
+If you'd rather skip the cache layer entirely, **drop the directory form straight into your DLC folder** — Slopsmith uses it in place and there's nothing to invalidate.
 
 ---
 
@@ -47,7 +49,7 @@ The use case: the converted rhythm guitar sounds muddy (Demucs has a tough time 
 
 1. Unzip the sloppak (see §1).
 2. Open `stems/full.ogg` in [Audacity](https://www.audacityteam.org/) (File → Open). This is the full original mix.
-3. Note the **sample rate** shown at the bottom-left of Audacity — typically `44100 Hz` for a converted PSARC. Your recording must match this.
+3. Note the **sample rate** displayed in Audacity's status bar (typically `44100 Hz` for a converted PSARC). Your recording must match this.
 
 ### Step 2 — Record your take aligned to the mix
 
