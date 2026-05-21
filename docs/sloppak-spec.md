@@ -135,7 +135,7 @@ If present, points at a JSON file containing a flat list of syllable objects:
 |---|---|
 | `t` | Time in seconds |
 | `d` | Duration in seconds |
-| `w` | Syllable text. `-` suffix joins to next word; `+` is a line break sentinel |
+| `w` | Syllable text. Trailing `-` joins to the next syllable as one word; trailing `+` marks the last syllable of a line (renderer wraps after it). Both are suffixes on a real syllable — not standalone entries. See `static/highway.js` for the rendering: `raw.endsWith('+')` flags end-of-line, and `sylText` strips the trailing marker before drawing |
 
 ---
 
