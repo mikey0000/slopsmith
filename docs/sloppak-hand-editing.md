@@ -178,12 +178,12 @@ If the manifest doesn't have a `cover:` line, add one. The converter normally pr
 |---|---|
 | `t` | Time the syllable starts, in seconds (float) |
 | `d` | Duration in seconds |
-| `w` | The syllable text. A trailing `-` joins it to the next syllable as one word. A bare `+` is a line-break sentinel |
+| `w` | The syllable text. A trailing `-` joins it to the next syllable as one word. A trailing `+` marks the last syllable of a line (the renderer wraps after it). Both are suffixes on a real syllable — not standalone entries |
 
 Common hand-edits:
 - **Karaoke timing is off** — bump `t` values up or down a few hundredths of a second.
 - **Wrong word** — edit `w`.
-- **Missing line break** — insert a `{"t": ..., "d": 0.0, "w": "+"}` entry where you want the line break.
+- **Missing line break** — append `+` to the last syllable of the line that should end there (e.g. change `"w": "world"` to `"w": "world+"`). Don't insert a standalone `"+"` entry — that creates an empty syllable that still consumes word-spacing in the renderer.
 
 It's plain JSON — edit in any text editor.
 
