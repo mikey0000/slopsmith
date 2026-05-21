@@ -71,17 +71,20 @@ The use case: the converted rhythm guitar sounds muddy (Demucs has a tough time 
 
 1. Copy `rhythm_custom.ogg` into the sloppak's `stems/` folder.
 2. Open `manifest.yaml` in any text editor (Notepad++, VS Code, BBEdit, gedit — all fine; just **don't use Word**).
-3. Find the `stems:` block. **Append** your stem and decide what to do with any stem that overlaps with what you just played (so you don't hear both at once):
-   - **If you're replacing the rhythm guitar from a Demucs-split sloppak**, set the existing `guitar` (or `bass`, depending on what you re-recorded) entry's `default:` to `false` and add yours with `default: true`.
-   - **If `full.ogg` is still in the manifest**, turn it off — otherwise you'll hear the whole original mix plus your new take.
+3. Find the `stems:` block. Two things matter here:
+   - **Order:** Slopsmith's base `<audio>` element always plays the **first** stem listed in `stems[]`, regardless of `default:` flags. So if you want your custom stem to be what the player plays out-of-the-box (and what users without the Stems plugin will hear), put it **first**.
+   - **`default:` flags:** consulted by the [Stems plugin](https://github.com/topkoa/slopsmith-plugin-stems) to decide which faders start un-muted. They do **not** affect what the base `<audio>` element plays — that's purely the first-stem rule above.
 
    Example for a Demucs-split sloppak where you re-recorded the rhythm guitar:
 
    ```yaml
    stems:
+     - id: rhythm_custom         # listed first → base <audio> plays this
+       file: stems/rhythm_custom.ogg
+       default: true
      - id: guitar
        file: stems/guitar.ogg
-       default: false           # mute the Demucs guitar; your stem replaces it
+       default: false            # Stems plugin starts this fader muted
      - id: bass
        file: stems/bass.ogg
        default: true
@@ -89,21 +92,18 @@ The use case: the converted rhythm guitar sounds muddy (Demucs has a tough time 
        file: stems/drums.ogg
        default: true
      # … other stems unchanged …
-     - id: rhythm_custom
-       file: stems/rhythm_custom.ogg
-       default: true
    ```
 
    Example for a pre-split sloppak (only `full.ogg` exists):
 
    ```yaml
    stems:
-     - id: full
-       file: stems/full.ogg
-       default: false           # mute the original mix so your stem isn't doubled
-     - id: rhythm_custom
+     - id: rhythm_custom         # listed first → base <audio> plays this
        file: stems/rhythm_custom.ogg
        default: true
+     - id: full
+       file: stems/full.ogg
+       default: false            # Stems plugin starts the full mix muted
    ```
 
 4. Save the file. **Mind the indentation** — two spaces, no tabs. YAML is fussy about this.

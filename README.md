@@ -428,7 +428,6 @@ docker compose restart
 - [Sloppak format — developer guide](docs/sloppak-spec.md) — schema, wire format, and how to extend the format with new data types
 - [Sloppak hand-editing — user guide](docs/sloppak-hand-editing.md) — record your own stem, fix metadata, swap cover art
 - [Diagnostics bundle spec](docs/diagnostics-bundle-spec.md) — layout and per-file schemas of the Export Diagnostics bundle
-- [Note-detection tuning](docs/note-detect-tuning.md) — record/replay workflow for tuning the note_detect plugin
 
 ## AI Agent Guide
 
