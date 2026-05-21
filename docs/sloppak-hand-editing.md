@@ -48,19 +48,21 @@ The use case: the converted rhythm guitar sounds muddy (Demucs has a tough time 
 ### Step 1 — Set up your reference
 
 1. Unzip the sloppak (see §1).
-2. Open `stems/full.ogg` in [Audacity](https://www.audacityteam.org/) (File → Open). This is the full original mix.
+2. Look in `stems/` and open the reference audio in [Audacity](https://www.audacityteam.org/) (File → Open). Two cases:
+   - **`stems/full.ogg` is present** (pre-Demucs-split sloppak, or one where you kept `full.ogg` as a fallback — see §3). Open it directly; it's the original mixed audio.
+   - **No `full.ogg`, only per-instrument stems** (`guitar.ogg`, `bass.ogg`, `drums.ogg`, …). This is the default after Demucs splitting, since the converter deletes `full.ogg` once split stems exist. Select **all** the per-instrument stems and open them together — Audacity loads each as its own track aligned at `t=0`, and playing all of them at once reconstructs the full mix.
 3. Note the **sample rate** displayed in Audacity's status bar (typically `44100 Hz` for a converted PSARC). Your recording must match this.
 
 ### Step 2 — Record your take aligned to the mix
 
-1. In Audacity, with `full.ogg` open, add a new audio track (Tracks → Add New → Mono/Stereo Track).
-2. Set Audacity to play `full.ogg` through your headphones (so you can hear what you're playing along to) while recording your own input.
-3. Hit Record and play your rhythm part along with the full mix from `t=0`. Critical: **start recording at the very beginning of the song.** If you punch in late, alignment will be off when you drop it in.
-4. Stop when the song ends. Trim any silence/click at the very start of your recorded track so its first sample lines up with `t=0` of the full mix (zoom in tight and check visually against the kick or first guitar hit).
+1. In Audacity, with the reference track(s) open, add a new audio track (Tracks → Add New → Mono/Stereo Track).
+2. Set Audacity to play the reference through your headphones (so you can hear what you're playing along to) while recording your own input.
+3. Hit Record and play your rhythm part along with the reference from `t=0`. Critical: **start recording at the very beginning of the song.** If you punch in late, alignment will be off when you drop it in.
+4. Stop when the song ends. Trim any silence/click at the very start of your recorded track so its first sample lines up with `t=0` of the reference (zoom in tight and check visually against the kick or first guitar hit).
 
 ### Step 3 — Export as OGG
 
-1. **Solo** your recorded track (mute the `full.ogg` reference).
+1. **Solo** your recorded track (mute every reference track).
 2. File → Export → Export as OGG Vorbis.
 3. Quality slider: **5** (matches what the converter uses). Save as `rhythm_custom.ogg`.
 4. Confirm in the export dialog that the sample rate is the same `44100 Hz` you noted in Step 1.
@@ -69,7 +71,30 @@ The use case: the converted rhythm guitar sounds muddy (Demucs has a tough time 
 
 1. Copy `rhythm_custom.ogg` into the sloppak's `stems/` folder.
 2. Open `manifest.yaml` in any text editor (Notepad++, VS Code, BBEdit, gedit — all fine; just **don't use Word**).
-3. Find the `stems:` block. Add your stem and turn off the full mix so you don't hear both at once:
+3. Find the `stems:` block. **Append** your stem and decide what to do with any stem that overlaps with what you just played (so you don't hear both at once):
+   - **If you're replacing the rhythm guitar from a Demucs-split sloppak**, set the existing `guitar` (or `bass`, depending on what you re-recorded) entry's `default:` to `false` and add yours with `default: true`.
+   - **If `full.ogg` is still in the manifest**, turn it off — otherwise you'll hear the whole original mix plus your new take.
+
+   Example for a Demucs-split sloppak where you re-recorded the rhythm guitar:
+
+   ```yaml
+   stems:
+     - id: guitar
+       file: stems/guitar.ogg
+       default: false           # mute the Demucs guitar; your stem replaces it
+     - id: bass
+       file: stems/bass.ogg
+       default: true
+     - id: drums
+       file: stems/drums.ogg
+       default: true
+     # … other stems unchanged …
+     - id: rhythm_custom
+       file: stems/rhythm_custom.ogg
+       default: true
+   ```
+
+   Example for a pre-split sloppak (only `full.ogg` exists):
 
    ```yaml
    stems:
