@@ -76,8 +76,10 @@ def test_note_new_techniques_round_trip():
         time=0.0, string=0, fret=0,
         fret_hand_mute=True, pluck=True, slap=True,
         right_hand=2, pick_direction=1, ignore=True,
+        link_next=True,
     )
     wire = note_to_wire(n)
+    assert wire["ln"] is True
     assert wire["fhm"] is True
     assert wire["plk"] is True
     assert wire["slp"] is True
@@ -85,6 +87,38 @@ def test_note_new_techniques_round_trip():
     assert wire["pkd"] == 1
     assert wire["ig"] is True
     assert note_from_wire(wire) == n
+
+
+def test_note_new_techniques_omitted_when_default():
+    """New technique keys (ln/fhm/plk/slp/rh/pkd/ig) are default-omitted.
+
+    The highway streams notes thousands of times per song; always emitting
+    seven extra boolean/int keys per note would inflate the WebSocket
+    payload for the common case where these techniques are unset.
+    `note_from_wire` decodes missing keys to their dataclass defaults
+    (False / -1), so the round-trip is lossless.
+    """
+    wire = note_to_wire(Note(time=0.0, string=0, fret=0))
+    for omitted in ("ln", "fhm", "plk", "slp", "rh", "pkd", "ig"):
+        assert omitted not in wire, f"{omitted!r} should be default-omitted"
+    decoded = note_from_wire(wire)
+    assert decoded.link_next is False
+    assert decoded.fret_hand_mute is False
+    assert decoded.pluck is False
+    assert decoded.slap is False
+    assert decoded.right_hand == -1
+    assert decoded.pick_direction == -1
+    assert decoded.ignore is False
+
+
+def test_int_optional_falls_back_on_overflow():
+    """`inf` / `1e309` raise OverflowError on int(float(v)); fall back too."""
+    from xml.etree import ElementTree as ET
+    from song import _int_optional
+    el = ET.fromstring('<n a="inf" b="1e309" c="-inf"/>')
+    assert _int_optional(el, "a", default=-1) == -1
+    assert _int_optional(el, "b", default=-1) == -1
+    assert _int_optional(el, "c", default=-1) == -1
 
 
 def test_parse_note_falls_back_to_default_on_malformed_numeric_attrs():

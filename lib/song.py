@@ -167,7 +167,15 @@ class Song:
 # arrangement file format — see `arrangements/*.json` inside a sloppak.
 
 def note_to_wire(n: Note) -> dict:
-    return {
+    # The pre-existing technique keys (ho/po/hm/hp/pm/mt/vb/tr/ac/tp) keep
+    # being emitted unconditionally to preserve the legacy wire-format
+    # contract — older consumers may assume those keys exist. The new
+    # techniques (ln/fhm/plk/slp/rh/pkd/ig) are introduced default-omitted
+    # so the highway's per-note WebSocket payload doesn't inflate for the
+    # common case where they're unset. `note_from_wire` decodes missing
+    # keys to their dataclass defaults, matching the sloppak spec
+    # ("Omit fields equal to their default …").
+    out = {
         "t": round(n.time, 3), "s": n.string, "f": n.fret,
         "sus": round(n.sustain, 3),
         "sl": n.slide_to, "slu": n.slide_unpitch_to,
@@ -177,14 +185,22 @@ def note_to_wire(n: Note) -> dict:
         "pm": n.palm_mute, "mt": n.mute,
         "vb": n.vibrato,
         "tr": n.tremolo, "ac": n.accent, "tp": n.tap,
-        "ln": n.link_next,
-        "fhm": n.fret_hand_mute,
-        "plk": n.pluck,
-        "slp": n.slap,
-        "rh": n.right_hand,
-        "pkd": n.pick_direction,
-        "ig": n.ignore,
     }
+    if n.link_next:
+        out["ln"] = True
+    if n.fret_hand_mute:
+        out["fhm"] = True
+    if n.pluck:
+        out["plk"] = True
+    if n.slap:
+        out["slp"] = True
+    if n.right_hand != -1:
+        out["rh"] = n.right_hand
+    if n.pick_direction != -1:
+        out["pkd"] = n.pick_direction
+    if n.ignore:
+        out["ig"] = True
+    return out
 
 
 def chord_note_to_wire(cn: Note) -> dict:
@@ -498,10 +514,10 @@ def _int_optional(elem, attr, default=-1):
         return default
     try:
         return int(v)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):
         try:
             return int(float(v))
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             return default
 
 
