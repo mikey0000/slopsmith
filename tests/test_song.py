@@ -78,9 +78,11 @@ def test_parse_note_falls_back_to_default_on_malformed_numeric_attrs():
     """Malformed numeric XML attributes degrade gracefully.
 
     Third-party Rocksmith XML occasionally emits empty / non-numeric
-    values for fields like `rightHand`. `_int` now falls back to the
-    caller's default instead of raising, so a malformed `<note>` no
-    longer aborts the surrounding arrangement parse.
+    values for fields like `rightHand`. `_int_optional` (used for
+    optional metadata fields like `rightHand` and `pickDirection`)
+    falls back to the caller's default instead of raising, so a
+    malformed `<note>` no longer aborts the surrounding arrangement
+    parse. Required readers still go through `_int` and fail fast.
     """
     from xml.etree import ElementTree as ET
     from song import _parse_note
