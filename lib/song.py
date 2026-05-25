@@ -248,13 +248,7 @@ def chord_template_to_wire(ct: ChordTemplate) -> dict:
 
 
 def _wire_int_optional(v, default=-1):
-    """Wire-side counterpart to `_int_optional` for the XML side.
-
-    A third-party sloppak / WebSocket producer may emit `null`, an
-    empty string, or non-numeric text for optional metadata fields like
-    `rh`/`pkd`. Falls back to the dataclass default instead of raising,
-    so a single weird value can't abort whole-arrangement decoding.
-    """
+    """Parse optional wire ints; fall back to default on null/blank/invalid."""
     if v is None:
         return default
     if isinstance(v, str) and not v.strip():
