@@ -247,6 +247,27 @@ def chord_template_to_wire(ct: ChordTemplate) -> dict:
     }
 
 
+def _wire_int_optional(v, default=-1):
+    """Wire-side counterpart to `_int_optional` for the XML side.
+
+    A third-party sloppak / WebSocket producer may emit `null`, an
+    empty string, or non-numeric text for optional metadata fields like
+    `rh`/`pkd`. Falls back to the dataclass default instead of raising,
+    so a single weird value can't abort whole-arrangement decoding.
+    """
+    if v is None:
+        return default
+    if isinstance(v, str) and not v.strip():
+        return default
+    try:
+        return int(v)
+    except (ValueError, TypeError, OverflowError):
+        try:
+            return int(float(v))
+        except (ValueError, TypeError, OverflowError):
+            return default
+
+
 def note_from_wire(d: dict, time: float | None = None) -> Note:
     return Note(
         time=float(d.get("t", time if time is not None else 0.0)),
@@ -270,8 +291,10 @@ def note_from_wire(d: dict, time: float | None = None) -> Note:
         fret_hand_mute=bool(d.get("fhm", False)),
         pluck=bool(d.get("plk", False)),
         slap=bool(d.get("slp", False)),
-        right_hand=int(d.get("rh", -1)),
-        pick_direction=int(d.get("pkd", -1)),
+        # Optional integer metadata — graceful-fallback decode, matching
+        # the XML side's `_int_optional`.
+        right_hand=_wire_int_optional(d.get("rh"), -1),
+        pick_direction=_wire_int_optional(d.get("pkd"), -1),
         ignore=bool(d.get("ig", False)),
     )
 

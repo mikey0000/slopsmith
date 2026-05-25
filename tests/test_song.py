@@ -111,6 +111,14 @@ def test_note_new_techniques_omitted_when_default():
     assert decoded.ignore is False
 
 
+def test_note_from_wire_tolerates_malformed_optional_ints():
+    """`rh`/`pkd` survive null / empty / non-numeric wire values."""
+    for bad in (None, "", "  ", "x", "inf"):
+        n = note_from_wire({"t": 0.0, "s": 0, "f": 0, "rh": bad, "pkd": bad})
+        assert n.right_hand == -1
+        assert n.pick_direction == -1
+
+
 def test_int_optional_falls_back_on_overflow():
     """`inf` / `1e309` raise OverflowError on int(float(v)); fall back too."""
     from xml.etree import ElementTree as ET
