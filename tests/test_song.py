@@ -49,23 +49,29 @@ def test_note_with_every_technique_round_trip():
     assert note_from_wire(note_to_wire(n)) == n
 
 
-def test_note_link_next_is_not_round_tripped():
-    """link_next is deliberately omitted from the wire format.
+def test_note_link_next_round_trips_through_wire():
+    """link_next survives the wire under key `ln`.
 
-    Acknowledged behavior, not a regression — chord linking is derived elsewhere.
-    Pinning this so nobody "fixes" it accidentally and breaks downstream assumptions.
+    Originally omitted because the highway derived chord linking from
+    proximity rather than the linkNext attribute. The editor now needs
+    round-trip fidelity so an authored linkNext on a sloppak survives
+    save → reload; `ln` is additive metadata the renderer is free to
+    ignore.
     """
     n = Note(time=0.0, string=0, fret=0, link_next=True)
-    assert note_to_wire(n) == {
-        "t": 0.0, "s": 0, "f": 0, "sus": 0.0,
-        "sl": -1, "slu": -1, "bn": 0,
-        "ho": False, "po": False,
-        "hm": False, "hp": False,
-        "pm": False, "mt": False,
-        "vb": False,
-        "tr": False, "ac": False, "tp": False,
-    }
-    assert note_from_wire(note_to_wire(n)).link_next is False
+    wire = note_to_wire(n)
+    assert wire["ln"] is True
+    assert note_from_wire(wire).link_next is True
+
+
+def test_note_new_techniques_round_trip():
+    """fret_hand_mute, pluck, slap, right_hand, pick_direction, ignore."""
+    n = Note(
+        time=0.0, string=0, fret=0,
+        fret_hand_mute=True, pluck=True, slap=True,
+        right_hand=2, pick_direction=1, ignore=True,
+    )
+    assert note_from_wire(note_to_wire(n)) == n
 
 
 def test_note_time_rounded_to_three_decimals():

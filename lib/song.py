@@ -32,6 +32,12 @@ class Note:
     accent: bool = False
     link_next: bool = False
     tap: bool = False
+    fret_hand_mute: bool = False
+    pluck: bool = False
+    slap: bool = False
+    right_hand: int = -1
+    pick_direction: int = -1
+    ignore: bool = False
 
 
 @dataclass
@@ -171,6 +177,13 @@ def note_to_wire(n: Note) -> dict:
         "pm": n.palm_mute, "mt": n.mute,
         "vb": n.vibrato,
         "tr": n.tremolo, "ac": n.accent, "tp": n.tap,
+        "ln": n.link_next,
+        "fhm": n.fret_hand_mute,
+        "plk": n.pluck,
+        "slp": n.slap,
+        "rh": n.right_hand,
+        "pkd": n.pick_direction,
+        "ig": n.ignore,
     }
 
 
@@ -237,6 +250,13 @@ def note_from_wire(d: dict, time: float | None = None) -> Note:
         tremolo=bool(d.get("tr", False)),
         accent=bool(d.get("ac", False)),
         tap=bool(d.get("tp", False)),
+        link_next=bool(d.get("ln", False)),
+        fret_hand_mute=bool(d.get("fhm", False)),
+        pluck=bool(d.get("plk", False)),
+        slap=bool(d.get("slp", False)),
+        right_hand=int(d.get("rh", -1)),
+        pick_direction=int(d.get("pkd", -1)),
+        ignore=bool(d.get("ig", False)),
     )
 
 
@@ -519,6 +539,12 @@ def _parse_note(n) -> Note:
         accent=_bool(n, "accent"),
         link_next=_bool(n, "linkNext"),
         tap=_bool(n, "tap"),
+        fret_hand_mute=_bool(n, "fretHandMute"),
+        pluck=_bool(n, "pluck"),
+        slap=_bool(n, "slap"),
+        right_hand=_int(n, "rightHand", -1),
+        pick_direction=_int(n, "pickDirection", -1),
+        ignore=_bool(n, "ignore"),
     )
 
 
