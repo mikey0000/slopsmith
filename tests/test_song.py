@@ -65,13 +65,26 @@ def test_note_link_next_round_trips_through_wire():
 
 
 def test_note_new_techniques_round_trip():
-    """fret_hand_mute, pluck, slap, right_hand, pick_direction, ignore."""
+    """fret_hand_mute, pluck, slap, right_hand, pick_direction, ignore.
+
+    Pin the public wire keys (`fhm`, `plk`, `slp`, `rh`, `pkd`, `ig`)
+    explicitly — a coordinated rename in both encoder and decoder would
+    still pass a pure round-trip check, but break sloppak readers in
+    other languages that key off the literal strings.
+    """
     n = Note(
         time=0.0, string=0, fret=0,
         fret_hand_mute=True, pluck=True, slap=True,
         right_hand=2, pick_direction=1, ignore=True,
     )
-    assert note_from_wire(note_to_wire(n)) == n
+    wire = note_to_wire(n)
+    assert wire["fhm"] is True
+    assert wire["plk"] is True
+    assert wire["slp"] is True
+    assert wire["rh"] == 2
+    assert wire["pkd"] == 1
+    assert wire["ig"] is True
+    assert note_from_wire(wire) == n
 
 
 def test_parse_note_falls_back_to_default_on_malformed_numeric_attrs():
