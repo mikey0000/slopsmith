@@ -482,6 +482,29 @@ def _int(elem, attr, default=0):
         return int(float(v))
 
 
+def _int_optional(elem, attr, default=-1):
+    """Graceful-fallback integer reader for *optional* XML attributes.
+
+    Use for fields that are merely metadata hints (right-hand fingering,
+    pick direction, etc.) where a malformed value from a third-party
+    Rocksmith XML emitter shouldn't abort the whole arrangement parse.
+
+    Required-field readers (`string`, `fret`, `chordId`, …) keep using
+    `_int` so a corrupted required attribute still fails fast at parse
+    time rather than silently defaulting to a wrong index.
+    """
+    v = elem.get(attr)
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return default
+    try:
+        return int(v)
+    except (ValueError, TypeError):
+        try:
+            return int(float(v))
+        except (ValueError, TypeError):
+            return default
+
+
 _FALSE_LITERALS = frozenset({"", "0", "false", "False", "FALSE"})
 
 
@@ -542,8 +565,8 @@ def _parse_note(n) -> Note:
         fret_hand_mute=_bool(n, "fretHandMute"),
         pluck=_bool(n, "pluck"),
         slap=_bool(n, "slap"),
-        right_hand=_int(n, "rightHand", -1),
-        pick_direction=_int(n, "pickDirection", -1),
+        right_hand=_int_optional(n, "rightHand", -1),
+        pick_direction=_int_optional(n, "pickDirection", -1),
         ignore=_bool(n, "ignore"),
     )
 

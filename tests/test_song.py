@@ -74,6 +74,24 @@ def test_note_new_techniques_round_trip():
     assert note_from_wire(note_to_wire(n)) == n
 
 
+def test_parse_note_falls_back_to_default_on_malformed_numeric_attrs():
+    """Malformed numeric XML attributes degrade gracefully.
+
+    Third-party Rocksmith XML occasionally emits empty / non-numeric
+    values for fields like `rightHand`. `_int` now falls back to the
+    caller's default instead of raising, so a malformed `<note>` no
+    longer aborts the surrounding arrangement parse.
+    """
+    from xml.etree import ElementTree as ET
+    from song import _parse_note
+    bad = ET.fromstring(
+        '<note time="0.0" string="0" fret="0" rightHand="" pickDirection="x"/>'
+    )
+    n = _parse_note(bad)
+    assert n.right_hand == -1
+    assert n.pick_direction == -1
+
+
 def test_note_time_rounded_to_three_decimals():
     n = Note(time=1.23456789, string=0, fret=0)
     assert note_to_wire(n)["t"] == 1.235
