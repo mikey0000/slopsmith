@@ -2105,6 +2105,11 @@ function createHighway() {
         if (templatesChanged) {
             _lastChordOnFretLine = null;
             _chordFretLineNotes = [];
+            // Also clear the once-per-chord-id frame-mismatch warner —
+            // a chord ID warned against stale (missing/empty) templates
+            // would otherwise never be re-validated against the
+            // corrected templates that just landed.
+            _frameMismatchWarned.clear();
         }
 
         // Pass 1: walk forward, marking chain index / length / isFull on a
