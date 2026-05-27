@@ -35,10 +35,14 @@ test('chordTemplates change resets fretline preview and frame-mismatch warner', 
     // (so _updateFretLinePreview re-publishes with corrected isOpen
     // classification) and _frameMismatchWarned (so a chord ID warned
     // against stale templates re-validates against the corrected ones).
-    assert.match(src, /if\s*\(\s*templatesChanged\s*\)\s*\{[^}]*_chordFretLineNotes\s*=\s*\[\][^}]*\}/s,
+    // Non-greedy `[\s\S]*?` instead of `[^}]*` so a future nested
+    // block inside the `if (templatesChanged) { … }` branch (e.g. an
+    // inner conditional reset) doesn't break the match by introducing
+    // a `}` before the symbol we're checking for.
+    assert.match(src, /if\s*\(\s*templatesChanged\s*\)\s*\{[\s\S]*?_chordFretLineNotes\s*=\s*\[\][\s\S]*?\}/,
         'templatesChanged branch must reset _chordFretLineNotes');
-    assert.match(src, /if\s*\(\s*templatesChanged\s*\)\s*\{[^}]*_lastChordOnFretLine\s*=\s*null[^}]*\}/s,
+    assert.match(src, /if\s*\(\s*templatesChanged\s*\)\s*\{[\s\S]*?_lastChordOnFretLine\s*=\s*null[\s\S]*?\}/,
         'templatesChanged branch must null _lastChordOnFretLine');
-    assert.match(src, /if\s*\(\s*templatesChanged\s*\)\s*\{[^}]*_frameMismatchWarned\.clear\(\)[^}]*\}/s,
+    assert.match(src, /if\s*\(\s*templatesChanged\s*\)\s*\{[\s\S]*?_frameMismatchWarned\.clear\(\)[\s\S]*?\}/,
         'templatesChanged branch must clear _frameMismatchWarned');
 });
