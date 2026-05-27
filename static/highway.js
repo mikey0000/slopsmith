@@ -176,11 +176,15 @@ function createHighway() {
     // allocation-free, and removes 4 RNG calls per visible lit sustain
     // per frame on dense charts. Seeded deterministically (xorshift32)
     // so the LUT itself is identical across `createHighway()` instances
-    // — i.e. shimmer is reload-stable and test-reproducible PER instance
-    // for a given (frameIdx, n.s, n.t) seed. Note the seed includes
-    // module-scope `_frameIdx` which is per-instance, so two splitscreen
-    // highways with different rAF cadence will still shimmer differently
-    // at any given wall-clock moment; what's stable is the LUT contents.
+    // — shimmer is therefore reload-stable and test-reproducible PER
+    // instance for a given (frameIdx, n.s, n.t) seed. The seed includes
+    // closure-scope `_frameIdx` which is per-instance, so two
+    // splitscreen highways with different rAF cadence will shimmer
+    // differently at any given wall-clock moment; what's stable is the
+    // LUT contents.
+    //
+    // _SHIMMER_LUT_SIZE MUST stay a power of two — `_shimmerNoise`
+    // indexes with `& (_SHIMMER_LUT_SIZE - 1)` for the cheap modulo.
     const _SHIMMER_LUT_SIZE = 64;
     const _shimmerLut = new Float32Array(_SHIMMER_LUT_SIZE);
     for (let i = 0; i < _SHIMMER_LUT_SIZE; i++) {
@@ -191,6 +195,8 @@ function createHighway() {
         _shimmerLut[i] = (x >>> 0) / 4294967296;
     }
     function _shimmerNoise(seed) {
+        // Mask works only because _SHIMMER_LUT_SIZE is a power of two
+        // (see comment at the LUT declaration above).
         return _shimmerLut[(seed >>> 0) & (_SHIMMER_LUT_SIZE - 1)];
     }
 
