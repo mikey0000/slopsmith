@@ -3184,8 +3184,10 @@
 
         // Returns indices of the longest consecutive run in a sorted integer
         // array as { start, len } — `sorted[start..start+len)` is the run.
-        // Allocation-free (only the 2-key result object), so callers in the
-        // chord-diagram render path don't churn arrays per visible chord.
+        // Avoids the two per-call sub-array allocations of the previous
+        // implementation (best + cur arrays grown via .push), at the cost
+        // of one small 2-key result object. Net: callers in the chord-
+        // diagram render path no longer churn arrays per visible chord.
         function longestConsecutiveRun(sorted) {
             let bestStart = -1, bestLen = 0;
             let curStart = -1, curLen = 0;
