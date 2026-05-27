@@ -3080,47 +3080,53 @@
         // ── Object pool ────────────────────────────────────────────────────
         // ── Opt-in perf bench harness (slopsmith#226) ──────────────────────
         // Enable with `?h3dbench=1` on the player URL. Aggregates per-segment
-        // timings of update() into a console.log every BENCH_REPORT_MS.
-        // Off-path is a single boolean compare at each mark site, so steady
-        // state is free.
+        // timings of update() into a console.log every _PB_REPORT_MS.
+        //
+        // When the bench is OFF, pbBeg/pbEnd/pbReportTick are bound to empty
+        // functions at module init — V8 inlines empty bodies and the call
+        // sites compile away to nothing in the hot path. (Previously they
+        // had `if (!_perfBench) return;` guards, which still cost a function
+        // call frame per mark site per frame; Copilot review on #413.)
         const _perfBench = (() => {
             try { return new URLSearchParams(location.search).get('h3dbench') === '1'; }
             catch (_) { return false; }
         })();
-        const _PB_NAMES = ['frame', 'state', 'next', 'mat', 'noteDraw', 'chordDraw'];
-        const _pbStart = new Float64Array(_PB_NAMES.length);
-        const _pbAcc = _PB_NAMES.map(() => []);
-        const _PB_REPORT_MS = 5000;
-        let _pbReportStart = 0;
-        let _pbFrameCount = 0;
-        function pbBeg(idx) { if (_perfBench) _pbStart[idx] = performance.now(); }
-        function pbEnd(idx) {
-            if (!_perfBench) return;
-            const dt = performance.now() - _pbStart[idx];
-            _pbAcc[idx].push(dt);
-        }
-        function pbReportTick() {
-            if (!_perfBench) return;
-            const now = performance.now();
-            if (_pbReportStart === 0) { _pbReportStart = now; return; }
-            _pbFrameCount++;
-            if (now - _pbReportStart < _PB_REPORT_MS) return;
-            const dur = now - _pbReportStart;
-            const fps = (_pbFrameCount / dur * 1000).toFixed(1);
-            const parts = [];
-            for (let i = 0; i < _PB_NAMES.length; i++) {
-                const arr = _pbAcc[i];
-                if (!arr.length) { parts.push(`${_PB_NAMES[i]}=-`); continue; }
-                arr.sort((a, b) => a - b);
-                const p50 = arr[arr.length >> 1];
-                const p95 = arr[Math.min(arr.length - 1, Math.floor(arr.length * 0.95))];
-                const mx = arr[arr.length - 1];
-                parts.push(`${_PB_NAMES[i]} p50=${p50.toFixed(2)} p95=${p95.toFixed(2)} max=${mx.toFixed(2)}`);
-                arr.length = 0;
-            }
-            console.log(`[h3dbench] ${fps}fps over ${(dur/1000).toFixed(1)}s — ${parts.join(' | ')}`);
-            _pbReportStart = now;
-            _pbFrameCount = 0;
+        let pbBeg, pbEnd, pbReportTick;
+        if (_perfBench) {
+            const _PB_NAMES = ['frame', 'state', 'next', 'mat', 'noteDraw', 'chordDraw'];
+            const _pbStart = new Float64Array(_PB_NAMES.length);
+            const _pbAcc = _PB_NAMES.map(() => []);
+            const _PB_REPORT_MS = 5000;
+            let _pbReportStart = 0;
+            let _pbFrameCount = 0;
+            pbBeg = function pbBeg(idx) { _pbStart[idx] = performance.now(); };
+            pbEnd = function pbEnd(idx) {
+                _pbAcc[idx].push(performance.now() - _pbStart[idx]);
+            };
+            pbReportTick = function pbReportTick() {
+                const now = performance.now();
+                if (_pbReportStart === 0) { _pbReportStart = now; return; }
+                _pbFrameCount++;
+                if (now - _pbReportStart < _PB_REPORT_MS) return;
+                const dur = now - _pbReportStart;
+                const fps = (_pbFrameCount / dur * 1000).toFixed(1);
+                const parts = [];
+                for (let i = 0; i < _PB_NAMES.length; i++) {
+                    const arr = _pbAcc[i];
+                    if (!arr.length) { parts.push(`${_PB_NAMES[i]}=-`); continue; }
+                    arr.sort((a, b) => a - b);
+                    const p50 = arr[arr.length >> 1];
+                    const p95 = arr[Math.min(arr.length - 1, Math.floor(arr.length * 0.95))];
+                    const mx = arr[arr.length - 1];
+                    parts.push(`${_PB_NAMES[i]} p50=${p50.toFixed(2)} p95=${p95.toFixed(2)} max=${mx.toFixed(2)}`);
+                    arr.length = 0;
+                }
+                console.log(`[h3dbench] ${fps}fps over ${(dur/1000).toFixed(1)}s — ${parts.join(' | ')}`);
+                _pbReportStart = now;
+                _pbFrameCount = 0;
+            };
+        } else {
+            pbBeg = pbEnd = pbReportTick = function () {};
         }
 
         function pool(parent, mk) {
