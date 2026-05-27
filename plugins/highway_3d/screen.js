@@ -3105,7 +3105,16 @@
             };
             pbReportTick = function pbReportTick() {
                 const now = performance.now();
-                if (_pbReportStart === 0) { _pbReportStart = now; return; }
+                if (_pbReportStart === 0) {
+                    // First call: discard the sample(s) that already
+                    // landed in _pbAcc from the very first frame's
+                    // pbEnd() calls, so fps and segment stats span the
+                    // same frame set on every reported window.
+                    _pbReportStart = now;
+                    _pbFrameCount = 0;
+                    for (let i = 0; i < _PB_NAMES.length; i++) _pbAcc[i].length = 0;
+                    return;
+                }
                 _pbFrameCount++;
                 if (now - _pbReportStart < _PB_REPORT_MS) return;
                 const dur = now - _pbReportStart;
@@ -3115,9 +3124,14 @@
                     const arr = _pbAcc[i];
                     if (!arr.length) { parts.push(`${_PB_NAMES[i]}=-`); continue; }
                     arr.sort((a, b) => a - b);
-                    const p50 = arr[arr.length >> 1];
-                    const p95 = arr[Math.min(arr.length - 1, Math.floor(arr.length * 0.95))];
-                    const mx = arr[arr.length - 1];
+                    const n = arr.length;
+                    // Nearest-rank: ceil(p · n) - 1, clamped to [0, n-1].
+                    // Avoids the off-by-one where Math.floor(n * 0.95)
+                    // returns the last element (effectively the max)
+                    // for small samples (e.g. n=20 → idx 19).
+                    const p50 = arr[Math.max(0, Math.ceil(0.50 * n) - 1)];
+                    const p95 = arr[Math.max(0, Math.ceil(0.95 * n) - 1)];
+                    const mx = arr[n - 1];
                     parts.push(`${_PB_NAMES[i]} p50=${p50.toFixed(2)} p95=${p95.toFixed(2)} max=${mx.toFixed(2)}`);
                     arr.length = 0;
                 }
