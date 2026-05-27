@@ -2057,6 +2057,7 @@ function createHighway() {
         _frameMismatchWarned.clear();
         _chordRenderCacheSrc = null;
         _chordRenderCacheInverted = null;
+        _chordRenderCacheTemplates = null;
     }
 
     // True if a chord note carries per-strum technique data (bend,
