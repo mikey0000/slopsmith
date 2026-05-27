@@ -14,10 +14,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const screenJs = path.join(__dirname, '..', '..', 'plugins', 'highway_3d', 'screen.js');
+const SCREEN_JS = path.join(__dirname, '..', '..', 'plugins', 'highway_3d', 'screen.js');
 
 test('pool factory exposes warm(cap)', () => {
-    const src = fs.readFileSync(screenJs, 'utf8');
+    const src = fs.readFileSync(SCREEN_JS, 'utf8');
     // The factory's return object must include a `warm(cap)` method.
     // Matches the literal `warm(cap) {` shape — guards against the
     // method being renamed or removed during a refactor.
@@ -25,7 +25,7 @@ test('pool factory exposes warm(cap)', () => {
 });
 
 test('pool.warm coerces cap to a non-negative integer', () => {
-    const src = fs.readFileSync(screenJs, 'utf8');
+    const src = fs.readFileSync(SCREEN_JS, 'utf8');
     // Must clamp to [0, ∞) and truncate non-integers, so Infinity/NaN/
     // negative inputs can't OOM the init-time loop.
     assert.match(
@@ -36,7 +36,7 @@ test('pool.warm coerces cap to a non-negative integer', () => {
 });
 
 test('warm() is called at boardInit with renderer-scoped cap constants', () => {
-    const src = fs.readFileSync(screenJs, 'utf8');
+    const src = fs.readFileSync(SCREEN_JS, 'utf8');
     // The note / chord / lane / beat cap constants live inside the
     // boardInit/initScene path (renderer-instance scope, not module
     // scope); each must exist as a const and drive at least one .warm()
