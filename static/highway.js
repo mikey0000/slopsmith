@@ -1771,12 +1771,15 @@ function createHighway() {
                     drawNote(W, H, x, ny, p.scale, cn.s, cn.f, { ...cn, chord: true }, cnNs);
                 }
 
-                const cnBn = cn.bn || 0;
+                // Nullish-coalesce (??) rather than `||`: undefined / null
+                // from missing bend data still maps to 0 (matches historic
+                // encoding — old code shipped `entry.bn = cn.bn || 0`), but
+                // NaN stays NaN so it fails BOTH the strict-equality branch
+                // below and the `> 0` branch — keeping bad data out of the
+                // unbent connector set rather than silently classifying it
+                // as unbent.
+                const cnBn = cn.bn ?? 0;
                 const entry = { s: cn.s, f: cn.f, bn: cnBn, x, y: ny, scale: p.scale };
-                // Strict-equality classification matches the pre-refactor
-                // `.filter(n => n.bn === 0)` — defensively excludes any
-                // future negative / non-numeric `bn` from unbent (which
-                // the loose `else` branch would have silently included).
                 if (cnBn > 0) bent.push(entry);
                 else if (cnBn === 0) unbent.push(entry);
             }

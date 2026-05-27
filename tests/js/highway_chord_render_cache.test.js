@@ -24,9 +24,20 @@ test('_ensureChordRenderCache keys off src, _inverted, AND chordTemplates', () =
     // The cache key triple must include chordTemplates — without it, a
     // late-arriving `chord_templates` WS message leaves cached
     // nonZeroNotes / nonZeroFrets stale until the next chord transition.
-    assert.match(src, /_chordRenderCacheSrc\s*===\s*src/, 'cache must key on src');
-    assert.match(src, /_chordRenderCacheInverted\s*===\s*_inverted/, 'cache must key on _inverted');
-    assert.match(src, /_chordRenderCacheTemplates\s*!==\s*chordTemplates/, 'cache must key on chordTemplates (detected via !== for change-flag)');
+    //
+    // Match either operand order (`A === B` or `B === A`) so a future
+    // stylistic refactor that flips sides doesn't trip these guards —
+    // the semantic invariant is the comparison, not its placement.
+    const eqEither = (a, b) => new RegExp(
+        `\\b${a}\\b\\s*===\\s*\\b${b}\\b|\\b${b}\\b\\s*===\\s*\\b${a}\\b`
+    );
+    const neqEither = (a, b) => new RegExp(
+        `\\b${a}\\b\\s*!==\\s*\\b${b}\\b|\\b${b}\\b\\s*!==\\s*\\b${a}\\b`
+    );
+    assert.match(src, eqEither('_chordRenderCacheSrc', 'src'), 'cache must key on src');
+    assert.match(src, eqEither('_chordRenderCacheInverted', '_inverted'), 'cache must key on _inverted');
+    assert.match(src, neqEither('_chordRenderCacheTemplates', 'chordTemplates'),
+        'cache must key on chordTemplates (detected via !== for change-flag)');
 });
 
 test('chordTemplates change resets fretline preview and frame-mismatch warner', () => {
