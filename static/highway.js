@@ -161,6 +161,10 @@ function createHighway() {
     const _chordRenderInfo = new WeakMap();  // chord -> { chainIndex, chainLen, isFull, baseFret, sortedNotes, nonZeroNotes, nonZeroFrets, allMuted, hasMultipleNotes }
     let _chordRenderCacheSrc = null;
     let _chordRenderCacheInverted = null;
+    // Also invalidate when chordTemplates is reassigned (WS 'chord_templates'
+    // can land AFTER 'chords' chunks, and `isOpen(cn)` — used to compute
+    // cached nonZeroNotes/nonZeroFrets — depends on the template lookup).
+    let _chordRenderCacheTemplates = null;
 
     // Frame counter for cheap deterministic "random" lookups (sustain
     // shimmer). Incremented once per rAF in draw().
@@ -2067,9 +2071,10 @@ function createHighway() {
     // Two passes over the array: chain bounds, then base-fret resolution
     // (which can read previous chord's cached baseFret).
     function _ensureChordRenderCache(src) {
-        if (_chordRenderCacheSrc === src && _chordRenderCacheInverted === _inverted) return;
+        if (_chordRenderCacheSrc === src && _chordRenderCacheInverted === _inverted && _chordRenderCacheTemplates === chordTemplates) return;
         _chordRenderCacheSrc = src;
         _chordRenderCacheInverted = _inverted;
+        _chordRenderCacheTemplates = chordTemplates;
 
         // Pass 1: walk forward, marking chain index / length / isFull on a
         // per-chord WeakMap entry. A chain breaks when the next chord has a
