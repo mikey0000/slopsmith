@@ -16,20 +16,45 @@ const path = require('node:path');
 
 const SCREEN_JS = path.join(__dirname, '..', '..', 'plugins', 'highway_3d', 'screen.js');
 
+// Brace-balanced extraction so warm() / coercion checks scope to the
+// `function pool(...)` body (matching the helper shape used in
+// highway_note_state.test.js). Without scoping, a future helper named
+// `warm(cap)` elsewhere in the file would satisfy these guards while
+// the pool factory's contract was silently broken.
+function extractBlock(src, signature) {
+    const start = src.indexOf(signature);
+    assert.ok(start !== -1, `signature '${signature}' not found`);
+    const openBrace = src.indexOf('{', start);
+    assert.ok(openBrace !== -1, `opening brace after '${signature}' not found`);
+    let depth = 1;
+    let i = openBrace + 1;
+    while (i < src.length && depth > 0) {
+        const ch = src[i];
+        if (ch === '{') depth++;
+        else if (ch === '}') depth--;
+        i++;
+    }
+    assert.ok(depth === 0, `unbalanced braces after '${signature}'`);
+    return src.slice(start, i);
+}
+
 test('pool factory exposes warm(cap)', () => {
     const src = fs.readFileSync(SCREEN_JS, 'utf8');
-    // The factory's return object must include a `warm(cap)` method.
-    // Matches the literal `warm(cap) {` shape — guards against the
-    // method being renamed or removed during a refactor.
-    assert.match(src, /\bwarm\s*\(\s*cap\s*\)\s*\{/, 'pool factory must expose warm(cap)');
+    // The pool() factory's return object must include a `warm(cap)`
+    // method. Scope the match to the factory body so an unrelated
+    // future `warm(cap)` helper elsewhere in the file can't satisfy
+    // this guard.
+    const poolBody = extractBlock(src, 'function pool(parent, mk)');
+    assert.match(poolBody, /\bwarm\s*\(\s*cap\s*\)\s*\{/, 'pool factory must expose warm(cap)');
 });
 
 test('pool.warm coerces cap to a non-negative integer', () => {
     const src = fs.readFileSync(SCREEN_JS, 'utf8');
-    // Must clamp to [0, ∞) and truncate non-integers, so Infinity/NaN/
-    // negative inputs can't OOM the init-time loop.
+    // Same scoping discipline as above — the coercion must live
+    // inside the pool factory's warm() body, not anywhere else.
+    const poolBody = extractBlock(src, 'function pool(parent, mk)');
     assert.match(
-        src,
+        poolBody,
         /warm\s*\(\s*cap\s*\)\s*\{[\s\S]*?Math\.max\(\s*0\s*,\s*cap\s*\|\s*0\s*\)/,
         'pool.warm must guard against non-finite / negative cap via Math.max(0, cap | 0)'
     );
