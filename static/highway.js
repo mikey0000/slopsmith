@@ -195,20 +195,28 @@ function createHighway() {
     // and fontSize are the only inputs (font face string is constant
     // `bold ${fontSize}px sans-serif`). Two-level Map (outer: fontSize,
     // inner: text) so a cache hit avoids the `fontSize + '|' + text`
-    // concat that previously allocated on every lookup. Clear-on-overflow
-    // at 4096 inner entries (per fontSize) is fine — a karaoke cold start
-    // re-warms in one frame.
-    const _LYRIC_MEASURE_CACHE_MAX = 4096;
+    // concat that previously allocated on every lookup.
+    //
+    // Bounded on BOTH levels: window resizes change `fontSize`, so each
+    // resize creates a fresh inner Map; without an outer cap, the cache
+    // would retain every fontSize ever rendered for the page lifetime.
+    // Cap outer at 16 distinct fontSize buckets (more than enough — a
+    // session typically sees one or two), inner at 4096 entries per
+    // bucket. Clear-on-overflow on both — a karaoke cold start re-warms
+    // in one frame.
+    const _LYRIC_MEASURE_OUTER_MAX = 16;
+    const _LYRIC_MEASURE_INNER_MAX = 4096;
     const _lyricMeasureCache = new Map();   // Map<fontSize, Map<text, width>>
     function _measureLyricText(c, fontSize, text) {
         let inner = _lyricMeasureCache.get(fontSize);
         if (inner === undefined) {
+            if (_lyricMeasureCache.size >= _LYRIC_MEASURE_OUTER_MAX) _lyricMeasureCache.clear();
             inner = new Map();
             _lyricMeasureCache.set(fontSize, inner);
         }
         let w = inner.get(text);
         if (w === undefined) {
-            if (inner.size >= _LYRIC_MEASURE_CACHE_MAX) inner.clear();
+            if (inner.size >= _LYRIC_MEASURE_INNER_MAX) inner.clear();
             w = c.measureText(text).width;
             inner.set(text, w);
         }
