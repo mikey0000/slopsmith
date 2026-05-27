@@ -3082,11 +3082,13 @@
         // Enable with `?h3dbench=1` on the player URL. Aggregates per-segment
         // timings of update() into a console.log every _PB_REPORT_MS.
         //
-        // When the bench is OFF, pbBeg/pbEnd/pbReportTick are bound to empty
-        // functions at module init — V8 inlines empty bodies and the call
-        // sites compile away to nothing in the hot path. (Previously they
-        // had `if (!_perfBench) return;` guards, which still cost a function
+        // When the bench is OFF, pbBeg/pbEnd/pbReportTick are bound to a
+        // single shared empty function literal at module init — V8
+        // typically inlines empty bodies and the call sites have
+        // minimized overhead in the hot path. (Previously they had
+        // `if (!_perfBench) return;` guards, which still cost a function-
         // call frame per mark site per frame; Copilot review on #413.)
+        // Inlining is a JIT heuristic, not a language guarantee.
         const _perfBench = (() => {
             try { return new URLSearchParams(location.search).get('h3dbench') === '1'; }
             catch (_) { return false; }
