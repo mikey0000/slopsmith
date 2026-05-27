@@ -3078,6 +3078,51 @@
         }
 
         // ── Object pool ────────────────────────────────────────────────────
+        // ── Opt-in perf bench harness (slopsmith#226) ──────────────────────
+        // Enable with `?h3dbench=1` on the player URL. Aggregates per-segment
+        // timings of update() into a console.log every BENCH_REPORT_MS.
+        // Off-path is a single boolean compare at each mark site, so steady
+        // state is free.
+        const _perfBench = (() => {
+            try { return new URLSearchParams(location.search).get('h3dbench') === '1'; }
+            catch (_) { return false; }
+        })();
+        const _PB_NAMES = ['frame', 'state', 'next', 'mat', 'noteDraw', 'chordDraw'];
+        const _pbStart = new Float64Array(_PB_NAMES.length);
+        const _pbAcc = _PB_NAMES.map(() => []);
+        const _PB_REPORT_MS = 5000;
+        let _pbReportStart = 0;
+        let _pbFrameCount = 0;
+        function pbBeg(idx) { if (_perfBench) _pbStart[idx] = performance.now(); }
+        function pbEnd(idx) {
+            if (!_perfBench) return;
+            const dt = performance.now() - _pbStart[idx];
+            _pbAcc[idx].push(dt);
+        }
+        function pbReportTick() {
+            if (!_perfBench) return;
+            const now = performance.now();
+            if (_pbReportStart === 0) { _pbReportStart = now; return; }
+            _pbFrameCount++;
+            if (now - _pbReportStart < _PB_REPORT_MS) return;
+            const dur = now - _pbReportStart;
+            const fps = (_pbFrameCount / dur * 1000).toFixed(1);
+            const parts = [];
+            for (let i = 0; i < _PB_NAMES.length; i++) {
+                const arr = _pbAcc[i];
+                if (!arr.length) { parts.push(`${_PB_NAMES[i]}=-`); continue; }
+                arr.sort((a, b) => a - b);
+                const p50 = arr[arr.length >> 1];
+                const p95 = arr[Math.min(arr.length - 1, Math.floor(arr.length * 0.95))];
+                const mx = arr[arr.length - 1];
+                parts.push(`${_PB_NAMES[i]} p50=${p50.toFixed(2)} p95=${p95.toFixed(2)} max=${mx.toFixed(2)}`);
+                arr.length = 0;
+            }
+            console.log(`[h3dbench] ${fps}fps over ${(dur/1000).toFixed(1)}s — ${parts.join(' | ')}`);
+            _pbReportStart = now;
+            _pbFrameCount = 0;
+        }
+
         function pool(parent, mk) {
             const a = [];
             let n = 0;
@@ -3092,23 +3137,36 @@
                     const o = mk(); parent.add(o); a.push(o); n++; return o;
                 },
                 reset() { for (let i = 0; i < n; i++) a[i].visible = false; n = 0; },
+                // Pre-allocate `cap` slots at construction so the first dense
+                // playback frames don't pay the new-Mesh allocation cost
+                // mid-RAF (felt as a stall on 7/8-string charts where the
+                // visible-note count outruns the lazy-grow path). Lazy growth
+                // past `cap` still works — this is amortisation, not a cap.
+                warm(cap) {
+                    while (a.length < cap) { const o = mk(); o.visible = false; parent.add(o); a.push(o); }
+                    return this;
+                },
             };
         }
 
-        // Returns the longest consecutive sub-array from a sorted integer array.
-        // @param {number[]} sorted - Sorted array of column indices (e.g. fretted column indices).
-        // @returns {number[]} The longest run where each element equals the previous + 1.
+        // Returns indices of the longest consecutive run in a sorted integer
+        // array as { start, len } — `sorted[start..start+len)` is the run.
+        // Allocation-free (only the 2-key result object), so callers in the
+        // chord-diagram render path don't churn arrays per visible chord.
         function longestConsecutiveRun(sorted) {
-            let best = [], cur = [];
+            let bestStart = -1, bestLen = 0;
+            let curStart = -1, curLen = 0;
             for (let i = 0; i < sorted.length; i++) {
-                if (cur.length === 0 || sorted[i] === cur[cur.length - 1] + 1) {
-                    cur.push(sorted[i]);
+                if (curLen === 0 || sorted[i] === sorted[curStart + curLen - 1] + 1) {
+                    if (curLen === 0) curStart = i;
+                    curLen++;
                 } else {
-                    if (cur.length > best.length) best = cur;
-                    cur = [sorted[i]];
+                    if (curLen > bestLen) { bestLen = curLen; bestStart = curStart; }
+                    curStart = i; curLen = 1;
                 }
             }
-            return cur.length > best.length ? cur : best;
+            if (curLen > bestLen) { bestLen = curLen; bestStart = curStart; }
+            return { start: bestStart, len: bestLen };
         }
 
         /* ── Lyrics overlay (2D canvas on top of WebGL) ─────────────────── */
@@ -3346,9 +3404,9 @@
                 if (frets[getStrIdx(col)] === startFret) startFretCols.push(col);
             }
             const barreRun = longestConsecutiveRun(startFretCols);
-            let hasBarreArc = barreRun.length >= 2;   // PATH A
-            let barreMinCol = hasBarreArc ? barreRun[0] : -1;
-            let barreMaxCol = hasBarreArc ? barreRun[barreRun.length - 1] : -1;
+            let hasBarreArc = barreRun.len >= 2;   // PATH A
+            let barreMinCol = hasBarreArc ? startFretCols[barreRun.start] : -1;
+            let barreMaxCol = hasBarreArc ? startFretCols[barreRun.start + barreRun.len - 1] : -1;
 
             if (startFretCols.length >= 2) {             // PATH B
                 const minC = startFretCols[0];
@@ -4601,6 +4659,51 @@
             // cached texture map.
             pFretColMarker = pool(lblG, () => new T.Sprite(txtMat('0', '#666666', false, 'noteFret').clone()));
 
+            // ── Pre-warm pools (slopsmith#226) ─────────────────────────────
+            // Dense 7/8-string charts can outrun the lazy-grow path in the
+            // first 1-2s of playback, stalling those frames with `new T.Mesh`
+            // allocations *and* growing noteG forever (the pool only hides on
+            // reset). Pay the cost up front. Caps sized to comfortably
+            // cover the worst real chart (MAX_RENDER_STRINGS × ~10 visible
+            // per string for note family, ~3 visible chords × accessories
+            // for chord family). Lazy growth past these caps still works.
+            const _WARM_NOTE = 96;
+            const _WARM_CHORD = 24;
+            const _WARM_LANE = 48;
+            const _WARM_BEAT = 32;
+            pNote.warm(_WARM_NOTE);
+            pNoteEdge.warm(_WARM_NOTE);
+            pAccentHalo.warm(_WARM_NOTE);
+            pSus.warm(_WARM_NOTE);
+            pSusOutline.warm(_WARM_NOTE);
+            pSusRibbon.warm(_WARM_NOTE / 2);
+            pSusRibbonOl.warm(_WARM_NOTE / 2);
+            pTapChevron.warm(_WARM_CHORD);
+            pLbl.warm(_WARM_NOTE);
+            pSusRail.warm(_WARM_CHORD);
+            pSusRailBloom.warm(_WARM_CHORD);
+            pTechPlane.warm(_WARM_CHORD);
+            pNoteFretLabel.warm(_WARM_NOTE);
+            pChordFrameFill.warm(_WARM_CHORD);
+            pChordBox.warm(_WARM_CHORD);
+            pChordLbl.warm(_WARM_CHORD);
+            pBarreLine.warm(_WARM_CHORD);
+            pArpBracket.warm(_WARM_CHORD);
+            pHaloBar.warm(_WARM_CHORD);
+            pPMXFill.warm(_WARM_CHORD);
+            pFHXFill.warm(_WARM_CHORD);
+            pMuteXLines.warm(_WARM_CHORD);
+            pFHXLines.warm(_WARM_CHORD);
+            pFretLbl.warm(_WARM_LANE);
+            pLane.warm(_WARM_LANE * 2);  // anchor-driven lanes × time slices
+            pLaneDivider.warm(_WARM_LANE);
+            pGhostFretLbl.warm(_WARM_LANE);
+            pFretColMarker.warm(_WARM_LANE);
+            pConnectorLine.warm(_WARM_NOTE / 2);
+            pDropLine.warm(_WARM_NOTE / 2);
+            pBeat.warm(_WARM_BEAT);
+            pSec.warm(8);
+
             _bgLoadSettings();
             buildBoard();
 
@@ -5412,20 +5515,37 @@
             // Vibrancy controls the idle opacity floor — anticipation
             // still rides on top regardless of vibrancy so play-feedback
             // through the opacity channel survives even at glowMul=0.
+            //
+            // Folded with the post-noteState mGlow / mAccentCore writes
+            // (was a separate `for (s = 0; s < nStr)` loop in update()),
+            // so the per-string scratch arrays stay hot in L1 across all
+            // material writes for a given string.
             const BASE_GLOW = 0.02 * glowMul;
             const MAX_GLOW  = 3.5  * glowMul;
             const IDLE_OP   = _vibrancyIdleOp;
+            const g = glowMul;
 
             for (let s = 0; s < nStr; s++) {
                 const mesh = stringLines[s];
-                if (!mesh) continue;
-                const intensity = Math.max(
-                    noteState.stringSustain[s] ? 1 : 0,
-                    noteState.stringAnticipation[s] || 0,
-                );
-                mesh.material.emissiveIntensity = BASE_GLOW + intensity * MAX_GLOW;
-                mesh.material.opacity = IDLE_OP + intensity * (1 - IDLE_OP);
-                mesh.scale.set(1, 1 + intensity * 0.3, 1 + intensity * 0.3);
+                if (mesh) {
+                    const intensity = Math.max(
+                        noteState.stringSustain[s] ? 1 : 0,
+                        noteState.stringAnticipation[s] || 0,
+                    );
+                    mesh.material.emissiveIntensity = BASE_GLOW + intensity * MAX_GLOW;
+                    mesh.material.opacity = IDLE_OP + intensity * (1 - IDLE_OP);
+                    mesh.scale.set(1, 1 + intensity * 0.3, 1 + intensity * 0.3);
+                }
+                // Hit-note emissive — same write pattern as the standalone
+                // loop that previously lived at update()'s post-call site.
+                // The glow slider scales it here since this assignment
+                // stomps anything _applyGlow() set statically.
+                const bg = noteState.strGlow[s] * g;
+                if (mGlow[s]) mGlow[s].emissiveIntensity = bg;
+                if (mAccentCore[s]) {
+                    mAccentCore[s].emissiveIntensity =
+                        bg + noteState.accentFillBoost[s] * g;
+                }
             }
         }
 
@@ -6267,6 +6387,7 @@
 
         /* ── Per-frame rendering ─────────────────────────────────────────── */
         function update(bundle) {
+            pbBeg(0);
             // Materialize the text-size multiplier from the user's slider.
             // textSize ∈ [0,1]; _textSizeMul ∈ [0.5, 1.5] with 0.5 ↦ 1.0×
             // so default behaviour matches what the renderer did pre-slider.
@@ -6605,6 +6726,7 @@
                 accentFillBoost:  _scrAccentFillBoost,
             };
 
+            pbBeg(1);
             // Compute sustain / anticipation / fret heat / per-string glow.
             // Use lowerBoundT to skip notes far in the past (>30s sustain is
             // unrealistic); break once notes are >2s ahead (nothing beyond
@@ -6666,6 +6788,8 @@
                 }
             }
 
+            pbEnd(1);
+            pbBeg(2);
             // ── Next-note-by-string lookahead (for anticipation projection) ──
             // Ghost projection window is 0.6s; fretLastActiveTime needs +2s.
             // Use lowerBoundT to skip past notes and break at +2s.
@@ -6880,19 +7004,13 @@
                 }
             }
 
+            pbEnd(2);
+            pbBeg(3);
+            // mGlow / mAccentCore emissive writes are folded into
+            // updateStringHighlights() — same per-string scratch reads,
+            // one pass.
             updateStringHighlights(noteState);
-            // Hit-note emissive is per-frame from noteState.strGlow[s]; the
-            // glow slider scales it at the assignment site since this
-            // write would stomp anything _applyGlow() set statically.
-            // mAccentCore adds accentFillBoost (accent-only bright fill).
-            for (let s = 0; s < nStr; s++) {
-                const bg = noteState.strGlow[s] * glowMul;
-                if (mGlow[s]) mGlow[s].emissiveIntensity = bg;
-                if (mAccentCore[s]) {
-                    mAccentCore[s].emissiveIntensity =
-                        bg + noteState.accentFillBoost[s] * glowMul;
-                }
-            }
+            pbEnd(3);
 
             // Active frets (notes in cooldown window) + highway intensity
             _scrActiveFrets.clear();
@@ -7080,6 +7198,7 @@
                 } // end !_camSnapped (post-prescan guard)
             }
 
+            pbBeg(4);
             // ── Single notes ──────────────────────────────────────────────
             // Tracks which (chordId → Set<stringIndex>) pairs already had
             // brackets drawn by the note-stream loop, so the chord loop can
@@ -7227,6 +7346,8 @@
                 }
             }
 
+            pbEnd(4);
+            pbBeg(5);
             // ── Chords ────────────────────────────────────────────────────
             if (chords) {
                 // Single-pass shape-run tracking: the previous pre-loop scanned
@@ -8941,6 +9062,9 @@
                     _diagPrevOpacity = Math.max(0, _diagPrevStartOpacity * (1 - fadedT / DIAG_CROSSFADE_S));
                 }
             }
+            pbEnd(5);
+            pbEnd(0);
+            pbReportTick();
         }
 
         /**
