@@ -174,10 +174,18 @@ function createHighway() {
     // lit-sustain shimmer hot path (drawSustains). Visually
     // indistinguishable from per-frame Math.random at rAF cadence,
     // allocation-free, and removes 4 RNG calls per visible lit sustain
-    // per frame on dense charts.
+    // per frame on dense charts. Seeded deterministically (xorshift32) so
+    // shimmer is identical across `createHighway()` instances — matters
+    // for splitscreen panels, reload stability, and tests.
     const _SHIMMER_LUT_SIZE = 64;
     const _shimmerLut = new Float32Array(_SHIMMER_LUT_SIZE);
-    for (let i = 0; i < _SHIMMER_LUT_SIZE; i++) _shimmerLut[i] = Math.random();
+    for (let i = 0; i < _SHIMMER_LUT_SIZE; i++) {
+        let x = (i + 1) | 0;       // +1 dodges the all-zero xorshift trap
+        x ^= x << 13;
+        x ^= x >>> 17;
+        x ^= x << 5;
+        _shimmerLut[i] = (x >>> 0) / 4294967296;
+    }
     function _shimmerNoise(seed) {
         return _shimmerLut[(seed >>> 0) & (_SHIMMER_LUT_SIZE - 1)];
     }
@@ -185,18 +193,24 @@ function createHighway() {
     // Memoize ctx.measureText() for the lyric overlay. Per-syllable
     // measurement was the dominant cost in dense karaoke charts; text
     // and fontSize are the only inputs (font face string is constant
-    // `bold ${fontSize}px sans-serif`). Clear-on-overflow is fine — a
-    // 4096-entry cap covers several songs and a karaoke cold-start hit
+    // `bold ${fontSize}px sans-serif`). Two-level Map (outer: fontSize,
+    // inner: text) so a cache hit avoids the `fontSize + '|' + text`
+    // concat that previously allocated on every lookup. Clear-on-overflow
+    // at 4096 inner entries (per fontSize) is fine — a karaoke cold start
     // re-warms in one frame.
     const _LYRIC_MEASURE_CACHE_MAX = 4096;
-    const _lyricMeasureCache = new Map();
+    const _lyricMeasureCache = new Map();   // Map<fontSize, Map<text, width>>
     function _measureLyricText(c, fontSize, text) {
-        const key = fontSize + '|' + text;
-        let w = _lyricMeasureCache.get(key);
+        let inner = _lyricMeasureCache.get(fontSize);
+        if (inner === undefined) {
+            inner = new Map();
+            _lyricMeasureCache.set(fontSize, inner);
+        }
+        let w = inner.get(text);
         if (w === undefined) {
-            if (_lyricMeasureCache.size >= _LYRIC_MEASURE_CACHE_MAX) _lyricMeasureCache.clear();
+            if (inner.size >= _LYRIC_MEASURE_CACHE_MAX) inner.clear();
             w = c.measureText(text).width;
-            _lyricMeasureCache.set(key, w);
+            inner.set(text, w);
         }
         return w;
     }
@@ -2071,10 +2085,19 @@ function createHighway() {
     // Two passes over the array: chain bounds, then base-fret resolution
     // (which can read previous chord's cached baseFret).
     function _ensureChordRenderCache(src) {
-        if (_chordRenderCacheSrc === src && _chordRenderCacheInverted === _inverted && _chordRenderCacheTemplates === chordTemplates) return;
+        const templatesChanged = _chordRenderCacheTemplates !== chordTemplates;
+        if (_chordRenderCacheSrc === src && _chordRenderCacheInverted === _inverted && !templatesChanged) return;
         _chordRenderCacheSrc = src;
         _chordRenderCacheInverted = _inverted;
         _chordRenderCacheTemplates = chordTemplates;
+        // Templates feed isOpen() — when they land after `chords`,
+        // _updateFretLinePreview's stashed open/non-open classification
+        // for the currently-active chord is also stale. It only refreshes
+        // on the next chord transition, so force a refresh here.
+        if (templatesChanged) {
+            _lastChordOnFretLine = null;
+            _chordFretLineNotes = [];
+        }
 
         // Pass 1: walk forward, marking chain index / length / isFull on a
         // per-chord WeakMap entry. A chain breaks when the next chord has a
