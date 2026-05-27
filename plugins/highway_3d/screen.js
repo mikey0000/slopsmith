@@ -3162,8 +3162,15 @@
                 // mid-RAF (felt as a stall on 7/8-string charts where the
                 // visible-note count outruns the lazy-grow path). Lazy growth
                 // past `cap` still works — this is amortisation, not a cap.
+                //
+                // Coerce `cap` to a non-negative int32: a float would still
+                // work but a callsite passing `Infinity` (or `NaN`) would
+                // otherwise spin the while-loop until OOM. `cap | 0`
+                // truncates floats, clamps Infinity → 0, and turns NaN → 0;
+                // Math.max(0, …) keeps negatives out.
                 warm(cap) {
-                    while (a.length < cap) { const o = mk(); o.visible = false; parent.add(o); a.push(o); }
+                    const n = Math.max(0, cap | 0);
+                    while (a.length < n) { const o = mk(); o.visible = false; parent.add(o); a.push(o); }
                     return this;
                 },
             };
@@ -4683,14 +4690,20 @@
             // Dense 7/8-string charts can outrun the lazy-grow path in the
             // first 1-2s of playback, stalling those frames with `new T.Mesh`
             // allocations *and* growing noteG forever (the pool only hides on
-            // reset). Pay the cost up front. Caps sized to comfortably
-            // cover the worst real chart (MAX_RENDER_STRINGS × ~10 visible
-            // per string for note family, ~3 visible chords × accessories
-            // for chord family). Lazy growth past these caps still works.
-            const _WARM_NOTE = 96;
-            const _WARM_CHORD = 24;
-            const _WARM_LANE = 48;
-            const _WARM_BEAT = 32;
+            // reset). Pay the cost up front instead.
+            //
+            // Trade-off: pre-warming attaches the same meshes to noteG even
+            // on 4/6-string charts that may never use them all. The cost is
+            // paid at boardInit (during the load spinner — wall-clock time
+            // users were already waiting on), so the steady-state win on
+            // playback FPS is worth the init-time scene-graph footprint.
+            // Caps sized for a typical visible-window worst case (NOT the
+            // theoretical max across MAX_RENDER_STRINGS); lazy growth past
+            // the warm cap still works for genuinely dense outliers.
+            const _WARM_NOTE = 48;
+            const _WARM_CHORD = 12;
+            const _WARM_LANE = 32;
+            const _WARM_BEAT = 24;
             pNote.warm(_WARM_NOTE);
             pNoteEdge.warm(_WARM_NOTE);
             pAccentHalo.warm(_WARM_NOTE);
