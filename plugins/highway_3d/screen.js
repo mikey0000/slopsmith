@@ -3135,7 +3135,7 @@
                     parts.push(`${_PB_NAMES[i]} p50=${p50.toFixed(2)} p95=${p95.toFixed(2)} max=${mx.toFixed(2)}`);
                     arr.length = 0;
                 }
-                console.log(`[h3dbench] ${fps}fps over ${(dur/1000).toFixed(1)}s — ${parts.join(' | ')}`);
+                console.log(`[h3dbench] ${fps}fps (${_pbFrameCount} frames) over ${(dur/1000).toFixed(1)}s — ${parts.join(' | ')}`);
                 _pbReportStart = now;
                 _pbFrameCount = 0;
             };
