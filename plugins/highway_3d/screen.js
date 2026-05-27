@@ -3169,8 +3169,10 @@
                 // truncates floats, clamps Infinity → 0, and turns NaN → 0;
                 // Math.max(0, …) keeps negatives out.
                 warm(cap) {
-                    const n = Math.max(0, cap | 0);
-                    while (a.length < n) { const o = mk(); o.visible = false; parent.add(o); a.push(o); }
+                    // Local rename to avoid shadowing the pool's outer
+                    // `n` (the in-use index advanced by get() / reset()).
+                    const targetLen = Math.max(0, cap | 0);
+                    while (a.length < targetLen) { const o = mk(); o.visible = false; parent.add(o); a.push(o); }
                     return this;
                 },
             };
