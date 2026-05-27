@@ -174,9 +174,13 @@ function createHighway() {
     // lit-sustain shimmer hot path (drawSustains). Visually
     // indistinguishable from per-frame Math.random at rAF cadence,
     // allocation-free, and removes 4 RNG calls per visible lit sustain
-    // per frame on dense charts. Seeded deterministically (xorshift32) so
-    // shimmer is identical across `createHighway()` instances — matters
-    // for splitscreen panels, reload stability, and tests.
+    // per frame on dense charts. Seeded deterministically (xorshift32)
+    // so the LUT itself is identical across `createHighway()` instances
+    // — i.e. shimmer is reload-stable and test-reproducible PER instance
+    // for a given (frameIdx, n.s, n.t) seed. Note the seed includes
+    // module-scope `_frameIdx` which is per-instance, so two splitscreen
+    // highways with different rAF cadence will still shimmer differently
+    // at any given wall-clock moment; what's stable is the LUT contents.
     const _SHIMMER_LUT_SIZE = 64;
     const _shimmerLut = new Float32Array(_SHIMMER_LUT_SIZE);
     for (let i = 0; i < _SHIMMER_LUT_SIZE; i++) {
