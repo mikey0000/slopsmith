@@ -35,10 +35,12 @@ test('pool.warm coerces cap to a non-negative integer', () => {
     );
 });
 
-test('warm() is called at boardInit with module-level cap constants', () => {
+test('warm() is called at boardInit with renderer-scoped cap constants', () => {
     const src = fs.readFileSync(screenJs, 'utf8');
-    // The note / chord / lane / beat cap constants must exist and be
-    // referenced by at least one .warm() call site.
+    // The note / chord / lane / beat cap constants live inside the
+    // boardInit/initScene path (renderer-instance scope, not module
+    // scope); each must exist as a const and drive at least one .warm()
+    // call site.
     for (const cap of ['_WARM_NOTE', '_WARM_CHORD', '_WARM_LANE', '_WARM_BEAT']) {
         assert.match(src, new RegExp(`const ${cap}\\s*=`), `${cap} const must exist`);
         assert.match(src, new RegExp(`\\.warm\\(\\s*${cap}\\b`), `${cap} must drive at least one .warm() call`);

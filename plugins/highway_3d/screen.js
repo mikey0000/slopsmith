@@ -3083,12 +3083,14 @@
         // timings of update() into a console.log every _PB_REPORT_MS.
         //
         // When the bench is OFF, pbBeg/pbEnd/pbReportTick are bound to a
-        // single shared empty function literal at module init — V8
-        // typically inlines empty bodies and the call sites have
-        // minimized overhead in the hot path. (Previously they had
-        // `if (!_perfBench) return;` guards, which still cost a function-
-        // call frame per mark site per frame; Copilot review on #413.)
-        // Inlining is a JIT heuristic, not a language guarantee.
+        // single shared empty function literal when this renderer
+        // instance is created (createHighway() runs once per panel, not
+        // once per module load) — V8 typically inlines empty bodies and
+        // the call sites have minimized overhead in the hot path.
+        // (Previously they had `if (!_perfBench) return;` guards, which
+        // still cost a function-call frame per mark site per frame;
+        // Copilot review on #413.) Inlining is a JIT heuristic, not a
+        // language guarantee.
         const _perfBench = (() => {
             try { return new URLSearchParams(location.search).get('h3dbench') === '1'; }
             catch (_) { return false; }
