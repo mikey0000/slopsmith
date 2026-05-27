@@ -1773,7 +1773,12 @@ function createHighway() {
 
                 const cnBn = cn.bn || 0;
                 const entry = { s: cn.s, f: cn.f, bn: cnBn, x, y: ny, scale: p.scale };
-                if (cnBn > 0) bent.push(entry); else unbent.push(entry);
+                // Strict-equality classification matches the pre-refactor
+                // `.filter(n => n.bn === 0)` — defensively excludes any
+                // future negative / non-numeric `bn` from unbent (which
+                // the loose `else` branch would have silently included).
+                if (cnBn > 0) bent.push(entry);
+                else if (cnBn === 0) unbent.push(entry);
             }
 
             // Unison bend within chord — bent / unbent classified inline above.
