@@ -9,7 +9,7 @@
 |----------|-------|-------|
 | Added | 0 | The spec does not add new legacy-only surfaces. |
 | Removed | 0 | Removal is not in scope for the specification step. |
-| Migrated | 0 | Migration evidence will be recorded during implementation. |
+| Migrated | 6 | Native host/compatibility bridge paths implemented for covered audio surfaces. |
 | Contained | 6 | Existing audio surfaces are covered by compatibility bridges or the host boundary. |
 | Remaining | 2 | Adjacent domain work is intentionally deferred with follow-up gates. |
 
@@ -29,7 +29,12 @@
 
 | Surface | Type | Replacement path | Bundled consumers migrated | Evidence |
 |---------|------|------------------|----------------------------|----------|
-| None yet | N/A | Migration is deferred to implementation planning. | N/A | N/A |
+| Existing plugin fader registration | global registry / plugin registration | `audio-mix` participant summaries plus `audio-mix.fader-registry` bridge hits. | Existing mixer API preserved through `window.slopsmith.audio`. | `tests/js/audio_session_compat.test.js`; `tests/js/audio_session_routes.test.js` |
+| Song volume and route application | direct HTML5/JUCE/stem routing | `audio-mix` route/fader state plus `audio-mix.song-volume` bridge hits. | Core song fader and route reporting migrated. | `tests/js/audio_session_routes.test.js` |
+| Stems master volume/private state handoff | global Stems API / private coupling risk | `stems` active provider, claims, overrides, and `stems.master-volume` bridge hits. | Stems provider remains owner; core coordinates diagnostics. | `tests/js/audio_session_stems.test.js`; `tests/js/audio_session_stems_bridge.test.js` |
+| Shared analyser access | singleton/global read path | `audio-mix.analyser` bridge hit with source/failure status. | 3D Highway fallback records bridge diagnostics. | `tests/js/audio_session_compat.test.js` |
+| Input source/channel selection behavior | browser/plugin-local source state | `audio-input` source registration, selection, pseudonymized diagnostics, and `audio-input.legacy-source`. | Source identity snapshots are redaction-safe. | `tests/js/audio_session_input.test.js`; `tests/test_diagnostics_bundle.py` |
+| Monitoring lifecycle handshake | plugin barrier / lifecycle coupling | `audio-monitoring` start/stop diagnostics and `audio-monitoring.audio-barrier` bridge hits. | JUCE route barrier reports handled/degraded/failed. | `tests/js/audio_session_monitoring.test.js`; `tests/js/audio_session_compat.test.js` |
 
 ## Contained Legacy Surfaces
 
@@ -52,10 +57,10 @@
 ## No-Net-Increase Decision
 
 - Added legacy-only surfaces: 0
-- Removed or migrated surfaces: 0
+- Removed or migrated surfaces: 6
 - Contained surfaces with bridge diagnostics: 6
 - Remaining surfaces with follow-up gate: 2
 
 Decision: PASS
 
-Rationale: The specification forbids new legacy-only audio integration points, contains known existing audio surfaces behind compatibility bridges or the host boundary, and defers adjacent playback/note-detection surfaces with explicit owners and gates.
+Rationale: The implementation adds no legacy-only surfaces, migrates the six covered audio surfaces into native host or compatibility bridge accounting, keeps remaining legacy paths contained with diagnostics, and defers adjacent playback/note-detection surfaces with explicit owners and gates.

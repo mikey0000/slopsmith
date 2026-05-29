@@ -39,7 +39,7 @@ Every implementation PR for this slice must include plugin-author migration note
 **Current path**: `window.slopsmithAudioBarrier` and plugin-specific monitoring start/stop handshakes  
 **Replacement path**: `audio-monitoring` `start`, `stop`, and `inspect` commands plus provider operations  
 **Compatibility period**: Supported compatibility with redacted diagnostics  
-**Warning/diagnostic signal**: Bridge hit under `audio-monitoring.barrier`; denied/unavailable/timeout states are distinct from native failures  
+**Warning/diagnostic signal**: Bridge hit under `audio-monitoring.audio-barrier`; denied/unavailable/timeout states are distinct from native failures  
 **Removal gate**: Bundled monitoring workflows migrate, external usage review is complete, and warnings or compatibility diagnostics ship for at least one release/notice period
 
 ## Legacy Surface: Input Source And Channel State
@@ -47,7 +47,7 @@ Every implementation PR for this slice must include plugin-author migration note
 **Current path**: Plugin-local `getUserMedia` state, raw device/channel labels, and local input selection behavior  
 **Replacement path**: `audio-input` source registration, selection, inspect, and redacted diagnostics  
 **Compatibility period**: Supported compatibility with per-bundle pseudonyms in diagnostics  
-**Warning/diagnostic signal**: Bridge hit under `audio-input.source-state`; permission-denied outcomes and unavailable source statuses are distinct  
+**Warning/diagnostic signal**: Bridge hit under `audio-input.legacy-source`; permission-denied outcomes and unavailable source statuses are distinct  
 **Removal gate**: Downstream note-detection and monitoring workflows consume source identity through `audio-input`, migration notes are published, and external usage review is complete
 
 ## New Bundled Code Rule

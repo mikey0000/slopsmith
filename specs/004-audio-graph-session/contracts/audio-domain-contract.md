@@ -6,7 +6,7 @@ This contract defines the public capability-domain shape for the first audio gra
 
 - The core audio session host coordinates all domains for the active player/song.
 - `audio-mix`, `audio-input`, and `audio-monitoring` are multi-provider domains coordinated by the core host.
-- `stems` is an exclusive-owner domain coordinated through the session host; the active owner may be a plugin participant.
+- `stems` is coordinated through the session host, but the active Stems plugin/provider remains the semantic owner of actual stem playback and state.
 - All commands return an explicit capability outcome. Use existing runtime names where possible: `handled`, `denied`, `overridden`, `unsupported-command`, `no-owner`, `no-handler`, `incompatible-version`, `degraded`, and `failed`.
 - The domain may use `unavailable` as a domain reason or payload status when a device/source/owner is absent; runtime diagnostics should map it to a redaction-safe decision.
 - Sensitive source/device fields must be redacted or summarized. Correlation across events inside one diagnostics bundle uses per-bundle pseudonyms only.
@@ -115,7 +115,7 @@ This contract defines the public capability-domain shape for the first audio gra
 ## Domain: `stems`
 
 **Owner**: active stem owner participant, coordinated by `core.audio.session`  
-**Kind**: `command`  
+**Kind**: `coordinator plus plugin provider`  
 **Safety**: `safe`  
 **Participants**: stem owner/provider, requesters such as monitoring or amp plugins, observers such as UI/debug plugins
 
@@ -153,8 +153,8 @@ This contract defines the public capability-domain shape for the first audio gra
 | `audio-mix.song-volume` | `applySongVolume`, `readSongVolume`, HTML5 volume, desktop `setGain('backing')` | `audio-mix` | Preserve song volume across HTML5, sloppak, and optional JUCE paths; report degraded route/fader outcomes. |
 | `stems.master-volume` | `window.slopsmith.stems.setMasterVolume` | `stems`, `audio-mix` | Preserve sloppak stem master behavior while routing future requests through owner operations. |
 | `audio-mix.analyser` | direct `createMediaElementSource`, `window.slopsmith.stems.getAnalyser()` | `audio-mix` | Preserve existing read-only reactivity and report analyser conflicts/unavailability. |
-| `audio-monitoring.barrier` | `window.slopsmithAudioBarrier` and plugin-specific monitoring handshakes | `audio-monitoring` | Preserve route reconfiguration waits and expose timeout/degraded outcomes. |
-| `audio-input.source-state` | plugin-local input/channel/device state | `audio-input` | Preserve source selection behavior while exporting only redacted summaries and per-bundle pseudonyms. |
+| `audio-monitoring.audio-barrier` | `window.slopsmithAudioBarrier` and plugin-specific monitoring handshakes | `audio-monitoring` | Preserve route reconfiguration waits and expose timeout/degraded outcomes. |
+| `audio-input.legacy-source` | plugin-local input/channel/device state | `audio-input` | Preserve source selection behavior while exporting only redacted summaries and per-bundle pseudonyms. |
 
 ## Diagnostics Payload Expectations
 

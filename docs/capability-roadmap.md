@@ -22,20 +22,33 @@ PR1 does not expose expected compatibility shims for `library`. Library is imple
 
 Future domains should not add expected shim entries until their own implementation PR. A domain PR owns its compatibility story.
 
+## Audio Graph/Session Slice
+
+The audio graph/session slice promotes these domains after PR1:
+
+| Domain | Scope | Owner Kind | Safety | Compatibility Bridges |
+|--------|-------|------------|--------|-----------------------|
+| `audio-mix` | Song volume, fader participants, route summary, analyser bridge accounting | provider-coordinator | safe | `audio-mix.fader-registry`, `audio-mix.song-volume`, `audio-mix.analyser` |
+| `audio-input` | Redaction-safe input source registration, selection, and availability | provider-coordinator | sensitive | `audio-input.legacy-source` |
+| `audio-monitoring` | Monitoring lifecycle and audio startup barrier readiness | provider-coordinator | sensitive | `audio-monitoring.audio-barrier` |
+| `stems` | Stem automation claims and active provider status | coordinator plus plugin provider | safe | `stems.master-volume`, `stems.private-state` |
+
+`core.audio.session` is the runtime coordinator for all four domains. It owns `audio-mix`, `audio-input`, and `audio-monitoring`; for `stems`, it coordinates the active Stems provider without replacing the Stems plugin as the owner of actual stem playback/state.
+
 ## Deferred Domains
 
 These domains are planned but should stay out of the runtime graph until a host workflow exists:
 
 | Domain | Expected Ownership | Expected Safety | Candidate Scope | Implementation Trigger |
 |--------|--------------------|-----------------|-----------------|------------------------|
-| `stems` | exclusive-owner | safe | Stem mute/restore, ownership claims, manual override events, and requester/observer coordination. | A focused Stems/NAM coordination PR with plugin-owned commands/events and override diagnostics. |
+| `stems` | coordinated plugin provider | safe | Stem mute/restore, ownership claims, manual override events, and requester/observer coordination. | Promoted by the audio graph/session slice as a coordinated provider domain. |
 | `playback` | exclusive-owner | safe | Transport, seek, loop, media snapshot, and song lifecycle events. | A focused playback facade PR with command/event tests and legacy transport shim accounting. |
 | `ui.navigation` | exclusive-owner | safe | Navigation contributions and screen-change events. | A UI host PR that owns contribution placement and route/screen semantics. |
 | `ui.plugin-screens` | exclusive-owner | safe | Plugin screen registration and lifecycle. | A screen host PR with mount/unmount and visibility policy. |
 | `settings` | exclusive-owner | sensitive | Plugin settings contribution metadata without settings values. | A settings contribution PR with redaction rules and migration story. |
 | `visualization` | multi-provider | safe | Renderer providers, overlay participation, and renderer selection. | A visualization PR that defines provider ordering/selection and legacy highway shim attribution. |
-| `audio-mix` | multi-provider | safe | Mixer fader registration and current fader inspection. | A mixer PR that scopes plugin fader ownership and diagnostics payloads. |
-| `audio-monitoring` | multi-provider | sensitive | Native/audio-input barrier participation and monitoring lifecycle. | A device-adjacent PR with consent, lifecycle, and redacted diagnostics. |
+| `audio-mix` | multi-provider | safe | Mixer fader registration and current fader inspection. | Promoted by the audio graph/session slice. |
+| `audio-monitoring` | multi-provider | sensitive | Native/audio-input barrier participation and monitoring lifecycle. | Promoted by the audio graph/session slice. |
 | `note-detection` | multi-provider | sensitive | Note-state providers and note event integration. | A note-detection PR with performance-data redaction and provider lifecycle tests. |
 | `backend.routes` | multi-provider | privileged | Server route/provider participation and route inspection. | A backend domain PR with concrete core/provider workflow, privilege review, and route diagnostics. |
 | `ui.player-controls` | exclusive-owner | safe | Player-control contributions and ordering. | A first-party player-control host and layout policy. |
@@ -44,7 +57,7 @@ These domains are planned but should stay out of the runtime graph until a host 
 | `plugins` | exclusive-owner | privileged | Plugin enable/disable/install/update workflows. | Visible user confirmation, rollback, and disabled-handler enforcement. |
 | `jobs` | multi-provider | privileged | Long-running jobs, cancellation, status, failures. | Scheduling limits, cancellation semantics, and user-visible failures. |
 | `midi-control` | multi-provider | sensitive | MIDI device providers and control mappings. | Device consent and redacted diagnostics. |
-| `audio-input` | multi-provider | sensitive | Audio input device providers and lifecycle. | Permission flow, lifecycle controls, and redacted diagnostics. |
+| `audio-input` | multi-provider | sensitive | Audio input device providers and lifecycle. | Promoted by the audio graph/session slice. |
 | `tempo-clock` | multi-provider | safe | Tempo/clock provider registration and consumers. | A concrete tempo source and consumer workflow. |
 
 Deferred domains may remain documented or reserved, but they should not produce expected shims, inspector links, or runtime handlers before their implementation slice.

@@ -17,7 +17,7 @@ Use this guide to validate the planned implementation before moving to `/speckit
 ## 2. Implementation Order
 
 1. Add the core audio session host for each active player/song.
-2. Register native runtime owners/coordinators for `audio-mix`, `audio-input`, and `audio-monitoring`; coordinate `stems` as an exclusive-owner domain.
+2. Register native runtime owners/coordinators for `audio-mix`, `audio-input`, and `audio-monitoring`; coordinate `stems` without replacing the Stems plugin as the semantic owner of stem playback/state.
 3. Bridge the existing fader registry and song-volume behavior into `audio-mix` diagnostics.
 4. Bridge current stem master/analyser behavior and automation requests into `stems` and `audio-mix` diagnostics.
 5. Bridge monitoring/input handshakes with redacted source identity and per-bundle pseudonyms.
@@ -77,12 +77,23 @@ node --check static/audio-mixer.js
 node --check static/highway.js
 node --check plugins/capability_inspector/screen.js
 node --test tests/js/*.test.js
-pytest tests/test_diagnostics_bundle.py tests/test_plugin_runtime_idempotence.py tests/test_plugins.py -q
+uv run pytest tests/test_diagnostics_bundle.py tests/test_plugin_runtime_idempotence.py tests/test_plugins.py -q
 ```
 
-If the implementation does not yet add `static/capabilities/audio-session.js`, omit that `node --check` line until the file exists.
+If `pytest` is available directly in your environment, the `uv run` prefix is optional.
 
-## 5. Review Gates
+## 5. Implementation Evidence
+
+- Focused JS validation through US4: `node --test tests/js/audio_session_*.test.js tests/js/legacy_shim_hits.test.js tests/js/capabilities_diagnostics.test.js tests/js/capabilities_ownership.test.js tests/js/capabilities_claims.test.js tests/js/capability_inspector_render.test.js` passed with 42 tests.
+- Final audio-session JS validation: `node --test tests/js/audio_session_*.test.js tests/js/legacy_shim_hits.test.js` passed with 24 tests.
+- Focused Python validation: `uv run pytest tests/test_diagnostics_bundle.py tests/test_plugin_runtime_idempotence.py tests/test_plugins.py -q` passed with 169 tests and 2 skipped tests.
+- Browser smoke validation: `npx playwright test tests/browser/audio-session.spec.ts tests/browser/audio-session-compat.spec.ts` passed with 2 tests. Docker was unavailable in the local environment, so the server was started directly with `PYTHONPATH=.:lib uv run uvicorn server:app --host 127.0.0.1 --port 8000` for this check.
+- Compatibility bridges covered: `audio-mix.fader-registry`, `audio-mix.song-volume`, `audio-mix.analyser`, `audio-input.legacy-source`, `audio-monitoring.audio-barrier`, `stems.master-volume`, and `stems.private-state`.
+- Stems ownership note: `core.audio.session` is a `coordinator`; active stem playback/state remains owned by the registered Stems provider.
+- Omitted optional checks: none for this slice. Full-repo Playwright and full Python test runs remain broader release checks outside this feature's task list.
+- Support walkthrough timing: Capability Inspector can filter to `audio-mix`, `audio-input`, `audio-monitoring`, or `stems`, review route/participant/bridge outcomes, and confirm redaction-safe audio-session diagnostics in under five minutes using the focused browser smoke path above.
+
+## 6. Review Gates
 
 Before `/speckit-tasks` output is considered implementation-ready, confirm:
 
