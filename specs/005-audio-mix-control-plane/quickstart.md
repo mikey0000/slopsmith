@@ -53,6 +53,18 @@ Use `uv run pytest` for Python tests when pytest is not installed globally.
 
 ## Manual Scenarios
 
+### Command Smoke
+
+Run in the browser console after the app loads:
+
+```js
+await window.slopsmith.capabilities.command('audio-mix', 'list-faders', { requester: 'quickstart' });
+await window.slopsmith.capabilities.command('audio-mix', 'inspect-route', { requester: 'quickstart' });
+await window.slopsmith.capabilities.command('audio-mix', 'inspect-analyser', { requester: 'quickstart' });
+```
+
+Expected result: each command returns `outcome: "handled"`; `list-faders` includes at least the core song fader once `static/audio-mixer.js` has initialized.
+
 ### Native Fader Wins Over Legacy
 
 1. Register a native audio-mix participant and a legacy `registerFader(...)` entry for the same logical fader.
@@ -69,6 +81,7 @@ Use `uv run pytest` for Python tests when pytest is not installed globally.
 4. Register a provider fader that never settles.
 5. Change the slider.
 6. Confirm the UI returns to the last committed value within 2 seconds and diagnostics record a failed timeout.
+7. Confirm `window.slopsmith.audioSession.snapshot().recentOutcomes` records the fader id and a `timeout` status.
 
 ### Provider-Owned Persistence
 
@@ -94,6 +107,7 @@ Use `uv run pytest` for Python tests when pytest is not installed globally.
 1. Register representative `song`, `plugin`, `stem`, `monitoring`, and `preview` participants.
 2. Open the mixer and inspect diagnostics.
 3. Confirm every required kind is retained in fader summaries and diagnostics without being collapsed into `other`.
+4. Confirm `list-faders` reports `requiredKinds.song`, `plugin`, `stem`, `monitoring`, and `preview` as present.
 
 ### Route And Analyser Summary
 
@@ -101,6 +115,7 @@ Use `uv run pytest` for Python tests when pytest is not installed globally.
 2. Confirm route summary updates without changing playback transport behavior.
 3. Exercise a legacy analyser consumer.
 4. Confirm analyser availability is summarized without raw FFT/audio data.
+5. Open the Capability Inspector and confirm the Audio session panel shows route, analyser, faders, bridge hits, and recent failures without raw device labels or paths.
 
 ## Done Criteria
 
@@ -110,3 +125,4 @@ Use `uv run pytest` for Python tests when pytest is not installed globally.
 - Compatibility bridge hits are attributed and bounded.
 - Diagnostics stay redaction-safe.
 - Rehydration and song switching do not duplicate faders or stale participants.
+- The Capability Inspector explains native/compatibility source modes, unavailable faders, timeout failures, and bridge hits.

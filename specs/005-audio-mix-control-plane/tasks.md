@@ -19,9 +19,9 @@
 
 **Purpose**: Prepare shared documentation and command inventory before implementation starts.
 
-- [ ] T001 [P] Update the audio-mix control-plane roadmap status and migration scope in docs/capability-roadmap.md
-- [ ] T002 [P] Update the audio-mix stable commands and provider operations in docs/capability-safety-matrix.md
-- [ ] T003 [P] Add native audio-mix fader provider migration guidance to docs/capability-recipes.md
+- [X] T001 [P] Update the audio-mix control-plane roadmap status and migration scope in docs/capability-roadmap.md
+- [X] T002 [P] Update the audio-mix stable commands and provider operations in docs/capability-safety-matrix.md
+- [X] T003 [P] Add native audio-mix fader provider migration guidance to docs/capability-recipes.md
 
 ---
 
@@ -31,11 +31,11 @@
 
 **Critical**: No user story work should begin until this phase is complete.
 
-- [ ] T004 [P] Extend audio-session JS test helpers for mixer loading, event capture, deterministic timers, and diagnostics snapshots in tests/js/audio_session_test_harness.js
-- [ ] T005 Add audio-mix constants and normalization helpers for required participant kinds, fader ids, source modes, availability, timeout, logical keys, and numeric ranges in static/capabilities/audio-session.js
-- [ ] T006 Implement pending audio-mix participant/session attachment state for idle, pending, active, stopped, and degraded sessions in static/capabilities/audio-session.js
-- [ ] T007 Implement canonical participant and fader summary storage with deterministic ordering in static/capabilities/audio-session.js
-- [ ] T008 Extend the audio-mix owner registration with list/get/set/route/analyser commands and event names, including fader-unavailable, in static/capabilities/audio-session.js
+- [X] T004 [P] Extend audio-session JS test helpers for mixer loading, event capture, deterministic timers, and diagnostics snapshots in tests/js/audio_session_test_harness.js
+- [X] T005 Add audio-mix constants and normalization helpers for required participant kinds, fader ids, source modes, availability, timeout, logical keys, and numeric ranges in static/capabilities/audio-session.js
+- [X] T006 Implement pending audio-mix participant/session attachment state for idle, pending, active, stopped, and degraded sessions in static/capabilities/audio-session.js
+- [X] T007 Implement canonical participant and fader summary storage with deterministic ordering in static/capabilities/audio-session.js
+- [X] T008 Extend the audio-mix owner registration with list/get/set/route/analyser commands and event names, including fader-unavailable, in static/capabilities/audio-session.js
 
 **Checkpoint**: The audio-mix host can represent the new model and expose the command surface, even if individual commands still return degraded or placeholder results.
 
@@ -49,18 +49,18 @@
 
 ### Tests for User Story 1
 
-- [ ] T009 [US1] Add audio-mix list-faders, required participant-kind, get-fader-value, set-fader-value, committed-value, clamp/normalize, invalid-value, fader-unavailable, 500 ms committed-display latency, and 2 second timeout tests in tests/js/audio_session_mix.test.js
-- [ ] T010 [P] [US1] Add browser smoke assertions for opening the mixer, disabled controls, committed labels within 500 ms, and stable failed state in tests/browser/check-errors.spec.ts
+- [X] T009 [US1] Add audio-mix list-faders, required participant-kind, get-fader-value, set-fader-value, committed-value, clamp/normalize, invalid-value, fader-unavailable, 500 ms committed-display latency, and 2 second timeout tests in tests/js/audio_session_mix.test.js
+- [X] T010 [P] [US1] Add browser smoke assertions for opening the mixer, disabled controls, committed labels within 500 ms, and stable failed state in tests/browser/check-errors.spec.ts
 
 ### Implementation for User Story 1
 
-- [ ] T011 [US1] Implement audio-mix list-faders command with available/unavailable fader summaries and required song/plugin/stem/monitoring/preview participant kinds in static/capabilities/audio-session.js
-- [ ] T012 [US1] Implement audio-mix get-fader-value command with provider operation routing and committed-value cache in static/capabilities/audio-session.js
-- [ ] T013 [US1] Implement audio-mix set-fader-value command with range validation, requested/committed/rejected values, 2 second timeout handling, fader-unavailable, and fader value events in static/capabilities/audio-session.js
-- [ ] T014 [US1] Register core song audio as a core-owned audio-mix participant and fader while preserving existing song-volume callbacks in static/audio-mixer.js
-- [ ] T015 [US1] Migrate player mixer rendering to call audio-mix list-faders, get-fader-value, and set-fader-value commands as source of truth in static/audio-mixer.js
-- [ ] T016 [US1] Render committed values, pending state, disabled unavailable faders, and failed fader state in static/audio-mixer.js
-- [ ] T017 [US1] Validate the native fader, required participant-kind, committed-value latency, unavailable-fader, and timeout scenarios from specs/005-audio-mix-control-plane/quickstart.md
+- [X] T011 [US1] Implement audio-mix list-faders command with available/unavailable fader summaries and required song/plugin/stem/monitoring/preview participant kinds in static/capabilities/audio-session.js
+- [X] T012 [US1] Implement audio-mix get-fader-value command with provider operation routing and committed-value cache in static/capabilities/audio-session.js
+- [X] T013 [US1] Implement audio-mix set-fader-value command with range validation, requested/committed/rejected values, 2 second timeout handling, fader-unavailable, and fader value events in static/capabilities/audio-session.js
+- [X] T014 [US1] Register core song audio as a core-owned audio-mix participant and fader while preserving existing song-volume callbacks in static/audio-mixer.js
+- [X] T015 [US1] Migrate player mixer rendering to call audio-mix list-faders, get-fader-value, and set-fader-value commands as source of truth in static/audio-mixer.js
+- [X] T016 [US1] Render committed values, pending state, disabled unavailable faders, and failed fader state in static/audio-mixer.js
+- [X] T017 [US1] Validate the native fader, required participant-kind, committed-value latency, unavailable-fader, and timeout scenarios from specs/005-audio-mix-control-plane/quickstart.md
 
 **Checkpoint**: User Story 1 is independently functional; native/core faders can be listed, read, written, and displayed without relying on the legacy fader registry as the player UI source of truth.
 
@@ -74,17 +74,17 @@
 
 ### Tests for User Story 2
 
-- [ ] T018 [US2] Add legacy registerFader, unregisterFader, getFaders, and compatibility-backed operation tests in tests/js/audio_session_compat.test.js
-- [ ] T019 [P] [US2] Add native-over-legacy duplicate suppression and overshadowed bridge-hit tests in tests/js/legacy_shim_hits.test.js
+- [X] T018 [US2] Add legacy registerFader, unregisterFader, getFaders, and compatibility-backed operation tests in tests/js/audio_session_compat.test.js
+- [X] T019 [P] [US2] Add native-over-legacy duplicate suppression and overshadowed bridge-hit tests in tests/js/legacy_shim_hits.test.js
 
 ### Implementation for User Story 2
 
-- [ ] T020 [US2] Adapt window.slopsmith.audio.registerFader and unregisterFader to register compatibility-backed audio-mix participants in static/audio-mixer.js
-- [ ] T021 [US2] Wrap legacy getValue and setValue callbacks as fader.get-value and fader.set-value provider operations in static/audio-mixer.js
-- [ ] T022 [US2] Implement native-over-legacy logical fader suppression and compatibility-backed/overshadowed diagnostics in static/capabilities/audio-session.js
-- [ ] T023 [US2] Preserve window.slopsmith.audio.getFaders for external compatibility while keeping the player mixer sourced from audio-mix commands in static/audio-mixer.js
-- [ ] T024 [US2] Document native fader registration, compatibility bridge behavior, and removal gates in docs/capability-domains.md
-- [ ] T025 [US2] Validate the native-vs-legacy migration scenario from specs/005-audio-mix-control-plane/quickstart.md
+- [X] T020 [US2] Adapt window.slopsmith.audio.registerFader and unregisterFader to register compatibility-backed audio-mix participants in static/audio-mixer.js
+- [X] T021 [US2] Wrap legacy getValue and setValue callbacks as fader.get-value and fader.set-value provider operations in static/audio-mixer.js
+- [X] T022 [US2] Implement native-over-legacy logical fader suppression and compatibility-backed/overshadowed diagnostics in static/capabilities/audio-session.js
+- [X] T023 [US2] Preserve window.slopsmith.audio.getFaders for external compatibility while keeping the player mixer sourced from audio-mix commands in static/audio-mixer.js
+- [X] T024 [US2] Document native fader registration, compatibility bridge behavior, and removal gates in docs/capability-domains.md
+- [X] T025 [US2] Validate the native-vs-legacy migration scenario from specs/005-audio-mix-control-plane/quickstart.md
 
 **Checkpoint**: User Story 2 is independently functional; migrated and legacy plugin faders can coexist without duplicate user-visible controls.
 
@@ -98,17 +98,17 @@
 
 ### Tests for User Story 3
 
-- [ ] T026 [US3] Add diagnostics tests for audio-mix participants, fader summaries, route summaries, analyser summaries, bridge hits, timeout outcomes, and redaction in tests/js/audio_session_host.test.js
-- [ ] T027 [P] [US3] Add Capability Inspector render tests for audio-mix fader availability, native/compatibility source modes, failed outcomes, and timeout badges in tests/js/capability_inspector_render.test.js
+- [X] T026 [US3] Add diagnostics tests for audio-mix participants, fader summaries, route summaries, analyser summaries, bridge hits, timeout outcomes, and redaction in tests/js/audio_session_host.test.js
+- [X] T027 [P] [US3] Add Capability Inspector render tests for audio-mix fader availability, native/compatibility source modes, failed outcomes, and timeout badges in tests/js/capability_inspector_render.test.js
 
 ### Implementation for User Story 3
 
-- [ ] T028 [US3] Extend audio-session diagnostics with full audio-mix session, participant, fader, bridge, and recent outcome fields in static/capabilities/audio-session.js
-- [ ] T029 [US3] Implement inspect-route and inspect-analyser commands with redaction-safe payloads in static/capabilities/audio-session.js
-- [ ] T030 [US3] Record bounded fader, route, analyser, and legacy bridge outcomes with safe reason text in static/capabilities/audio-session.js
-- [ ] T031 [US3] Render audio-mix participant source modes, fader availability, route/analyser summaries, bridge hits, and failure states in plugins/capability_inspector/screen.js
-- [ ] T032 [US3] Document audio-mix diagnostics payloads and redaction rules in docs/capability-domains.md
-- [ ] T033 [US3] Validate the diagnostics, route, analyser, and raw-data exclusion scenarios from specs/005-audio-mix-control-plane/quickstart.md
+- [X] T028 [US3] Extend audio-session diagnostics with full audio-mix session, participant, fader, bridge, and recent outcome fields in static/capabilities/audio-session.js
+- [X] T029 [US3] Implement inspect-route and inspect-analyser commands with redaction-safe payloads in static/capabilities/audio-session.js
+- [X] T030 [US3] Record bounded fader, route, analyser, and legacy bridge outcomes with safe reason text in static/capabilities/audio-session.js
+- [X] T031 [US3] Render audio-mix participant source modes, fader availability, route/analyser summaries, bridge hits, and failure states in plugins/capability_inspector/screen.js
+- [X] T032 [US3] Document audio-mix diagnostics payloads and redaction rules in docs/capability-domains.md
+- [X] T033 [US3] Validate the diagnostics, route, analyser, and raw-data exclusion scenarios from specs/005-audio-mix-control-plane/quickstart.md
 
 **Checkpoint**: User Story 3 is independently functional; diagnostics and the inspector explain audio-mix behavior without leaking raw audio, FFT data, device labels, secrets, or local paths.
 
@@ -122,17 +122,17 @@
 
 ### Tests for User Story 4
 
-- [ ] T034 [US4] Add rehydration, duplicate-prevention, pre-session registration, unavailable participant, and song-switch cleanup tests in tests/js/audio_session_mix.test.js
-- [ ] T035 [P] [US4] Add route summary and song-volume persistence regression tests for HTML5, stem-backed, and optional desktop routes in tests/js/audio_session_routes.test.js
+- [X] T034 [US4] Add rehydration, duplicate-prevention, pre-session registration, unavailable participant, and song-switch cleanup tests in tests/js/audio_session_mix.test.js
+- [X] T035 [P] [US4] Add route summary and song-volume persistence regression tests for HTML5, stem-backed, and optional desktop routes in tests/js/audio_session_routes.test.js
 
 ### Implementation for User Story 4
 
-- [ ] T036 [US4] Preserve existing song-volume localStorage fallback and optional desktop backing gain behavior through audio-mix in static/audio-mixer.js
-- [ ] T037 [US4] Make startSession, stopSession, and song switching clear stale route participants while retaining pending known participants in static/capabilities/audio-session.js
-- [ ] T038 [US4] Make audio-mix participant registration idempotent across repeated plugin hydration in static/capabilities/audio-session.js
-- [ ] T039 [US4] Refresh an open mixer from audio-mix events without duplicate event listeners or stale DOM controls in static/audio-mixer.js
-- [ ] T040 [US4] Keep Stems provider ownership intact while exposing only stem mix participation and route summary metadata in static/capabilities/audio-session.js
-- [ ] T041 [US4] Validate the persistence, rehydration, pre-session, song-switching, and route-switching scenarios from specs/005-audio-mix-control-plane/quickstart.md
+- [X] T036 [US4] Preserve existing song-volume localStorage fallback and optional desktop backing gain behavior through audio-mix in static/audio-mixer.js
+- [X] T037 [US4] Make startSession, stopSession, and song switching clear stale route participants while retaining pending known participants in static/capabilities/audio-session.js
+- [X] T038 [US4] Make audio-mix participant registration idempotent across repeated plugin hydration in static/capabilities/audio-session.js
+- [X] T039 [US4] Refresh an open mixer from audio-mix events without duplicate event listeners or stale DOM controls in static/audio-mixer.js
+- [X] T040 [US4] Keep Stems provider ownership intact while exposing only stem mix participation and route summary metadata in static/capabilities/audio-session.js
+- [X] T041 [US4] Validate the persistence, rehydration, pre-session, song-switching, and route-switching scenarios from specs/005-audio-mix-control-plane/quickstart.md
 
 **Checkpoint**: User Story 4 is independently functional; normal playback sessions remain stable after migration.
 
@@ -142,12 +142,12 @@
 
 **Purpose**: Final documentation, validation, and cleanup across all stories.
 
-- [ ] T042 [P] Update implementation-specific validation commands and manual scenarios in specs/005-audio-mix-control-plane/quickstart.md
-- [ ] T043 [P] Add changelog entry for the audio-mix control-plane migration in CHANGELOG.md
-- [ ] T044 Run JavaScript syntax checks for static/capabilities.js, static/capabilities/audio-session.js, static/audio-mixer.js, and plugins/capability_inspector/screen.js using specs/005-audio-mix-control-plane/quickstart.md
-- [ ] T045 Run the focused Node audio-mix test suite listed in specs/005-audio-mix-control-plane/quickstart.md
-- [ ] T046 Run the focused browser and diagnostics validation listed in specs/005-audio-mix-control-plane/quickstart.md when static/audio-mixer.js or diagnostics payloads change
-- [ ] T047 Verify implementation and documentation remain within the non-goals for playback, note detection, audio input selection, recording, audio effects, jobs, and plugin lifecycle in specs/005-audio-mix-control-plane/spec.md
+- [X] T042 [P] Update implementation-specific validation commands and manual scenarios in specs/005-audio-mix-control-plane/quickstart.md
+- [X] T043 [P] Add changelog entry for the audio-mix control-plane migration in CHANGELOG.md
+- [X] T044 Run JavaScript syntax checks for static/capabilities.js, static/capabilities/audio-session.js, static/audio-mixer.js, and plugins/capability_inspector/screen.js using specs/005-audio-mix-control-plane/quickstart.md
+- [X] T045 Run the focused Node audio-mix test suite listed in specs/005-audio-mix-control-plane/quickstart.md
+- [X] T046 Run the focused browser and diagnostics validation listed in specs/005-audio-mix-control-plane/quickstart.md when static/audio-mixer.js or diagnostics payloads change
+- [X] T047 Verify implementation and documentation remain within the non-goals for playback, note detection, audio input selection, recording, audio effects, jobs, and plugin lifecycle in specs/005-audio-mix-control-plane/spec.md
 
 ---
 
