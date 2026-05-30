@@ -53,7 +53,7 @@
 - [X] T016 [US1] Bridge the legacy fader registry into `audio-mix` participant registration in static/audio-mixer.js
 - [X] T017 [US1] Report HTML5, sloppak, and optional JUCE route outcomes to the audio session host from static/highway.js
 - [X] T018 [US1] Emit `audio-mix` participant, fader, route, degraded, and bridge-hit events in static/capabilities/audio-session.js
-- [X] T019 [US1] Keep the mixer UI synchronized with actual committed fader values through the audio-session bridge in static/audio-mixer.js
+- [X] T019 [US1] Keep the legacy mixer UI behavior intact while reporting committed fader values through the audio-session bridge in static/audio-mixer.js
 - [X] T020 [US1] Render active `audio-mix` participants, routes, and bridge state in plugins/capability_inspector/screen.js
 
 **Checkpoint**: User Story 1 is independently usable as the MVP audio-session path.
@@ -126,7 +126,7 @@
 
 - [X] T042 [US4] Register compatibility shim metadata for all covered audio bridges in static/capabilities/audio-session.js
 - [X] T043 [US4] Attribute legacy fader, stem, analyser, barrier, and input bridge hits to capability diagnostics in static/capabilities/audio-session.js
-- [X] T044 [US4] Preserve `window.slopsmith.audio` public API compatibility while delegating through `audio-mix` in static/audio-mixer.js
+- [X] T044 [US4] Preserve `window.slopsmith.audio` public API compatibility while attributing legacy fader behavior through `audio-mix` in static/audio-mixer.js
 - [X] T045 [US4] Preserve 3D Highway analyser fallback behavior, register analyser bridge sources, and report bridge status in plugins/highway_3d/screen.js
 - [X] T046 [US4] Add audio bridge-hit graph links and bridge failure details to plugins/capability_inspector/screen.js
 

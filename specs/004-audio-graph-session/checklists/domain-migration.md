@@ -2,7 +2,7 @@
 
 **Feature**: [spec.md](../spec.md)
 **Reference Standard**: [specs/003-migrate-capability-domains/spec.md](../../003-migrate-capability-domains/spec.md)
-**Status**: Implemented through US4; final validation evidence recorded in quickstart.md
+**Status**: Implemented through US5 and polish validation; final validation evidence recorded in quickstart.md
 
 ## Domain Contract
 

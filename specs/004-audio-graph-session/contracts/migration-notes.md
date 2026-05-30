@@ -5,10 +5,11 @@ Every implementation PR for this slice must include plugin-author migration note
 ## Legacy Surface: Mixer Fader Registry
 
 **Current path**: `window.slopsmith.audio.registerFader(spec)`, `unregisterFader(id)`, `getFaders()`  
-**Replacement path**: `audio-mix` participant registration with fader provider operations  
+**Current replacement path**: `audio-mix` participant registration, bridge attribution, and diagnostics
+**Future replacement path**: executable `audio-mix` fader commands backed by provider operations
 **Compatibility period**: Supported compatibility during initial migration  
 **Warning/diagnostic signal**: Bridge hit under `audio-mix.fader-registry` with participant id and outcome  
-**Removal gate**: Bundled consumers migrated, external usage review documented, migration notes published, and at least one release or notice period emits compatibility diagnostics
+**Removal gate**: The audio-mix control-plane slice implements executable fader commands, provider operation handlers, committed-value/failure events, and mixer UI consumption; bundled consumers migrate; external usage review is documented; migration notes are published; and at least one release or notice period emits compatibility diagnostics
 
 ## Legacy Surface: Song Volume And Route Application
 

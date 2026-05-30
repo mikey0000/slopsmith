@@ -2,7 +2,7 @@
 
 **Feature Branch**: `004-audio-graph-session`  
 **Created**: 2026-05-29  
-**Status**: Draft  
+**Status**: Implemented
 **Input**: User description: "Create a spec for the first capability slice \"Audio graph/session\". Use the 003 spec as reference for the migration standard."
 
 ## Reference Standard And Domain Scope
@@ -20,7 +20,7 @@ This slice does not implement note scoring, playback transport controls, full VS
 
 ### Domain Contract Summary
 
-- **Owner model**: `stems` is an exclusive-owner domain; `audio-mix`, `audio-input`, and `audio-monitoring` are multi-provider domains with deterministic coordination.
+- **Owner model**: `audio-mix`, `audio-input`, and `audio-monitoring` are core-owned multi-provider domains with deterministic coordination; `stems` is coordinated by the core audio session host while the active Stems plugin/provider remains the semantic owner of actual stem playback and state.
 - **Safety classes**: `audio-mix` and `stems` are safe; `audio-input` and `audio-monitoring` are sensitive and require redacted diagnostics plus user-visible permission/availability handling.
 - **Participant roles**: core audio session, song audio, stem-capable providers, monitoring providers, plugin fader/analyser participants, input-source providers, and requester/observer plugins.
 - **Initial command scope**: inspect current audio session, inspect/register mix participants, inspect/register input sources, start/stop monitoring, mute/restore stems, and report current availability.
