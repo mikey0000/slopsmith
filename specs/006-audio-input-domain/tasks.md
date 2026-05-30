@@ -19,9 +19,9 @@
 
 **Purpose**: Align shared docs and command inventory before implementation starts.
 
-- [ ] T001 [P] Update the audio-input migration status and active-slice notes in docs/capability-roadmap.md
-- [ ] T002 [P] Update stable audio-input commands, provider operations, and safety notes in docs/capability-safety-matrix.md
-- [ ] T003 [P] Update native audio-input provider/requester manifest guidance in docs/capability-recipes.md
+- [X] T001 [P] Update the audio-input migration status and active-slice notes in docs/capability-roadmap.md
+- [X] T002 [P] Update stable audio-input commands, provider operations, and safety notes in docs/capability-safety-matrix.md
+- [X] T003 [P] Update native audio-input provider/requester manifest guidance in docs/capability-recipes.md
 
 ---
 
@@ -31,11 +31,11 @@
 
 **Critical**: No user story work should begin until this phase is complete.
 
-- [ ] T004 [P] Extend audio-session JS test helpers for localStorage state, event capture, deterministic provider callbacks, and diagnostics snapshots in tests/js/audio_session_test_harness.js
-- [ ] T005 Add audio-input constants and normalization helpers for availability, source modes, logical source keys, channel shapes, requester ids, and bounded reasons in static/capabilities/audio-session.js
-- [ ] T006 Add canonical audio-input state containers for providers, sources, selected input, open input sessions, and input bridge hits in static/capabilities/audio-session.js
-- [ ] T007 Add shared redaction, pseudonymization, safe-summary, and live-handle stripping helpers for audio-input payloads in static/capabilities/audio-session.js
-- [ ] T008 Extend the audio-input owner registration with list-sources, open-source, close-source, permission-denied, source-opened, source-closed, and source-open-degraded command/event metadata in static/capabilities/audio-session.js
+- [X] T004 [P] Extend audio-session JS test helpers for localStorage state, event capture, deterministic provider callbacks, and diagnostics snapshots in tests/js/audio_session_test_harness.js
+- [X] T005 Add audio-input constants and normalization helpers for availability, source modes, logical source keys, channel shapes, requester ids, and bounded reasons in static/capabilities/audio-session.js
+- [X] T006 Add canonical audio-input state containers for providers, sources, selected input, open input sessions, and input bridge hits in static/capabilities/audio-session.js
+- [X] T007 Add shared redaction, pseudonymization, safe-summary, and live-handle stripping helpers for audio-input payloads in static/capabilities/audio-session.js
+- [X] T008 Extend the audio-input owner registration with list-sources, open-source, close-source, permission-denied, source-opened, source-closed, and source-open-degraded command/event metadata in static/capabilities/audio-session.js
 
 **Checkpoint**: The audio-input host can represent the new model and expose the command surface, even if individual commands still return degraded or placeholder results.
 
@@ -49,15 +49,15 @@
 
 ### Tests for User Story 1
 
-- [ ] T009 [US1] Add source registration, list-sources, inspect, select-source, no-selection, unavailable-selected-source, and prompt-free selection tests in tests/js/audio_session_input.test.js
+- [X] T009 [US1] Add source registration, list-sources, inspect, select-source, no-selection, unavailable-selected-source, and prompt-free selection tests in tests/js/audio_session_input.test.js
 
 ### Implementation for User Story 1
 
-- [ ] T010 [US1] Implement register-source validation for sourceId, providerId, logicalSourceKey, availability, kind, label, and channelSummary in static/capabilities/audio-session.js
-- [ ] T011 [US1] Implement list-sources and inspect responses with selected source summaries and redaction-safe source identities in static/capabilities/audio-session.js
-- [ ] T012 [US1] Implement select-source by logicalSourceKey or sourceId without opening live input or silently selecting a different source in static/capabilities/audio-session.js
-- [ ] T013 [US1] Emit source-registered, source-selected, and source-availability-changed events with safe payloads in static/capabilities/audio-session.js
-- [ ] T014 [US1] Validate the source registration, selection, no-selection, unavailable-source, and prompt-free inspect scenarios from specs/006-audio-input-domain/quickstart.md using tests/js/audio_session_input.test.js
+- [X] T010 [US1] Implement register-source validation for sourceId, providerId, logicalSourceKey, availability, kind, label, and channelSummary in static/capabilities/audio-session.js
+- [X] T011 [US1] Implement list-sources and inspect responses with selected source summaries and redaction-safe source identities in static/capabilities/audio-session.js
+- [X] T012 [US1] Implement select-source by logicalSourceKey or sourceId without opening live input or silently selecting a different source in static/capabilities/audio-session.js
+- [X] T013 [US1] Emit source-registered, source-selected, and source-availability-changed events with safe payloads in static/capabilities/audio-session.js
+- [X] T014 [US1] Validate the source registration, selection, no-selection, unavailable-source, and prompt-free inspect scenarios from specs/006-audio-input-domain/quickstart.md using tests/js/audio_session_input.test.js
 
 **Checkpoint**: User Story 1 is independently functional; audio-input can list, inspect, and select sources without private globals or permission prompts.
 
@@ -71,18 +71,18 @@
 
 ### Tests for User Story 2
 
-- [ ] T015 [US2] Add native-provider, explicit source.enumerate invocation, compatibility-backed-source, bridge-hit, and native-over-legacy duplicate suppression tests in tests/js/audio_session_compat.test.js
+- [X] T015 [US2] Add native-provider, explicit source.enumerate invocation, compatibility-backed-source, bridge-hit, and native-over-legacy duplicate suppression tests in tests/js/audio_session_compat.test.js
 
 ### Implementation for User Story 2
 
-- [ ] T016 [US2] Implement sourceMode, compatibilitySource, supersededBy, and compatibility-backed source summaries in static/capabilities/audio-session.js
-- [ ] T017 [US2] Implement native-over-compatibility duplicate suppression by logicalSourceKey with deterministic visible source ordering in static/capabilities/audio-session.js
-- [ ] T018 [US2] Implement provider operation handler storage plus an explicit source.enumerate invocation path for provider/user-requested discovery, while ensuring inspect, list-sources, and select-source never call enumeration or expose handlers in diagnostics in static/capabilities/audio-session.js
-- [ ] T019 [US2] Implement audio-input bridge-hit recording for legacy browser, desktop, and plugin-specific handoffs through recordBridgeHit in static/capabilities/audio-session.js
-- [ ] T020 [US2] Document native source registration, requester usage, compatibility bridge behavior, and removal gates in docs/capability-domains.md
-- [ ] T021 [P] [US2] Update audio-input provider/requester manifest examples for open-source and close-source requests in docs/capability-recipes.md
-- [ ] T022 [P] [US2] Update audio-input stable commands and provider operations after implementation in docs/capability-safety-matrix.md
-- [ ] T023 [US2] Validate the native-vs-legacy migration scenarios from specs/006-audio-input-domain/quickstart.md using tests/js/audio_session_compat.test.js
+- [X] T016 [US2] Implement sourceMode, compatibilitySource, supersededBy, and compatibility-backed source summaries in static/capabilities/audio-session.js
+- [X] T017 [US2] Implement native-over-compatibility duplicate suppression by logicalSourceKey with deterministic visible source ordering in static/capabilities/audio-session.js
+- [X] T018 [US2] Implement provider operation handler storage plus an explicit source.enumerate invocation path for provider/user-requested discovery, while ensuring inspect, list-sources, and select-source never call enumeration or expose handlers in diagnostics in static/capabilities/audio-session.js
+- [X] T019 [US2] Implement audio-input bridge-hit recording for legacy browser, desktop, and plugin-specific handoffs through recordBridgeHit in static/capabilities/audio-session.js
+- [X] T020 [US2] Document native source registration, requester usage, compatibility bridge behavior, and removal gates in docs/capability-domains.md
+- [X] T021 [P] [US2] Update audio-input provider/requester manifest examples for open-source and close-source requests in docs/capability-recipes.md
+- [X] T022 [P] [US2] Update audio-input stable commands and provider operations after implementation in docs/capability-safety-matrix.md
+- [X] T023 [US2] Validate the native-vs-legacy migration scenarios from specs/006-audio-input-domain/quickstart.md using tests/js/audio_session_compat.test.js
 
 **Checkpoint**: User Story 2 is independently functional; migrated and legacy input paths can coexist without duplicate user-visible sources.
 
@@ -96,18 +96,18 @@
 
 ### Tests for User Story 3
 
-- [ ] T024 [US3] Add open-source and close-source outcome tests for denied, unavailable, failed, incompatible, no-owner, no-handler, unsupported-command, malformed provider data, and permission-denied/source-opened/source-open-degraded/source-closed event payloads in tests/js/audio_session_input.test.js
-- [ ] T025 [P] [US3] Add diagnostics redaction tests for raw source ids, raw labels, stable hardware ids, paths, secrets, live handles, buffers, samples, and waveform data in tests/js/audio_session_host.test.js
-- [ ] T026 [P] [US3] Add Capability Inspector render tests for audio-input sources, selected state, open sessions, bridge hits, and failure outcomes in tests/js/capability_inspector_render.test.js
+- [X] T024 [US3] Add open-source and close-source outcome tests for denied, unavailable, failed, incompatible, no-owner, no-handler, unsupported-command, malformed provider data, and permission-denied/source-opened/source-open-degraded/source-closed event payloads in tests/js/audio_session_input.test.js
+- [X] T025 [P] [US3] Add diagnostics redaction tests for raw source ids, raw labels, stable hardware ids, paths, secrets, live handles, buffers, samples, and waveform data in tests/js/audio_session_host.test.js
+- [X] T026 [P] [US3] Add Capability Inspector render tests for audio-input sources, selected state, open sessions, bridge hits, and failure outcomes in tests/js/capability_inspector_render.test.js
 
 ### Implementation for User Story 3
 
-- [ ] T027 [US3] Implement open-source command dispatch with provider source.open routing, requester attribution, permission-denied, unavailable, failed, incompatible, and no-owner outcomes plus permission-denied, source-opened, and source-open-degraded events in static/capabilities/audio-session.js
-- [ ] T028 [US3] Implement close-source command dispatch with provider source.close routing, no-handler handling, failed close outcomes, and source-closed events in static/capabilities/audio-session.js
-- [ ] T029 [US3] Record bounded audio-input outcomes with providerId, sourceId, logicalSourceKey, requesterId, openSessionId, status, and safe reason in static/capabilities/audio-session.js
-- [ ] T030 [US3] Extend audio-input diagnostics snapshots with selected input, openSessions, storageStatus, totalSources, totalOpenSessions, bridges, and recent outcomes in static/capabilities/audio-session.js
-- [ ] T031 [US3] Render audio-input source status, selected input, open sessions, bridge hits, and recent failure outcomes in plugins/capability_inspector/screen.js
-- [ ] T032 [US3] Validate the permission, device failure, diagnostics, and raw-data exclusion scenarios from specs/006-audio-input-domain/quickstart.md using tests/js/audio_session_input.test.js and tests/js/audio_session_host.test.js
+- [X] T027 [US3] Implement open-source command dispatch with provider source.open routing, requester attribution, permission-denied, unavailable, failed, incompatible, and no-owner outcomes plus permission-denied, source-opened, and source-open-degraded events in static/capabilities/audio-session.js
+- [X] T028 [US3] Implement close-source command dispatch with provider source.close routing, no-handler handling, failed close outcomes, and source-closed events in static/capabilities/audio-session.js
+- [X] T029 [US3] Record bounded audio-input outcomes with providerId, sourceId, logicalSourceKey, requesterId, openSessionId, status, and safe reason in static/capabilities/audio-session.js
+- [X] T030 [US3] Extend audio-input diagnostics snapshots with selected input, openSessions, storageStatus, totalSources, totalOpenSessions, bridges, and recent outcomes in static/capabilities/audio-session.js
+- [X] T031 [US3] Render audio-input source status, selected input, open sessions, bridge hits, and recent failure outcomes in plugins/capability_inspector/screen.js
+- [X] T032 [US3] Validate the permission, device failure, diagnostics, and raw-data exclusion scenarios from specs/006-audio-input-domain/quickstart.md using tests/js/audio_session_input.test.js and tests/js/audio_session_host.test.js
 
 **Checkpoint**: User Story 3 is independently functional; failures are diagnosable without exposing raw device or audio data.
 
@@ -121,18 +121,18 @@
 
 ### Tests for User Story 4
 
-- [ ] T033 [US4] Add selected-source persistence, storage-unavailable, reload restore within 1 second after provider registration, same-key reappearance, and no-silent-replacement tests in tests/js/audio_session_input.test.js
-- [ ] T034 [P] [US4] Add shared open session, requester reference counting, channel-shape compatibility, and last-release close tests in tests/js/audio_session_host.test.js
-- [ ] T035 [P] [US4] Add song-switch, startSession, stopSession, repeated hydration, and selected-source stability tests in tests/js/audio_session_routes.test.js
+- [X] T033 [US4] Add selected-source persistence, storage-unavailable, reload restore within 1 second after provider registration, same-key reappearance, and no-silent-replacement tests in tests/js/audio_session_input.test.js
+- [X] T034 [P] [US4] Add shared open session, requester reference counting, channel-shape compatibility, and last-release close tests in tests/js/audio_session_host.test.js
+- [X] T035 [P] [US4] Add song-switch, startSession, stopSession, repeated hydration, and selected-source stability tests in tests/js/audio_session_routes.test.js
 
 ### Implementation for User Story 4
 
-- [ ] T036 [US4] Implement selected logical source persistence and storage-unavailable fallback using localStorage in static/capabilities/audio-session.js
-- [ ] T037 [US4] Implement channelSummary and requiredChannelShape compatibility helpers that return incompatible without changing selected source in static/capabilities/audio-session.js
-- [ ] T038 [US4] Implement shared open input sessions with requester reference tracking and provider close after the last requester releases in static/capabilities/audio-session.js
-- [ ] T039 [US4] Preserve selected input across startSession, stopSession, and song switching without tying selection to playback transport in static/capabilities/audio-session.js
-- [ ] T040 [US4] Make repeated provider hydration idempotent by logicalSourceKey with updated lastSeenAt and availability metadata in static/capabilities/audio-session.js
-- [ ] T041 [US4] Validate the reload, 1-second restore/reporting target, rehydration, song-switching, shared requester, and channel-shape scenarios from specs/006-audio-input-domain/quickstart.md using tests/js/audio_session_input.test.js and tests/js/audio_session_host.test.js
+- [X] T036 [US4] Implement selected logical source persistence and storage-unavailable fallback using localStorage in static/capabilities/audio-session.js
+- [X] T037 [US4] Implement channelSummary and requiredChannelShape compatibility helpers that return incompatible without changing selected source in static/capabilities/audio-session.js
+- [X] T038 [US4] Implement shared open input sessions with requester reference tracking and provider close after the last requester releases in static/capabilities/audio-session.js
+- [X] T039 [US4] Preserve selected input across startSession, stopSession, and song switching without tying selection to playback transport in static/capabilities/audio-session.js
+- [X] T040 [US4] Make repeated provider hydration idempotent by logicalSourceKey with updated lastSeenAt and availability metadata in static/capabilities/audio-session.js
+- [X] T041 [US4] Validate the reload, 1-second restore/reporting target, rehydration, song-switching, shared requester, and channel-shape scenarios from specs/006-audio-input-domain/quickstart.md using tests/js/audio_session_input.test.js and tests/js/audio_session_host.test.js
 
 **Checkpoint**: User Story 4 is independently functional; downstream domains can rely on stable selected input state and shared open-session lifecycle.
 
@@ -142,13 +142,13 @@
 
 **Purpose**: Final documentation, validation, and cleanup across all stories.
 
-- [ ] T042 [P] Update implementation-specific validation commands and manual scenarios in specs/006-audio-input-domain/quickstart.md
-- [ ] T043 [P] Update audio-input roadmap status and removal gates after implementation in docs/capability-roadmap.md
-- [ ] T044 [P] Add changelog entry for the audio-input control-plane migration in CHANGELOG.md
-- [ ] T045 Run JavaScript syntax checks for static/capabilities.js, static/capabilities/audio-session.js, and plugins/capability_inspector/screen.js using specs/006-audio-input-domain/quickstart.md
-- [ ] T046 Run focused Node tests for tests/js/audio_session_input.test.js, tests/js/audio_session_compat.test.js, tests/js/audio_session_host.test.js, tests/js/audio_session_routes.test.js, and tests/js/capability_inspector_render.test.js
-- [ ] T047 Run diagnostics and browser validation from specs/006-audio-input-domain/quickstart.md, including pytest tests/test_diagnostics_bundle.py and tests/browser/check-errors.spec.ts when diagnostics or visible UI changed
-- [ ] T048 Verify implementation and documentation remain within the non-goals for note scoring, monitoring DSP, recording capture, audio effects, playback transport, plugin installation, and backend source services in specs/006-audio-input-domain/spec.md and docs/capability-domains.md
+- [X] T042 [P] Update implementation-specific validation commands and manual scenarios in specs/006-audio-input-domain/quickstart.md
+- [X] T043 [P] Update audio-input roadmap status and removal gates after implementation in docs/capability-roadmap.md
+- [X] T044 [P] Add changelog entry for the audio-input control-plane migration in CHANGELOG.md
+- [X] T045 Run JavaScript syntax checks for static/capabilities.js, static/capabilities/audio-session.js, and plugins/capability_inspector/screen.js using specs/006-audio-input-domain/quickstart.md
+- [X] T046 Run focused Node tests for tests/js/audio_session_input.test.js, tests/js/audio_session_compat.test.js, tests/js/audio_session_host.test.js, tests/js/audio_session_routes.test.js, and tests/js/capability_inspector_render.test.js
+- [X] T047 Run diagnostics and browser validation from specs/006-audio-input-domain/quickstart.md, including pytest tests/test_diagnostics_bundle.py and tests/browser/check-errors.spec.ts when diagnostics or visible UI changed
+- [X] T048 Verify implementation and documentation remain within the non-goals for note scoring, monitoring DSP, recording capture, audio effects, playback transport, plugin installation, backend source services in specs/006-audio-input-domain/spec.md and docs/capability-domains.md
 
 ---
 

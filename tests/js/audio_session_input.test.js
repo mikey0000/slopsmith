@@ -1,38 +1,175 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadAudioSession } = require('./audio_session_test_harness');
+const { loadAudioSession, captureEvents, makeInputProvider } = require('./audio_session_test_harness');
 
-test('audio-input registration selection and snapshots pseudonymize source identity', async () => {
+async function registerSource(api, payload = {}) {
+    return api.dispatch({
+        capability: 'audio-input',
+        command: 'register-source',
+        source: payload.providerId || 'test',
+        payload: {
+            sourceId: 'source-raw-id-12345',
+            logicalSourceKey: 'test:instrument:primary',
+            providerId: 'test_provider',
+            kind: 'instrument',
+            safeLabel: 'Input 1',
+            channelSummary: { channelCount: 2, channelShape: 'stereo', supports: ['mono', 'stereo'] },
+            operations: ['source.open', 'source.close'],
+            operationHandlers: {
+                'source.open': () => ({ outcome: 'handled', status: 'open', mediaStream: { secret: true } }),
+                'source.close': () => ({ outcome: 'handled', status: 'closed', nativeHandle: { secret: true } }),
+            },
+            ...payload,
+        },
+    });
+}
+
+test('audio-input requires sourceId providerId and logicalSourceKey', async () => {
     const window = loadAudioSession();
     const api = window.slopsmith.capabilities;
 
-    const registered = await api.dispatch({
-        capability: 'audio-input',
-        command: 'register-source',
-        source: 'note_detect',
-        payload: { sourceId: 'device-raw-id-123', providerId: 'note_detect', label: 'Scarlett 2i2 Serial 9876', kind: 'instrument', channelCount: 2 },
-    });
-    const selected = await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'note_detect', payload: { sourceId: 'device-raw-id-123' } });
+    const missingSource = await api.dispatch({ capability: 'audio-input', command: 'register-source', source: 'test', payload: { providerId: 'test', logicalSourceKey: 'test:key' } });
+    const missingProvider = await api.dispatch({ capability: 'audio-input', command: 'register-source', source: 'test', payload: { sourceId: 'source-1', logicalSourceKey: 'test:key' } });
+    const missingLogical = await api.dispatch({ capability: 'audio-input', command: 'register-source', source: 'test', payload: { sourceId: 'source-1', providerId: 'test' } });
+    const incompatible = await api.dispatch({ capability: 'audio-input', command: 'register-source', source: 'test', payload: { sourceId: 'source-1', providerId: 'test', logicalSourceKey: 'test:key', version: 99 } });
+
+    assert.equal(missingSource.outcome, 'failed');
+    assert.equal(missingProvider.outcome, 'failed');
+    assert.equal(missingLogical.outcome, 'failed');
+    assert.equal(incompatible.outcome, 'incompatible-version');
+});
+
+test('audio-input registration list inspect select and snapshots pseudonymize source identity', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+    const registeredEvents = captureEvents(window, 'audio-input:source-registered');
+    const selectedEvents = captureEvents(window, 'audio-input:source-selected');
+
+    const registered = await registerSource(api, { label: 'Scarlett 2i2 Serial 987654' });
+    const listed = await api.dispatch({ capability: 'audio-input', command: 'list-sources', source: 'note_detect' });
+    const inspected = await api.dispatch({ capability: 'audio-input', command: 'inspect', source: 'note_detect' });
+    const selected = await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'note_detect', payload: { logicalSourceKey: 'test:instrument:primary' } });
     const missing = await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'note_detect', payload: { sourceId: 'missing-device' } });
 
     assert.equal(registered.status, 'applied');
+    assert.equal(listed.payload.sources.length, 1);
+    assert.equal(inspected.payload.totalSources, 1);
     assert.equal(selected.status, 'applied');
+    assert.equal(selected.payload.logicalSourceKey, 'test:instrument:primary');
     assert.equal(missing.outcome, 'degraded');
     assert.match(registered.payload.sourceId, /^source-\d+$/);
     assert.match(selected.payload.sourceId, /^source-\d+$/);
+    assert.equal(registeredEvents.length, 1);
+    assert.equal(selectedEvents.length, 1);
 
     const encoded = JSON.stringify(window.slopsmith.audioSession.snapshot().domains['audio-input']);
-    assert.equal(encoded.includes('device-raw-id-123'), false);
+    assert.equal(encoded.includes('source-raw-id-12345'), false);
     assert.equal(encoded.includes('Scarlett'), false);
+    assert.equal(encoded.includes('987654'), false);
 });
 
-test('audio-input rejects incompatible and invalid source registrations', async () => {
+test('inspect list and select do not call provider enumeration or open handlers', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+    const provider = makeInputProvider({ providerId: 'note_detect', logicalSourceKey: 'note_detect:instrument:primary' });
+
+    await registerSource(api, provider.source);
+    await api.dispatch({ capability: 'audio-input', command: 'inspect', source: 'test' });
+    await api.dispatch({ capability: 'audio-input', command: 'list-sources', source: 'test' });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'test', payload: { logicalSourceKey: 'note_detect:instrument:primary' } });
+
+    assert.deepEqual(provider.calls, []);
+});
+
+test('open-source and close-source record outcomes events and no live handles', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+    const openedEvents = captureEvents(window, 'audio-input:source-opened');
+    const closedEvents = captureEvents(window, 'audio-input:source-closed');
+    const degradedEvents = captureEvents(window, 'audio-input:source-open-degraded');
+    const deniedEvents = captureEvents(window, 'audio-input:permission-denied');
+
+    await registerSource(api);
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'test:instrument:primary' } });
+    const open = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect', requiredChannelShape: 'mono', purpose: 'note-detection' } });
+    const close = await api.dispatch({ capability: 'audio-input', command: 'close-source', source: 'note_detect', payload: { requesterId: 'note_detect', openSessionId: open.payload.openSessionId } });
+
+    assert.equal(open.outcome, 'handled');
+    assert.equal(open.payload.state, 'open');
+    assert.equal(close.outcome, 'handled');
+    assert.equal(close.payload.state, 'closed');
+    assert.equal(openedEvents.length, 1);
+    assert.equal(closedEvents.length, 1);
+
+    await registerSource(api, { sourceId: 'denied-source', logicalSourceKey: 'test:denied', availability: 'denied', reason: 'permission denied token=abc' });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'test:denied' } });
+    const denied = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect' } });
+    assert.equal(denied.outcome, 'denied');
+    assert.equal(deniedEvents.length, 1);
+
+    await registerSource(api, { sourceId: 'mono-only', logicalSourceKey: 'test:mono', channelSummary: { channelCount: 1, channelShape: 'mono', supports: ['mono'] } });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'test:mono' } });
+    const incompatible = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect', requiredChannelShape: 'stereo' } });
+    assert.equal(incompatible.outcome, 'degraded');
+    assert.equal(incompatible.payload.state, 'incompatible');
+    assert.equal(degradedEvents.length >= 1, true);
+
+    const encoded = JSON.stringify(window.slopsmith.audioSession.snapshot());
+    assert.equal(encoded.includes('mediaStream'), false);
+    assert.equal(encoded.includes('nativeHandle'), false);
+    assert.equal(encoded.includes('token=abc'), false);
+});
+
+test('open-source reports no-owner no-handler unsupported failed and malformed provider data distinctly', async () => {
     const window = loadAudioSession();
     const api = window.slopsmith.capabilities;
 
-    const incompatible = await api.dispatch({ capability: 'audio-input', command: 'register-source', source: 'test', payload: { sourceId: 'mic', version: 99 } });
-    const invalid = await api.dispatch({ capability: 'audio-input', command: 'register-source', source: 'test', payload: { providerId: 'test' } });
+    const noOwner = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect' } });
+    assert.equal(noOwner.outcome, 'no-owner');
 
-    assert.equal(incompatible.outcome, 'incompatible-version');
-    assert.equal(invalid.outcome, 'failed');
+    await registerSource(api, { sourceId: 'no-open', logicalSourceKey: 'test:no-open', providerId: 'no_open_provider', operations: [], operationHandlers: {} });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'test:no-open' } });
+    const unsupported = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect' } });
+    assert.equal(unsupported.outcome, 'unsupported-command');
+
+    await registerSource(api, { sourceId: 'no-handler', logicalSourceKey: 'test:no-handler', providerId: 'no_handler_provider', operations: ['source.open'], operationHandlers: {} });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'test:no-handler' } });
+    const noHandler = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect' } });
+    assert.equal(noHandler.outcome, 'no-handler');
+
+    await registerSource(api, { sourceId: 'failed', logicalSourceKey: 'test:failed', providerId: 'failed_provider', operationHandlers: { 'source.open': () => { throw new Error('failed near /Users/example/source'); } } });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'test:failed' } });
+    const failed = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect' } });
+    assert.equal(failed.outcome, 'failed');
+
+    await registerSource(api, { sourceId: 'malformed', logicalSourceKey: 'test:malformed', providerId: 'malformed_provider', operationHandlers: { 'source.open': () => 'ok' } });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'test:malformed' } });
+    const malformed = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect' } });
+    assert.equal(malformed.outcome, 'handled');
+
+    const outcomes = window.slopsmith.audioSession.snapshot().recentOutcomes.filter(outcome => outcome.domain === 'audio-input');
+    assert.equal(outcomes.some(outcome => outcome.status === 'no-owner' || outcome.outcome === 'no-owner'), true);
+    assert.equal(outcomes.some(outcome => outcome.outcome === 'unsupported-command'), true);
+    assert.equal(outcomes.some(outcome => outcome.outcome === 'no-handler'), true);
+    assert.equal(outcomes.some(outcome => outcome.outcome === 'failed'), true);
+});
+
+test('selected source persistence restore and storage-unavailable fallback are stable', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+
+    await registerSource(api, { sourceId: 'persisted-source', logicalSourceKey: 'persisted:input' });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'persisted:input' } });
+    const afterStart = window.slopsmith.audioSession.startSession({ sessionId: 'main:next-song' });
+    assert.equal(afterStart.domains['audio-input'].selected.logicalSourceKey, 'persisted:input');
+    assert.equal(afterStart.domains['audio-input'].selected.restoreStatus, 'restored');
+
+    const noStorageWindow = loadAudioSession();
+    noStorageWindow.localStorage.setItem = () => { throw new Error('blocked'); };
+    const noStorageApi = noStorageWindow.slopsmith.capabilities;
+    await registerSource(noStorageApi, { sourceId: 'session-source', logicalSourceKey: 'session:input' });
+    await noStorageApi.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'session:input' } });
+    const noStorageSnapshot = noStorageWindow.slopsmith.audioSession.startSession({ sessionId: 'main:no-storage-song' });
+    assert.equal(noStorageSnapshot.domains['audio-input'].storageStatus, 'failed');
+    assert.equal(noStorageSnapshot.domains['audio-input'].selected.logicalSourceKey, 'session:input');
 });
