@@ -12,14 +12,21 @@
     const MAX_OUTCOMES = 100;
     const MAX_DOMAIN_ITEMS = 50;
     const FADER_OPERATION_TIMEOUT_MS = 2000;
+    const INPUT_OPERATION_TIMEOUT_MS = 2000;
+    const SELECTED_INPUT_STORAGE_KEY = 'slopsmith.audioInput.selectedLogicalSourceKey';
     const OWNER_ID = 'core.audio.session';
     const REQUIRED_MIX_KINDS = Object.freeze(['song', 'plugin', 'stem', 'monitoring', 'preview']);
     const MIX_KINDS = new Set([...REQUIRED_MIX_KINDS, 'analyser', 'other']);
-    const AVAILABILITY = new Set(['available', 'pending', 'unavailable', 'disabled', 'failed', 'incompatible']);
+    const AVAILABILITY = new Set(['available', 'pending', 'unavailable', 'disabled', 'denied', 'failed', 'incompatible', 'unknown']);
     const SOURCE_MODES = new Set(['native', 'compatibility', 'core']);
+    const INPUT_KINDS = new Set(['instrument', 'microphone', 'desktop', 'plugin', 'virtual', 'unknown']);
+    const CHANNEL_SHAPES = new Set(['mono', 'stereo', 'multi', 'unknown']);
+    const LIVE_HANDLE_KEYS = /(^|_)(stream|mediaStream|audioNode|node|nativeHandle|handle|buffer|buffers|sample|samples|waveform|rawLabel|deviceId|hardwareId|path|secret|token|password|apiKey)(_|$)/i;
 
     let sequence = 0;
     const knownMixParticipants = new Map();
+    const knownInputSources = new Map();
+    const knownInputProviders = new Map();
     let currentSession = _newSession({});
 
     function _now() { return new Date().toISOString(); }
@@ -67,6 +74,20 @@
         return SOURCE_MODES.has(normalized) ? normalized : fallback;
     }
 
+    function _inputKind(value) {
+        const normalized = _string(value, 'unknown');
+        return INPUT_KINDS.has(normalized) ? normalized : 'unknown';
+    }
+
+    function _channelShape(value, fallback = 'unknown') {
+        const normalized = _string(value, fallback);
+        return CHANNEL_SHAPES.has(normalized) ? normalized : fallback;
+    }
+
+    function _requesterId(value, fallback = 'unknown') {
+        return _string(value, fallback).replace(/[^A-Za-z0-9_.:-]+/g, '-').slice(0, 80) || fallback;
+    }
+
     function _redactString(value) {
         // Redact absolute paths (macOS, Linux/Docker home & root, Windows). Spaces
         // are allowed because song files/paths routinely contain them, but matching
@@ -83,10 +104,80 @@
         return _redactString(value).replace(/\s+/g, ' ').slice(0, 240);
     }
 
+    function _storageStatus() {
+        try {
+            if (!window.localStorage || typeof window.localStorage.getItem !== 'function') return 'unavailable';
+            window.localStorage.getItem(SELECTED_INPUT_STORAGE_KEY);
+            return 'available';
+        } catch (_) {
+            return 'failed';
+        }
+    }
+
+    function _readSelectedLogicalSourceKey() {
+        try {
+            if (!window.localStorage || typeof window.localStorage.getItem !== 'function') return '';
+            return _string(window.localStorage.getItem(SELECTED_INPUT_STORAGE_KEY));
+        } catch (_) {
+            return '';
+        }
+    }
+
+    function _writeSelectedLogicalSourceKey(logicalSourceKey) {
+        try {
+            if (!window.localStorage || typeof window.localStorage.setItem !== 'function') return 'unavailable';
+            window.localStorage.setItem(SELECTED_INPUT_STORAGE_KEY, _string(logicalSourceKey));
+            return 'available';
+        } catch (_) {
+            return 'failed';
+        }
+    }
+
+    function _storedSelectedInput() {
+        const logicalSourceKey = _readSelectedLogicalSourceKey();
+        if (!logicalSourceKey) return null;
+        return {
+            logicalSourceKey,
+            sourceId: '',
+            providerId: '',
+            availability: 'unavailable',
+            restored: true,
+            restoreStatus: 'missing-provider',
+            selectedAt: '',
+            lastSelectedAt: '',
+            lastRestoredAt: _now(),
+        };
+    }
+
     function _clone(value) {
         if (value == null || typeof value !== 'object') return value;
         try { return JSON.parse(JSON.stringify(value)); }
         catch (_) { return null; }
+    }
+
+    function _safeInputValue(value, depth = 0) {
+        if (typeof value === 'string') return _boundedReason(value);
+        if (value == null || typeof value === 'number' || typeof value === 'boolean') return value;
+        if (depth > 6) return '[truncated]';
+        if (Array.isArray(value)) return value.slice(0, 20).map(item => _safeInputValue(item, depth + 1));
+        if (typeof value === 'object') {
+            const out = {};
+            for (const [key, item] of Object.entries(value).slice(0, 30)) {
+                if (LIVE_HANDLE_KEYS.test(key)) continue;
+                if (typeof item === 'function') continue;
+                out[key] = _safeInputValue(item, depth + 1);
+            }
+            return out;
+        }
+        return '';
+    }
+
+    function _safeInputLabel(source, fallback) {
+        const explicit = _string(source.safeLabel || source.displayLabel || source.labelPseudonym || source.label || source.name, fallback);
+        const redacted = _boundedReason(explicit).slice(0, 80);
+        const suspicious = redacted !== explicit || /\b(serial|hardware|device|token|secret|password|api[_-]?key)\b/i.test(redacted) || /\d{4,}/.test(redacted);
+        if (suspicious && source.labelSafe !== true && !source.safeLabel && !source.displayLabel && !source.labelPseudonym) return fallback;
+        return redacted || fallback;
     }
 
     function _newSession(options) {
@@ -100,7 +191,11 @@
             routeState: _normalizeRoute(source.routeState || source.route || {}),
             analyserState: _normalizeAnalyser(source.analyserState || source.analyser || {}),
             mixParticipants: new Map(),
+            inputProviders: new Map(),
             inputSources: new Map(),
+            selectedInput: _storedSelectedInput(),
+            openInputSessions: new Map(),
+            storageStatus: _storageStatus(),
             monitoringSessions: new Map(),
             stemOwner: null,
             stemClaims: new Map(),
@@ -256,15 +351,226 @@
     function _normalizeSource(spec) {
         const source = _plainObject(spec);
         const sourceId = _string(source.sourceId || source.id);
-        if (!sourceId) return null;
+        const providerId = _string(source.providerId || source.participantId);
+        const logicalSourceKey = _string(source.logicalSourceKey || source.logicalKey || source.sourceKey);
+        if (!sourceId || !providerId || !logicalSourceKey) return null;
+        const channelSummary = _normalizeChannelSummary(source.channelSummary || source.channel || source);
+        const now = _now();
+        const compatibilitySource = _string(source.compatibilitySource || source.legacySurface, '');
+        const sourceMode = _sourceMode(source.sourceMode, compatibilitySource ? 'compatibility' : 'native');
         return {
             sourceId,
-            providerId: _string(source.providerId || source.participantId, 'core.audio.input'),
-            kind: _string(source.kind, 'unknown'),
-            channelCount: _number(source.channelCount, null),
-            availability: _string(source.availability, 'unknown'),
+            logicalSourceKey,
+            providerId,
+            ownerPluginId: _string(source.ownerPluginId || source.pluginId || providerId, providerId),
+            kind: _inputKind(source.kind),
+            label: _safeInputLabel(source, _string(source.diagnosticsPseudonym || source.pseudonym, 'Input source')),
+            channelSummary,
+            channelCount: channelSummary.channelCount,
+            availability: _availability(source.availability, source.disabled ? 'disabled' : 'available'),
             selected: source.selected === true,
-            diagnosticsPseudonym: _string(source.diagnosticsPseudonym || source.deviceId || source.label || source.name || sourceId, sourceId),
+            sourceMode,
+            compatibilitySource,
+            supersededBy: _string(source.supersededBy, ''),
+            reason: _boundedReason(source.reason || source.failureReason || source.unavailableReason),
+            operations: _strings(source.operations || source.providerOperations),
+            diagnosticsPseudonym: _string(source.diagnosticsPseudonym || source.pseudonym || sourceId, sourceId),
+            registeredAt: _string(source.registeredAt, now),
+            lastSeenAt: now,
+            lastChangedAt: _string(source.lastChangedAt, now),
+        };
+    }
+
+    function _normalizeChannelSummary(value) {
+        const source = _plainObject(value);
+        const count = _number(source.channelCount ?? source.channels, null);
+        const inferred = count === 1 ? 'mono' : (count === 2 ? 'stereo' : (count && count > 2 ? 'multi' : 'unknown'));
+        const shape = _channelShape(source.channelShape || source.shape, inferred);
+        const supports = _strings(source.supports || source.supportedShapes).map(item => _channelShape(item, '')).filter(Boolean);
+        return {
+            channelCount: count,
+            channelShape: shape,
+            supports: supports.length ? Array.from(new Set(supports)) : (shape !== 'unknown' ? [shape] : []),
+            defaultShape: _channelShape(source.defaultShape, shape),
+            reason: _boundedReason(source.reason),
+        };
+    }
+
+    function _normalizeInputProvider(source, input) {
+        const providerId = input.providerId;
+        const existing = currentSession.inputProviders.get(providerId) || knownInputProviders.get(providerId) || {};
+        const operationHandlers = { ...(existing.operationHandlers || {}), ..._normalizeOperationHandlers(source) };
+        const operations = Array.from(new Set([...(existing.operations || []), ...input.operations, ...Object.keys(operationHandlers)]));
+        const provider = {
+            providerId,
+            ownerPluginId: _string(source.ownerPluginId || source.pluginId || existing.ownerPluginId || input.ownerPluginId, input.ownerPluginId),
+            label: _safeInputLabel(source, _string(existing.label || providerId, providerId)),
+            sourceMode: input.sourceMode,
+            operations,
+            operationHandlers,
+            availability: _availability(source.providerAvailability || source.availability || existing.availability, 'available'),
+            version: _number(source.version || existing.version, 1),
+            registeredAt: existing.registeredAt || _now(),
+            lastSeenAt: _now(),
+        };
+        knownInputProviders.set(providerId, provider);
+        currentSession.inputProviders.set(providerId, provider);
+        return provider;
+    }
+
+    function _inputSourcePriority(source) {
+        if (source.sourceMode === 'core') return 0;
+        if (source.sourceMode === 'native') return 1;
+        return 2;
+    }
+
+    function _inputSourceAvailabilityRank(source) {
+        return source.availability === 'available' ? 0 : (source.availability === 'pending' ? 1 : 2);
+    }
+
+    function _sourceRecordKey(source) {
+        return `${source.providerId}:${source.sourceMode}:${source.logicalSourceKey}`;
+    }
+
+    function _findInputSource(query = {}) {
+        const source = _plainObject(query);
+        const sourceId = _string(source.sourceId || source.id);
+        const logicalSourceKey = _string(source.logicalSourceKey || source.logicalKey || source.sourceKey);
+        if (sourceId && currentSession.inputSources.has(sourceId)) return currentSession.inputSources.get(sourceId);
+        const matches = Array.from(currentSession.inputSources.values()).filter(item => item.logicalSourceKey === logicalSourceKey);
+        if (!matches.length) return null;
+        matches.sort((a, b) => _inputSourcePriority(a) - _inputSourcePriority(b) || _inputSourceAvailabilityRank(a) - _inputSourceAvailabilityRank(b) || a.providerId.localeCompare(b.providerId) || a.sourceId.localeCompare(b.sourceId));
+        return matches[0];
+    }
+
+    function _visibleInputSources() {
+        _refreshInputDuplicateSuppression();
+        return Array.from(currentSession.inputSources.values())
+            .filter(source => !source.supersededBy)
+            .sort((a, b) => _inputSourcePriority(a) - _inputSourcePriority(b) || a.label.localeCompare(b.label) || a.providerId.localeCompare(b.providerId));
+    }
+
+    function _refreshInputDuplicateSuppression() {
+        const groups = new Map();
+        for (const source of currentSession.inputSources.values()) {
+            source.supersededBy = '';
+            const list = groups.get(source.logicalSourceKey) || [];
+            list.push(source);
+            groups.set(source.logicalSourceKey, list);
+        }
+        for (const list of groups.values()) {
+            if (list.length < 2) continue;
+            list.sort((a, b) => _inputSourcePriority(a) - _inputSourcePriority(b) || _inputSourceAvailabilityRank(a) - _inputSourceAvailabilityRank(b) || a.providerId.localeCompare(b.providerId) || a.sourceId.localeCompare(b.sourceId));
+            const winner = list[0];
+            for (const loser of list.slice(1)) {
+                loser.supersededBy = winner.sourceId;
+            }
+        }
+        _syncSelectedInput();
+    }
+
+    function _recordInputDuplicateSuppression() {
+        for (const source of currentSession.inputSources.values()) {
+            if (!source.supersededBy || source.sourceMode !== 'compatibility') continue;
+            recordBridgeHit({
+                domain: 'audio-input',
+                bridgeId: 'audio-input.legacy-source',
+                legacySurface: source.compatibilitySource || 'plugin/browser input source handoff',
+                participantId: source.providerId,
+                logicalSourceKey: source.logicalSourceKey,
+                outcome: 'overridden',
+                status: 'overshadowed',
+                reason: `Native source owns logical source ${source.logicalSourceKey}`,
+            });
+        }
+    }
+
+    function _syncSelectedInput() {
+        const selected = currentSession.selectedInput;
+        if (!selected || !selected.logicalSourceKey) {
+            for (const source of currentSession.inputSources.values()) source.selected = false;
+            return null;
+        }
+        const source = _findInputSource({ logicalSourceKey: selected.logicalSourceKey });
+        for (const item of currentSession.inputSources.values()) item.selected = item.logicalSourceKey === selected.logicalSourceKey && item.sourceId === (source && source.sourceId);
+        if (source) {
+            selected.sourceId = source.sourceId;
+            selected.providerId = source.providerId;
+            selected.availability = source.availability;
+            selected.restoreStatus = source.availability === 'available' ? (selected.restored ? 'restored' : 'available') : source.availability;
+            if (selected.restored && !selected.lastRestoredAt) selected.lastRestoredAt = _now();
+        } else {
+            selected.sourceId = '';
+            selected.providerId = '';
+            selected.availability = 'unavailable';
+            selected.restoreStatus = selected.restored ? 'missing-provider' : 'unavailable';
+        }
+        return selected;
+    }
+
+    function _makeSelectedInput(source, requester) {
+        const now = _now();
+        return {
+            logicalSourceKey: source.logicalSourceKey,
+            sourceId: source.sourceId,
+            providerId: source.providerId,
+            availability: source.availability,
+            restored: false,
+            restoreStatus: source.availability === 'available' ? 'available' : source.availability,
+            selectedAt: now,
+            lastSelectedAt: now,
+            lastRestoredAt: '',
+            requesterId: _requesterId(requester),
+        };
+    }
+
+    function _requiredChannelShape(value) {
+        const source = _plainObject(value);
+        return _channelShape(source.requiredChannelShape || source.channelShape || source.shape || value, 'unknown');
+    }
+
+    function _channelCompatible(channelSummary, requiredChannelShape) {
+        const required = _channelShape(requiredChannelShape, 'unknown');
+        if (required === 'unknown') return { ok: true, channelShape: _channelShape(channelSummary && channelSummary.defaultShape, _channelShape(channelSummary && channelSummary.channelShape, 'unknown')) };
+        const summary = _plainObject(channelSummary);
+        const supports = Array.isArray(summary.supports) ? summary.supports.map(item => _channelShape(item, '')).filter(Boolean) : [];
+        const shape = _channelShape(summary.channelShape, 'unknown');
+        const count = _number(summary.channelCount, null);
+        const compatible = supports.includes(required) || shape === required || (required === 'mono' && count && count >= 1) || (required === 'stereo' && count && count >= 2) || (required === 'multi' && count && count > 2);
+        return { ok: compatible, channelShape: required };
+    }
+
+    function _openSessionKey(logicalSourceKey, channelShape) {
+        return `${_string(logicalSourceKey)}::${_channelShape(channelShape, 'unknown')}`;
+    }
+
+    function _requesterRef(requesterId, purpose) {
+        return { requesterId: _requesterId(requesterId), purpose: _boundedReason(purpose).slice(0, 80), openedAt: _now() };
+    }
+
+    function _withInputTimeout(promise, operation) {
+        let timer = null;
+        const timeout = new Promise((_, reject) => {
+            timer = setTimeout(() => {
+                const err = new Error(`${operation} timed out after ${INPUT_OPERATION_TIMEOUT_MS}ms`);
+                err.timedOut = true;
+                reject(err);
+            }, INPUT_OPERATION_TIMEOUT_MS);
+        });
+        return Promise.race([Promise.resolve(promise), timeout]).finally(() => { if (timer !== null) clearTimeout(timer); });
+    }
+
+    function _unsupportedCommand(reason, payload) { return { outcome: 'unsupported-command', reason, payload }; }
+
+    function _providerOutcome(raw, fallbackPayload = {}) {
+        const source = _plainObject(raw);
+        const outcome = _string(source.outcome, 'handled');
+        const payload = _safeInputValue(source.payload || source.session || source.summary || source, 0) || fallbackPayload;
+        return {
+            outcome: ['handled', 'denied', 'degraded', 'failed', 'no-owner', 'no-handler', 'unsupported-command', 'incompatible-version', 'overridden'].includes(outcome) ? outcome : 'handled',
+            status: _string(source.status || source.state, ''),
+            reason: _boundedReason(source.reason || source.error || source.message),
+            payload,
         };
     }
 
@@ -275,6 +581,11 @@
             domain: DOMAINS.includes(source.domain) ? source.domain : 'audio-mix',
             operation: _string(source.operation || source.command || source.event, 'inspect'),
             participantId: _string(source.participantId || source.ownerId || source.requester, ''),
+            providerId: _string(source.providerId, ''),
+            sourceId: _string(source.sourceId, ''),
+            logicalSourceKey: _string(source.logicalSourceKey, ''),
+            requesterId: _string(source.requesterId, ''),
+            openSessionId: _string(source.openSessionId, ''),
             faderId: _string(source.faderId, ''),
             bridgeId: _string(source.bridgeId, ''),
             outcome,
@@ -286,6 +597,16 @@
         while (currentSession.outcomes.length > MAX_OUTCOMES) currentSession.outcomes.shift();
         currentSession.updatedAt = _now();
         return record;
+    }
+
+    function _redactedOutcome(outcome, pseudonymize) {
+        const clone = _clone(outcome) || {};
+        if (clone.domain === 'audio-input') {
+            if (clone.sourceId) clone.sourceId = pseudonymize(clone.sourceId, 'source');
+            if (clone.openSessionId) clone.openSessionId = pseudonymize(clone.openSessionId, 'input-open');
+        }
+        if (clone.reason) clone.reason = _boundedReason(clone.reason);
+        return clone;
     }
 
     function _handled(payload) { return { outcome: 'handled', payload }; }
@@ -480,15 +801,27 @@
     }
 
     function startSession(options = {}) {
+        const previousSelectedInput = currentSession && currentSession.selectedInput ? _clone(currentSession.selectedInput) : null;
+        const previousStorageStatus = currentSession && currentSession.storageStatus;
         currentSession = _newSession({ ...options, state: 'active' });
+        if (!currentSession.selectedInput && previousSelectedInput) currentSession.selectedInput = previousSelectedInput;
+        if (previousStorageStatus === 'failed') currentSession.storageStatus = 'failed';
         for (const participant of knownMixParticipants.values()) {
             const attached = { ...participant, lastSeenAt: _now() };
             if (attached.availability === 'pending') attached.availability = 'available';
             if (attached.fader && attached.fader.availability === 'pending') attached.fader.availability = 'available';
             currentSession.mixParticipants.set(attached.participantId, attached);
         }
+        for (const provider of knownInputProviders.values()) {
+            currentSession.inputProviders.set(provider.providerId, { ...provider, lastSeenAt: _now() });
+        }
+        for (const source of knownInputSources.values()) {
+            currentSession.inputSources.set(source.sourceId, { ...source, lastSeenAt: _now(), selected: false });
+        }
         _refreshDuplicateSuppression();
+        _refreshInputDuplicateSuppression();
         _recordOutcome({ domain: 'audio-mix', operation: 'session.start', participantId: OWNER_ID, outcome: 'handled' });
+        _recordOutcome({ domain: 'audio-input', operation: 'session.start', participantId: OWNER_ID, outcome: 'handled', status: currentSession.selectedInput ? currentSession.selectedInput.restoreStatus : 'not-selected' });
         _touch();
         return snapshot();
     }
@@ -574,74 +907,306 @@
         const source = _plainObject(spec);
         if (source.incompatible || (source.version && Number(source.version) !== 1)) {
             const result = _incompatible('Input source requires audio-session contract version 1');
-            _recordOutcome({ domain: 'audio-input', operation: 'register-source', participantId: source.providerId, outcome: result.outcome, reason: result.reason });
+            _recordOutcome({ domain: 'audio-input', operation: 'register-source', participantId: source.providerId, providerId: source.providerId, outcome: result.outcome, reason: result.reason });
             return result;
         }
         const input = _normalizeSource(source);
         if (!input) {
-            const result = _failed('Input source registration requires sourceId');
+            const result = _failed('Input source registration requires sourceId, providerId, and logicalSourceKey');
             _recordOutcome({ domain: 'audio-input', operation: 'register-source', outcome: result.outcome, reason: result.reason });
             return result;
         }
+        const provider = _normalizeInputProvider(source, input);
+        const existingByRecord = Array.from(currentSession.inputSources.values()).find(item => _sourceRecordKey(item) === _sourceRecordKey(input));
+        const existing = currentSession.inputSources.get(input.sourceId) || existingByRecord || null;
+        const previousAvailability = existing && existing.availability;
+        if (existing && existing.sourceId !== input.sourceId) {
+            currentSession.inputSources.delete(existing.sourceId);
+            knownInputSources.delete(existing.sourceId);
+        }
+        if (existing) {
+            input.registeredAt = existing.registeredAt;
+            input.selected = existing.selected;
+        }
         currentSession.inputSources.set(input.sourceId, input);
-        _recordOutcome({ domain: 'audio-input', operation: 'register-source', participantId: input.providerId, outcome: 'handled', status: input.availability });
-        // Per-bundle pseudonym (spec FR-011/SC-005: not stable across exports). One
-        // pseudonymizer per call so the event and return agree within this call;
-        // clone the return before dispatching the (mutable) event payload so a
-        // subscriber can't alter the caller's copy.
+        knownInputSources.set(input.sourceId, input);
+        _refreshInputDuplicateSuppression();
+        _recordInputDuplicateSuppression();
         const pseudonymize = _newPseudonymizer();
-        const redacted = _redactedSource(input, pseudonymize);
-        const returned = _clone(redacted);
-        capabilities.emitEvent('audio-input', 'source-registered', redacted);
+        const summary = _redactedSource(input, pseudonymize);
+        const returned = _clone(summary);
+        _recordOutcome({ domain: 'audio-input', operation: 'register-source', participantId: input.providerId, providerId: provider.providerId, sourceId: input.sourceId, logicalSourceKey: input.logicalSourceKey, outcome: 'handled', status: input.availability });
+        capabilities.emitEvent('audio-input', 'source-registered', summary);
+        if (previousAvailability && previousAvailability !== input.availability) capabilities.emitEvent('audio-input', 'source-availability-changed', summary);
         _touch();
         return _handled(returned);
     }
 
-    function unregisterInputSource(sourceId) {
-        const id = _string(sourceId);
-        const existing = currentSession.inputSources.get(id);
-        // The accumulated outcome record is attributed to the domain (not a source
-        // pseudonym) so recentOutcomes never carries the raw id and distinct
-        // removals don't collapse to the same per-bundle pseudonym within a
-        // snapshot. The per-call pseudonym below is only for the ephemeral event
-        // and return payloads (per-bundle, not stable across exports per spec).
+    function unregisterInputSource(query) {
+        const payload = typeof query === 'string' ? { sourceId: query } : _plainObject(query);
+        const source = _findInputSource(payload);
+        const id = source ? source.sourceId : _string(payload.sourceId || payload.id || payload.logicalSourceKey);
+        const removed = source ? currentSession.inputSources.delete(source.sourceId) : false;
+        if (source) knownInputSources.delete(source.sourceId);
+        const outcome = removed ? 'handled' : 'no-handler';
+        _refreshInputDuplicateSuppression();
+        _recordOutcome({ domain: 'audio-input', operation: 'unregister-source', participantId: source && source.providerId, providerId: source && source.providerId, sourceId: source && source.sourceId, logicalSourceKey: source && source.logicalSourceKey, outcome });
         const pseudonymize = _newPseudonymizer();
-        if (!existing) {
-            const pseudonym = pseudonymize(id, 'source');
-            _recordOutcome({ domain: 'audio-input', operation: 'unregister-source', participantId: 'core.audio.input', outcome: 'no-handler' });
-            _touch();
-            return _noHandler('Unknown input source', { sourceId: pseudonym, removed: false });
-        }
-        const pseudonym = pseudonymize(existing.sourceId, 'source');
-        currentSession.inputSources.delete(id);
-        _recordOutcome({ domain: 'audio-input', operation: 'unregister-source', participantId: 'core.audio.input', outcome: 'handled' });
-        capabilities.emitEvent('audio-input', 'source-removed', { sourceId: pseudonym });
+        const redacted = { sourceId: pseudonymize(id, 'source'), logicalSourceKey: source ? source.logicalSourceKey : '', providerId: source ? source.providerId : '', removed };
+        if (removed) capabilities.emitEvent('audio-input', 'source-removed', redacted);
         _touch();
-        return _handled({ sourceId: pseudonym, removed: true });
+        return removed ? _handled(_clone(redacted)) : _noHandler('Unknown input source', redacted);
     }
 
-    function selectInputSource(sourceId, requester = 'unknown') {
-        const id = _string(sourceId);
-        const selected = currentSession.inputSources.get(id);
+    function selectInputSource(query, requester = 'unknown') {
+        const payload = typeof query === 'string' ? { sourceId: query } : _plainObject(query);
+        const selected = _findInputSource(payload);
+        const requestedLogicalKey = _string(payload.logicalSourceKey || payload.logicalKey || payload.sourceKey);
+        const requestedSourceId = _string(payload.sourceId || payload.id);
+        const requestedKey = requestedLogicalKey || requestedSourceId;
         if (!selected) {
-            // Pseudonymize the missing id and keep it out of the reason string so the
-            // raw device id never reaches recentOutcomes / diagnostics bundles.
-            const pseudonym = _newPseudonymizer()(id, 'source');
-            const result = _degraded('Input source is unavailable', { sourceId: pseudonym, availability: 'unavailable' });
-            _recordOutcome({ domain: 'audio-input', operation: 'select-source', participantId: requester, outcome: result.outcome, status: 'unavailable', reason: result.reason });
+            const missingSourceId = requestedSourceId ? _newPseudonymizer()(requestedSourceId, 'source') : '';
+            const result = _degraded('Input source is unavailable', { logicalSourceKey: requestedLogicalKey, sourceId: missingSourceId, availability: 'unavailable' });
+            _recordOutcome({ domain: 'audio-input', operation: 'select-source', participantId: requester, requesterId: requester, logicalSourceKey: requestedLogicalKey, outcome: result.outcome, status: 'unavailable', reason: result.reason });
             return result;
         }
-        for (const source of currentSession.inputSources.values()) source.selected = source.sourceId === id;
-        _recordOutcome({ domain: 'audio-input', operation: 'select-source', participantId: requester, outcome: 'handled', status: selected.availability });
-        // Per-bundle pseudonym: one pseudonymizer per call shared by the event and
-        // the return; the return is a separate redacted clone so a subscriber can't
-        // mutate it.
-        const pseudonymize = _newPseudonymizer();
-        const eventSourceId = pseudonymize(selected.sourceId, 'source');
-        const returned = _clone(_redactedSource(selected, pseudonymize));
-        capabilities.emitEvent('audio-input', 'source-selected', { sourceId: eventSourceId, requester });
+        currentSession.selectedInput = _makeSelectedInput(selected, requester);
+        currentSession.storageStatus = _writeSelectedLogicalSourceKey(selected.logicalSourceKey);
+        _syncSelectedInput();
+        const summary = _redactedSelectedInput(currentSession.selectedInput, _newPseudonymizer());
+        _recordOutcome({ domain: 'audio-input', operation: 'select-source', participantId: requester, requesterId: requester, providerId: selected.providerId, sourceId: selected.sourceId, logicalSourceKey: selected.logicalSourceKey, outcome: 'handled', status: selected.availability });
+        capabilities.emitEvent('audio-input', 'source-selected', summary);
         _touch();
-        return _handled(returned);
+        return _handled(summary);
+    }
+
+    function listInputSources(payload = {}) {
+        const includeUnavailable = payload.includeUnavailable !== false;
+        const pseudonymize = _newPseudonymizer();
+        const sources = _visibleInputSources()
+            .filter(source => includeUnavailable || source.availability === 'available' || (currentSession.selectedInput && source.logicalSourceKey === currentSession.selectedInput.logicalSourceKey))
+            .map(source => _redactedSource(source, pseudonymize));
+        _recordOutcome({ domain: 'audio-input', operation: 'list-sources', participantId: OWNER_ID, outcome: 'handled', status: `${sources.length}` });
+        return _handled({ sources, selected: _redactedSelectedInput(_syncSelectedInput(), pseudonymize), timeoutMs: INPUT_OPERATION_TIMEOUT_MS });
+    }
+
+    function inspectInput(payload = {}) {
+        const snapshotData = snapshot().domains['audio-input'];
+        if (payload.sourceId || payload.logicalSourceKey) {
+            const match = snapshotData.sources.find(source => (payload.sourceId && source.sourceId === payload.sourceId) || (payload.logicalSourceKey && source.logicalSourceKey === payload.logicalSourceKey));
+            return _handled({ ...snapshotData, source: match || null });
+        }
+        return _handled(snapshotData);
+    }
+
+    async function enumerateInputSources(options = {}) {
+        const payload = _plainObject(options);
+        if (payload.explicit !== true && payload.userInitiated !== true) {
+            const result = _denied('Source enumeration requires an explicit user/provider request');
+            _recordOutcome({ domain: 'audio-input', operation: 'source.enumerate', participantId: payload.providerId || OWNER_ID, providerId: payload.providerId, outcome: result.outcome, reason: result.reason });
+            return result;
+        }
+        const providers = Array.from(currentSession.inputProviders.values()).filter(provider => !payload.providerId || provider.providerId === payload.providerId);
+        if (!providers.length) {
+            const result = _noOwner('No input provider is available for source enumeration');
+            _recordOutcome({ domain: 'audio-input', operation: 'source.enumerate', participantId: payload.providerId || OWNER_ID, providerId: payload.providerId, outcome: result.outcome, reason: result.reason });
+            return result;
+        }
+        const registered = [];
+        for (const provider of providers) {
+            const handler = provider.operationHandlers && provider.operationHandlers['source.enumerate'];
+            if (typeof handler !== 'function') continue;
+            try {
+                const raw = await _withInputTimeout(handler({ providerId: provider.providerId, explicit: true, requesterId: _requesterId(payload.requesterId || payload.requester, 'enumerate') }), 'source.enumerate');
+                const result = _providerOutcome(raw);
+                const list = Array.isArray(result.payload && result.payload.sources) ? result.payload.sources : [];
+                for (const item of list) {
+                    const response = registerInputSource({ ...item, providerId: item.providerId || provider.providerId, ownerPluginId: item.ownerPluginId || provider.ownerPluginId });
+                    if (response.outcome === 'handled') registered.push(response.payload);
+                }
+            } catch (err) {
+                const timedOut = !!(err && err.timedOut);
+                const reason = timedOut ? 'Source enumeration timed out' : _boundedReason(err && err.message ? err.message : String(err));
+                _recordOutcome({ domain: 'audio-input', operation: 'source.enumerate', participantId: provider.providerId, providerId: provider.providerId, outcome: 'failed', status: timedOut ? 'timeout' : 'failed', reason });
+                return _failed(reason, { providerId: provider.providerId, timedOut });
+            }
+        }
+        _recordOutcome({ domain: 'audio-input', operation: 'source.enumerate', participantId: payload.providerId || OWNER_ID, providerId: payload.providerId, outcome: 'handled', status: `${registered.length}` });
+        _touch();
+        return _handled({ sources: registered });
+    }
+
+    async function openInputSource(payload = {}, requester = 'unknown') {
+        const source = _plainObject(payload);
+        const requesterId = _requesterId(source.requesterId || requester, requester);
+        const selected = _findInputSource(source.logicalSourceKey || source.sourceId ? source : (currentSession.selectedInput || {}));
+        if (!currentSession.selectedInput && !selected) {
+            const result = _noOwner('No selected input source is available');
+            _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, outcome: result.outcome, status: 'not-selected', reason: result.reason });
+            capabilities.emitEvent('audio-input', 'source-open-degraded', { requesterId, state: 'unavailable', reason: result.reason });
+            return result;
+        }
+        if (!selected || (currentSession.selectedInput && source.logicalSourceKey && source.logicalSourceKey !== currentSession.selectedInput.logicalSourceKey)) {
+            const result = _degraded('Requested input source is not the selected source', { requesterId, logicalSourceKey: source.logicalSourceKey || '', state: 'unavailable' });
+            _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, logicalSourceKey: source.logicalSourceKey, outcome: result.outcome, status: 'unavailable', reason: result.reason });
+            capabilities.emitEvent('audio-input', 'source-open-degraded', result.payload);
+            return result;
+        }
+        if (selected.availability !== 'available') {
+            const result = selected.availability === 'denied' ? _denied(selected.reason || 'Input permission denied', _redactedSource(selected, _newPseudonymizer())) : _degraded(selected.reason || `Input source is ${selected.availability}`, _redactedSource(selected, _newPseudonymizer()));
+            _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, providerId: selected.providerId, sourceId: selected.sourceId, logicalSourceKey: selected.logicalSourceKey, outcome: result.outcome, status: selected.availability, reason: result.reason });
+            capabilities.emitEvent('audio-input', result.outcome === 'denied' ? 'permission-denied' : 'source-open-degraded', result.payload);
+            return result;
+        }
+        const requiredShape = _requiredChannelShape(source.requiredChannelShape || source.channelShape || source.channel);
+        const compatible = _channelCompatible(selected.channelSummary, requiredShape);
+        if (!compatible.ok) {
+            const session = _inputSessionSummary({ source: selected, requesterId, purpose: source.purpose, channelShape: compatible.channelShape, state: 'incompatible', reason: 'Selected source cannot satisfy requested channel shape' }, _newPseudonymizer());
+            const result = _degraded(session.reason, session);
+            _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, providerId: selected.providerId, sourceId: selected.sourceId, logicalSourceKey: selected.logicalSourceKey, outcome: result.outcome, status: 'incompatible', reason: result.reason });
+            capabilities.emitEvent('audio-input', 'source-open-degraded', session);
+            return result;
+        }
+        const channelShape = compatible.channelShape;
+        const key = _openSessionKey(selected.logicalSourceKey, channelShape);
+        const existing = currentSession.openInputSessions.get(key);
+        if (existing && existing.state === 'open') {
+            if (!existing.requesters.some(item => item.requesterId === requesterId)) existing.requesters.push(_requesterRef(requesterId, source.purpose));
+            existing.lastUsedAt = _now();
+            const summary = _redactedOpenSession(existing, _newPseudonymizer());
+            _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, providerId: selected.providerId, sourceId: selected.sourceId, logicalSourceKey: selected.logicalSourceKey, openSessionId: existing.openSessionId, outcome: 'handled', status: 'open' });
+            _touch();
+            return _handled(summary);
+        }
+        const provider = currentSession.inputProviders.get(selected.providerId);
+        if (!provider) {
+            const result = _noOwner('No provider owns the selected input source');
+            _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, sourceId: selected.sourceId, logicalSourceKey: selected.logicalSourceKey, outcome: result.outcome, status: 'no-owner', reason: result.reason });
+            capabilities.emitEvent('audio-input', 'source-open-degraded', { requesterId, logicalSourceKey: selected.logicalSourceKey, state: 'no-owner', reason: result.reason });
+            return result;
+        }
+        if (provider.version !== 1) {
+            const result = _incompatible('Input provider requires audio-session contract version 1');
+            _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, providerId: provider.providerId, sourceId: selected.sourceId, logicalSourceKey: selected.logicalSourceKey, outcome: result.outcome, status: 'incompatible-version', reason: result.reason });
+            return result;
+        }
+        const handler = provider.operationHandlers && provider.operationHandlers['source.open'];
+        if (!provider.operations.includes('source.open')) {
+            const result = _unsupportedCommand('Selected input provider does not support source.open');
+            _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, providerId: provider.providerId, sourceId: selected.sourceId, logicalSourceKey: selected.logicalSourceKey, outcome: result.outcome, status: 'unsupported-command', reason: result.reason });
+            return result;
+        }
+        if (typeof handler !== 'function') {
+            const result = _noHandler('Selected input provider has no source.open handler');
+            _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, providerId: provider.providerId, sourceId: selected.sourceId, logicalSourceKey: selected.logicalSourceKey, outcome: result.outcome, status: 'no-handler', reason: result.reason });
+            return result;
+        }
+        const openSession = {
+            openSessionId: _id('input-open'),
+            logicalSourceKey: selected.logicalSourceKey,
+            sourceId: selected.sourceId,
+            providerId: selected.providerId,
+            channelShape,
+            state: 'opening',
+            requesters: [_requesterRef(requesterId, source.purpose)],
+            openedAt: '',
+            lastUsedAt: _now(),
+            closedAt: '',
+            reason: '',
+            key,
+        };
+        try {
+            const raw = await _withInputTimeout(handler({ sourceId: selected.sourceId, logicalSourceKey: selected.logicalSourceKey, requesterId, requiredChannelShape: channelShape, purpose: source.purpose }), 'source.open');
+            const providerResult = _providerOutcome(raw);
+            openSession.state = providerResult.outcome === 'handled' ? 'open' : (providerResult.status || providerResult.outcome);
+            openSession.reason = providerResult.reason;
+            if (providerResult.outcome === 'handled') {
+                openSession.openedAt = _now();
+                currentSession.openInputSessions.set(key, openSession);
+                const summary = _redactedOpenSession(openSession, _newPseudonymizer());
+                _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, providerId: provider.providerId, sourceId: selected.sourceId, logicalSourceKey: selected.logicalSourceKey, openSessionId: openSession.openSessionId, outcome: 'handled', status: 'open' });
+                capabilities.emitEvent('audio-input', 'source-opened', summary);
+                _touch();
+                return _handled(summary);
+            }
+            const summary = _redactedOpenSession(openSession, _newPseudonymizer());
+            _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, providerId: provider.providerId, sourceId: selected.sourceId, logicalSourceKey: selected.logicalSourceKey, openSessionId: openSession.openSessionId, outcome: providerResult.outcome, status: openSession.state, reason: providerResult.reason });
+            capabilities.emitEvent('audio-input', providerResult.outcome === 'denied' ? 'permission-denied' : 'source-open-degraded', summary);
+            if (providerResult.outcome === 'denied') return _denied(providerResult.reason || 'Input permission denied', summary);
+            if (providerResult.outcome === 'failed') return _failed(providerResult.reason || 'Input provider failed', summary);
+            return _degraded(providerResult.reason || `Input open returned ${providerResult.outcome}`, summary);
+        } catch (err) {
+            const timedOut = !!(err && err.timedOut);
+            openSession.state = 'failed';
+            openSession.reason = timedOut ? 'Input source open timed out' : _boundedReason(err && err.message ? err.message : String(err));
+            const summary = _redactedOpenSession(openSession, _newPseudonymizer());
+            _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, providerId: provider.providerId, sourceId: selected.sourceId, logicalSourceKey: selected.logicalSourceKey, openSessionId: openSession.openSessionId, outcome: 'failed', status: timedOut ? 'timeout' : 'failed', reason: openSession.reason });
+            capabilities.emitEvent('audio-input', 'source-open-degraded', summary);
+            _touch();
+            return _failed(openSession.reason, { ...summary, timedOut });
+        }
+    }
+
+    async function closeInputSource(payload = {}, requester = 'unknown') {
+        const source = _plainObject(payload);
+        const requesterId = _requesterId(source.requesterId || requester, requester);
+        const openSessionId = _string(source.openSessionId || source.id);
+        const requiredShape = _requiredChannelShape(source.requiredChannelShape || source.channelShape || source.channel);
+        const key = source.logicalSourceKey ? _openSessionKey(source.logicalSourceKey, requiredShape) : '';
+        const session = openSessionId
+            ? Array.from(currentSession.openInputSessions.values()).find(item => item.openSessionId === openSessionId)
+            : currentSession.openInputSessions.get(key);
+        if (!session) {
+            const result = _noHandler('No matching open input session exists');
+            _recordOutcome({ domain: 'audio-input', operation: 'close-source', participantId: requesterId, requesterId, openSessionId, outcome: result.outcome, status: 'missing', reason: result.reason });
+            return result;
+        }
+        session.requesters = session.requesters.filter(item => item.requesterId !== requesterId);
+        session.lastUsedAt = _now();
+        if (session.requesters.length) {
+            const summary = _redactedOpenSession(session, _newPseudonymizer());
+            _recordOutcome({ domain: 'audio-input', operation: 'close-source', participantId: requesterId, requesterId, providerId: session.providerId, sourceId: session.sourceId, logicalSourceKey: session.logicalSourceKey, openSessionId: session.openSessionId, outcome: 'handled', status: 'open' });
+            _touch();
+            return _handled(summary);
+        }
+        const provider = currentSession.inputProviders.get(session.providerId);
+        const handler = provider && provider.operationHandlers && provider.operationHandlers['source.close'];
+        if (!provider || typeof handler !== 'function') {
+            session.state = 'failed';
+            session.reason = 'Selected input provider has no source.close handler';
+            const summary = _redactedOpenSession(session, _newPseudonymizer());
+            const result = _noHandler(session.reason, summary);
+            _recordOutcome({ domain: 'audio-input', operation: 'close-source', participantId: requesterId, requesterId, providerId: session.providerId, sourceId: session.sourceId, logicalSourceKey: session.logicalSourceKey, openSessionId: session.openSessionId, outcome: result.outcome, status: 'no-handler', reason: result.reason });
+            return result;
+        }
+        session.state = 'closing';
+        try {
+            const raw = await _withInputTimeout(handler({ sourceId: session.sourceId, logicalSourceKey: session.logicalSourceKey, openSessionId: session.openSessionId, requesterIds: [requesterId] }), 'source.close');
+            const providerResult = _providerOutcome(raw);
+            if (providerResult.outcome !== 'handled') {
+                session.state = providerResult.status || providerResult.outcome;
+                session.reason = providerResult.reason;
+                const summary = _redactedOpenSession(session, _newPseudonymizer());
+                _recordOutcome({ domain: 'audio-input', operation: 'close-source', participantId: requesterId, requesterId, providerId: session.providerId, sourceId: session.sourceId, logicalSourceKey: session.logicalSourceKey, openSessionId: session.openSessionId, outcome: providerResult.outcome, status: session.state, reason: providerResult.reason });
+                return providerResult.outcome === 'failed' ? _failed(providerResult.reason || 'Input close failed', summary) : _degraded(providerResult.reason || `Input close returned ${providerResult.outcome}`, summary);
+            }
+            session.state = 'closed';
+            session.closedAt = _now();
+            const summary = _redactedOpenSession(session, _newPseudonymizer());
+            currentSession.openInputSessions.delete(session.key || _openSessionKey(session.logicalSourceKey, session.channelShape));
+            _recordOutcome({ domain: 'audio-input', operation: 'close-source', participantId: requesterId, requesterId, providerId: session.providerId, sourceId: session.sourceId, logicalSourceKey: session.logicalSourceKey, openSessionId: session.openSessionId, outcome: 'handled', status: 'closed' });
+            capabilities.emitEvent('audio-input', 'source-closed', summary);
+            _touch();
+            return _handled(summary);
+        } catch (err) {
+            const timedOut = !!(err && err.timedOut);
+            session.state = 'failed';
+            session.reason = timedOut ? 'Input source close timed out' : _boundedReason(err && err.message ? err.message : String(err));
+            const summary = _redactedOpenSession(session, _newPseudonymizer());
+            _recordOutcome({ domain: 'audio-input', operation: 'close-source', participantId: requesterId, requesterId, providerId: session.providerId, sourceId: session.sourceId, logicalSourceKey: session.logicalSourceKey, openSessionId: session.openSessionId, outcome: 'failed', status: timedOut ? 'timeout' : 'failed', reason: session.reason });
+            _touch();
+            return _failed(session.reason, { ...summary, timedOut });
+        }
     }
 
     function startMonitoring(spec = {}) {
@@ -838,6 +1403,7 @@
             legacySurface: _string(source.legacySurface, 'unknown'),
             domain,
             participantId: _string(source.participantId || source.source || source.requester, 'legacy-runtime'),
+            logicalSourceKey: _string(source.logicalSourceKey || source.logicalKey || source.sourceKey, ''),
             outcome: _string(source.outcome, 'handled'),
             status: _string(source.status, 'used'),
             reason: _boundedReason(source.reason),
@@ -876,12 +1442,69 @@
         const sourcePseudonym = pseudonymize(source.sourceId, 'source');
         return {
             sourceId: sourcePseudonym,
+            logicalSourceKey: source.logicalSourceKey,
             providerId: source.providerId,
+            ownerPluginId: source.ownerPluginId,
             kind: source.kind,
+            label: source.label || sourcePseudonym,
+            channelSummary: _clone(source.channelSummary),
             channelCount: source.channelCount,
             availability: source.availability,
             selected: !!source.selected,
+            sourceMode: source.sourceMode,
+            compatibilitySource: source.compatibilitySource || '',
+            supersededBy: source.supersededBy ? pseudonymize(source.supersededBy, 'source') : '',
+            reason: source.reason || '',
+            lastSeenAt: source.lastSeenAt || '',
             diagnosticsPseudonym: sourcePseudonym,
+        };
+    }
+
+    function _redactedSelectedInput(selected, pseudonymize) {
+        if (!selected) return null;
+        return {
+            logicalSourceKey: selected.logicalSourceKey,
+            sourceId: selected.sourceId ? pseudonymize(selected.sourceId, 'source') : '',
+            providerId: selected.providerId || '',
+            availability: selected.availability || 'unavailable',
+            restored: !!selected.restored,
+            restoreStatus: selected.restoreStatus || 'not-selected',
+            selectedAt: selected.selectedAt || selected.lastSelectedAt || '',
+            lastSelectedAt: selected.lastSelectedAt || '',
+            lastRestoredAt: selected.lastRestoredAt || '',
+            requesterId: selected.requesterId || '',
+        };
+    }
+
+    function _inputSessionSummary(spec, pseudonymize) {
+        const source = spec.source || {};
+        const openSessionId = spec.openSessionId || _id('input-open');
+        return {
+            openSessionId,
+            logicalSourceKey: source.logicalSourceKey || spec.logicalSourceKey || '',
+            sourceId: source.sourceId ? pseudonymize(source.sourceId, 'source') : '',
+            providerId: source.providerId || spec.providerId || '',
+            channelShape: _channelShape(spec.channelShape, 'unknown'),
+            state: _string(spec.state, 'open'),
+            requesters: [_requesterRef(spec.requesterId, spec.purpose)].filter(item => item.requesterId),
+            reason: _boundedReason(spec.reason),
+        };
+    }
+
+    function _redactedOpenSession(session, pseudonymize) {
+        if (!session) return null;
+        return {
+            openSessionId: session.openSessionId,
+            logicalSourceKey: session.logicalSourceKey,
+            sourceId: session.sourceId ? pseudonymize(session.sourceId, 'source') : '',
+            providerId: session.providerId,
+            channelShape: session.channelShape,
+            state: session.state,
+            requesters: Array.isArray(session.requesters) ? session.requesters.map(requester => ({ requesterId: requester.requesterId, purpose: requester.purpose || '' })) : [],
+            openedAt: session.openedAt || '',
+            lastUsedAt: session.lastUsedAt || '',
+            closedAt: session.closedAt || '',
+            reason: session.reason || '',
         };
     }
 
@@ -911,7 +1534,9 @@
         // One per-bundle pseudonymizer for the whole snapshot: sources correlate
         // within this export but pseudonyms are not stable across exports.
         const pseudonymize = _newPseudonymizer();
+        _refreshInputDuplicateSuppression();
         const inputSources = Array.from(currentSession.inputSources.values()).slice(-MAX_DOMAIN_ITEMS);
+        const openInputSessions = Array.from(currentSession.openInputSessions.values()).slice(-MAX_DOMAIN_ITEMS);
         const monitoringSessions = Array.from(currentSession.monitoringSessions.values()).slice(-MAX_DOMAIN_ITEMS);
         return {
             schema: SCHEMA,
@@ -938,7 +1563,11 @@
                 },
                 'audio-input': {
                     sources: inputSources.map(source => _redactedSource(source, pseudonymize)),
+                    selected: _redactedSelectedInput(_syncSelectedInput(), pseudonymize),
+                    openSessions: openInputSessions.map(session => _redactedOpenSession(session, pseudonymize)),
                     totalSources: currentSession.inputSources.size,
+                    totalOpenSessions: currentSession.openInputSessions.size,
+                    storageStatus: currentSession.storageStatus || _storageStatus(),
                     bridges: _domainBridges('audio-input'),
                 },
                 'audio-monitoring': {
@@ -952,7 +1581,7 @@
                     bridges: _domainBridges('stems'),
                 },
             },
-            recentOutcomes: currentSession.outcomes.slice(),
+            recentOutcomes: currentSession.outcomes.map(outcome => _redactedOutcome(outcome, pseudonymize)),
         };
     }
 
@@ -980,10 +1609,13 @@
 
     function _audioInputCommand(commandName, ctx = {}) {
         const payload = _target(ctx);
-        if (commandName === 'inspect') return _handled(snapshot().domains['audio-input']);
+        if (commandName === 'inspect') return inspectInput(payload);
+        if (commandName === 'list-sources') return listInputSources(payload);
         if (commandName === 'register-source') return registerInputSource(payload);
-        if (commandName === 'unregister-source') return unregisterInputSource(payload.sourceId || payload.id);
-        if (commandName === 'select-source') return selectInputSource(payload.sourceId || payload.id, ctx.requester);
+        if (commandName === 'unregister-source') return unregisterInputSource(payload);
+        if (commandName === 'select-source') return selectInputSource(payload, ctx.requester);
+        if (commandName === 'open-source') return openInputSource(payload, ctx.requester);
+        if (commandName === 'close-source') return closeInputSource(payload, ctx.requester);
         return _degraded(`Unsupported audio-input command: ${commandName}`);
     }
 
@@ -1029,16 +1661,19 @@
         capabilities.registerOwner('audio-input', {
             pluginId: OWNER_ID,
             kind: 'provider-coordinator',
-            commands: ['inspect', 'register-source', 'unregister-source', 'select-source'],
+            commands: ['inspect', 'list-sources', 'register-source', 'unregister-source', 'select-source', 'open-source', 'close-source'],
             operations: ['source.enumerate', 'source.describe', 'source.open', 'source.close'],
-            events: ['source-registered', 'source-removed', 'source-selected', 'source-availability-changed', 'permission-denied', 'bridge-hit'],
+            events: ['source-registered', 'source-removed', 'source-selected', 'source-availability-changed', 'permission-denied', 'source-opened', 'source-open-degraded', 'source-closed', 'bridge-hit'],
             safety: 'sensitive',
-            description: 'Coordinates redaction-safe input source identity, availability, selection, and bridge diagnostics.',
+            description: 'Coordinates redaction-safe input source identity, availability, selection, open-session state, and bridge diagnostics.',
             handlers: {
                 inspect: ctx => _audioInputCommand('inspect', ctx),
+                'list-sources': ctx => _audioInputCommand('list-sources', ctx),
                 'register-source': ctx => _audioInputCommand('register-source', ctx),
                 'unregister-source': ctx => _audioInputCommand('unregister-source', ctx),
                 'select-source': ctx => _audioInputCommand('select-source', ctx),
+                'open-source': ctx => _audioInputCommand('open-source', ctx),
+                'close-source': ctx => _audioInputCommand('close-source', ctx),
             },
         });
         capabilities.registerOwner('audio-monitoring', {
@@ -1113,6 +1748,11 @@
         registerInputSource,
         unregisterInputSource,
         selectInputSource,
+        listInputSources,
+        inspectInput,
+        enumerateInputSources,
+        openInputSource,
+        closeInputSource,
         startMonitoring,
         stopMonitoring,
         registerStemOwner,

@@ -6,18 +6,19 @@ Use this after implementation tasks are complete to validate the audio-input mig
 
 ```bash
 node --check static/capabilities/audio-session.js
+node --check plugins/capability_inspector/screen.js
 ```
 
 ## 2. Focused JS Tests
 
 ```bash
-node --test tests/js/audio_session_input.test.js
+node --test tests/js/audio_session_input.test.js tests/js/audio_session_compat.test.js tests/js/audio_session_host.test.js tests/js/audio_session_routes.test.js tests/js/capability_inspector_render.test.js
 ```
 
 Run broader audio-session coverage when shared host behavior changes:
 
 ```bash
-node --test tests/js/audio_session_input.test.js tests/js/audio_session_compat.test.js tests/js/audio_session_host.test.js
+node --test tests/js/audio_session_*.test.js
 ```
 
 ## 3. Diagnostics/Inspector Checks
@@ -27,6 +28,7 @@ If diagnostics shape or inspector rendering changes:
 ```bash
 node --test tests/js/capability_inspector_render.test.js
 pytest tests/test_diagnostics_bundle.py -q
+npx playwright test tests/browser/check-errors.spec.ts
 ```
 
 ## 4. Representative Scenarios
