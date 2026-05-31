@@ -81,12 +81,7 @@
     const MAX_SNAPSHOT_BYTES = 64 * 1024;
     const DEFAULT_HANDLER_TIMEOUT_MS = 250;
     const RESERVED_FUTURE_DOMAINS = new Set([
-        'settings',
-        'visualization',
         'backend.routes',
-        'ui.player-controls',
-        'ui.player-panels',
-        'ui.player-overlays',
         'plugins',
         'midi-control',
         'tempo-clock',
@@ -113,10 +108,19 @@
         playback: Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Core-coordinated song transport, timing, loop, route, requester, bridge, and diagnostics surface.' }),
         'privileged-capabilities': Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Core policy host for backend route, plugin lifecycle, media, recording, external-service, and subprocess authorization, bridges, gates, and diagnostics.' }),
         pipeline: Object.freeze({ lifecycle: 'diagnostic', label: 'Graph controls', tone: 'info', summary: 'Capability graph operations: resolve, inspect, validate, and enable or disable participants.' }),
+        settings: Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Specialized UI host surface for settings panel identity, visibility, backup/import summaries, bridges, accessibility, and redaction-safe diagnostics.' }),
         stems: Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Exclusive-owner stem automation, restore, manual override, and compatibility bridge surface.' }),
         'ui.contributions': Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Core-coordinated UI placement, lifecycle, compatibility bridge, migration-gate, and redaction-safe diagnostics surface.' }),
+        'ui.commands': Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Specialized UI host surface for visible command entries, delegated execution summaries, scope, help metadata, bridges, and redaction-safe diagnostics.' }),
+        'ui.keyboard-shortcuts': Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Specialized UI host surface for keyboard shortcut metadata, panel scope, conflict state, help metadata, bridges, and diagnostics.' }),
+        'ui.library-actions': Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Specialized UI host surface for library card actions, applicability, stale-row handling, delegated outcomes, bridges, and diagnostics.' }),
         'ui.navigation': Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Core-coordinated navigation entry, current-screen, restore, compatibility bridge, migration-gate, and redaction-safe diagnostics surface.' }),
+        'ui.player-controls': Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Specialized UI host surface for player controls, deterministic ordering, lifecycle, accessibility, bridges, and diagnostics.' }),
+        'ui.player-overlays': Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Specialized UI host surface for player overlays, z-order, hit testing, reduced-motion policy, visibility, bridges, and diagnostics.' }),
+        'ui.player-panels': Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Specialized UI host surface for player panels, layout slots, focus policy, teardown, bridges, and diagnostics.' }),
         'ui.plugin-screens': Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Core-coordinated plugin-screen registration, lifecycle, availability, compatibility bridge, migration-gate, and redaction-safe diagnostics surface.' }),
+        'ui.tours': Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Specialized UI host surface for guided tours, target availability, user-action starts, cleanup, bridges, and diagnostics.' }),
+        visualization: Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Specialized UI host surface for renderer provider picker metadata, auto-match summaries, selection/fallback state, legacy globals, and diagnostics.' }),
     });
     const EXPECTED_COMPATIBILITY_SHIMS = Object.freeze({});
 

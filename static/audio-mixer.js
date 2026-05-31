@@ -232,6 +232,22 @@ function registerFader(spec) {
     _faders.set(spec.id, normalized);
     _registerAudioSessionFader(normalized, normalized.defaultValue, 'audio-mix.fader-registry');
     _recordAudioBridge('audio-mix.fader-registry', 'registerFader', spec.id === 'song' ? 'core.song' : `fader.${spec.id}`, 'handled');
+    try {
+        const specialized = window.slopsmith && window.slopsmith.uiSpecializedHosts;
+        const pluginId = normalized.ownerPluginId || (spec.id === 'song' ? 'core' : `fader.${spec.id}`);
+        const contributionId = `mixer-fader-${String(spec.id).replace(/[^A-Za-z0-9_.:-]+/g, '-')}`;
+        specialized?.registerContribution?.({
+            pluginId,
+            contributionId,
+            surface: 'player-control',
+            label: normalized.label,
+            compatibilityMode: 'compatibility',
+            bridgeId: `legacy-player-control:mixer-fader:${spec.id}`,
+            logicalKey: `${pluginId}:player-control:mixer-fader:${normalized.logicalFaderKey || spec.id}`,
+            metadata: { slot: 'mixer-fader', legacySurface: 'window.slopsmith.audio.registerFader', redactionClass: 'safe' },
+        });
+        specialized?.recordBridgeHit?.({ bridgeId: `legacy-player-control:mixer-fader:${spec.id}`, pluginId, surface: 'player-control', legacySurface: 'window.slopsmith.audio.registerFader' });
+    } catch (_) {}
     if (_open) _renderPopover();
 }
 

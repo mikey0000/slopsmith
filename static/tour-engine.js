@@ -313,6 +313,7 @@
 
     function _recordTourContribution(pluginId, opts, status) {
         const host = window.slopsmith && window.slopsmith.uiContributions;
+        const specialized = window.slopsmith && window.slopsmith.uiSpecializedHosts;
         if (!host || !pluginId) return;
         const screens = Array.isArray(opts && opts.screens) ? opts.screens : null;
         const bridgeId = 'legacy-tour:' + pluginId;
@@ -331,6 +332,18 @@
             if (status === 'start') host.show({ pluginId, contributionId: 'legacy-tour', reason: 'explicit tour start' });
             else host.mount({ pluginId, contributionId: 'legacy-tour', reason: 'legacy tour registered' });
             host.recordBridgeHit({ bridgeId, pluginId, surface: 'tour', legacySurface: status === 'start' ? 'window.slopsmithTour.start' : 'window.slopsmithTour.register' });
+            specialized?.registerContribution?.({
+                pluginId,
+                contributionId: 'legacy-tour',
+                surface: 'tour',
+                label: (_tourPlugins[pluginId] && _tourPlugins[pluginId].name) || pluginId,
+                compatibilityMode: 'compatibility',
+                bridgeId,
+                logicalKey: pluginId + ':tour',
+                metadata: { tourId: pluginId, screens: screens || [], requiresUserAction: true, legacySurface: 'window.slopsmithTour.register' },
+            });
+            if (status === 'start') specialized?.setLifecycle?.({ pluginId, contributionId: 'legacy-tour' }, 'visible', 'explicit tour start');
+            specialized?.recordBridgeHit?.({ bridgeId, pluginId, surface: 'tour', legacySurface: status === 'start' ? 'window.slopsmithTour.start' : 'window.slopsmithTour.register' });
         } catch (e) {
             console.warn('[slopsmithTour] UI contribution bridge failed:', e);
         }

@@ -19,7 +19,7 @@
 
 ## Focused Validation
 
-Use this timing fixture for SC-001 and T016: create at least 45 synthetic plugin owners, register one valid native contribution per included surface for each owner, add at least 10 mixed conflict/legacy records, perform one warmup inspection, then run five register/list/inspect sweeps. Each sweep must keep prompt-free list/inspect results within 250 ms at p95, expose at least 95% of valid registrations, and produce deterministic counts across repeated runs.
+Use this timing fixture for SC-001 and T016: create at least 45 synthetic plugin owners, register one valid native contribution per included surface for each owner, add at least 10 mixed conflict/legacy records, perform one warmup inspection, then run five register/list/inspect sweeps. Each sweep must keep prompt-free list/inspect results within 250 ms at p95, expose at least 95% of valid registrations, and produce deterministic counts across repeated runs. The current VM fixture in `tests/js/ui_specialized_foundation.test.js` completes the five-sweep list/inspect pass in roughly 55 ms on a local Node run.
 
 Run focused specialized host tests:
 
@@ -39,6 +39,9 @@ Run syntax checks for touched browser files:
 node --check static/capabilities/ui-specialized-hosts.js
 node --check static/app.js
 node --check plugins/capability_inspector/screen.js
+node --check static/audio-mixer.js
+node --check static/highway.js
+node --check static/tour-engine.js
 ```
 
 Run browser smoke:

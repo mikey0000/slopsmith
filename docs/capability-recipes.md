@@ -202,6 +202,54 @@ nav.registerEntry({
 
 Open screens through `nav.navigate({ targetScreenId, requesterId })` when possible. Use `nav.restore({ fromScreenId })` to return to the previous safe screen; if that target is unavailable, the host uses the plugin fallback and then core home/library. `listEntries`, `listScreens`, and `inspect` are prompt-free and must not call plugin callbacks or mount UI.
 
+## Specialized UI/UX Hosts
+
+Use `window.slopsmith.uiSpecializedHosts.registerContribution(...)` when a UI contribution needs surface-specific behavior beyond placement. The specialized host delegates generic placement to `ui.contributions`, keeps `list`/`inspect` prompt-free, requires user action for tours/commands/library actions, and records only safe delegated outcomes for `jobs` or `privileged-capabilities` work.
+
+Settings panels declare metadata and backup/import summaries without values:
+
+```js
+window.slopsmith.uiSpecializedHosts.registerContribution({
+  pluginId: 'my_plugin',
+  contributionId: 'settings',
+  surface: 'settings-panel',
+  label: 'My Plugin Settings',
+  region: 'settings.plugins',
+  metadata: {
+    panelId: 'plugin-settings-my_plugin',
+    redactionClass: 'sensitive',
+    backup: { hasServerFiles: true, localStorageKeys: 2, schema: 'my_plugin.settings.v1' },
+  },
+});
+```
+
+Player controls, panels, and overlays use stable slots/layers plus accessibility policy metadata:
+
+```js
+const ui = window.slopsmith.uiSpecializedHosts;
+
+ui.registerContribution({ pluginId: 'practice', contributionId: 'loop-control', surface: 'player-control', label: 'Loop Control', metadata: { slot: 'transport-right' } });
+ui.registerContribution({ pluginId: 'practice', contributionId: 'practice-panel', surface: 'player-panel', label: 'Practice Panel', metadata: { panelId: 'practice-panel', focusPolicy: 'restore', closePolicy: 'escape' } });
+ui.registerContribution({ pluginId: 'fretboard', contributionId: 'feedback-overlay', surface: 'player-overlay', label: 'Feedback Overlay', metadata: { layer: 'feedback', supportsCustomRenderer: true, requiresReducedMotion: true, supportsReducedMotion: true } });
+```
+
+Shortcuts and commands include scope/help metadata. Command execution that mutates plugins, files, downloads, conversion state, recordings, or subprocesses should delegate to `jobs` or `privileged-capabilities`:
+
+```js
+ui.registerContribution({ pluginId: 'my_plugin', contributionId: 'toggle-shortcut', surface: 'keyboard-shortcut', label: 'Toggle My View', metadata: { key: 'm', scope: 'player', panelId: 'default', help: 'Toggle My View' } });
+ui.registerContribution({ pluginId: 'sloppak_converter', contributionId: 'convert-command', surface: 'command', label: 'Convert to Sloppak', metadata: { commandId: 'convert-to-sloppak', scope: 'library', delegated: { capability: 'jobs', command: 'enqueue', requiresUserAction: true } } });
+```
+
+Visualization providers, tours, and library actions keep renderer/action internals private while exposing picker, eligibility, and delegated outcome summaries:
+
+```js
+ui.registerContribution({ pluginId: 'highway_3d', contributionId: 'renderer', surface: 'visualization', label: '3D Highway', metadata: { supportsCustomRenderer: true, autoMatch: { arrangements: ['lead', 'rhythm', 'bass'] } } });
+ui.registerContribution({ pluginId: 'tutorials', contributionId: 'intro-tour', surface: 'tour', label: 'Intro Tour', metadata: { targetId: 'player', closePolicy: 'escape' } });
+ui.registerContribution({ pluginId: 'find_more', contributionId: 'download-action', surface: 'library-action', label: 'Find More', metadata: { slot: 'card-secondary', delegated: { capability: 'jobs', command: 'enqueue', requiresUserAction: true } } });
+```
+
+Native records supersede compatibility records with the same `logicalKey`. Use `recordBridgeHit(...)` for remaining legacy behavior so migration gates can distinguish expected transition paths from unexpected direct DOM or global use.
+
 ## Jobs Provider And Requester
 
 Plugins that run long-lived work should register as `jobs` providers and keep actual work private. The jobs host only stores safe summaries, provider ids, selected-provider choices, progress, terminal outcomes, and provider-declared recovery references.

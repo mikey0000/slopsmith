@@ -46,6 +46,14 @@ Legacy manifest `nav` and `screen` fields remain supported. Core translates them
 
 Navigation diagnostics are capped at 64 KB and include current screen, entries, screens, recent transitions, bridges, gates, bounded recent outcomes, limits, and notes. They exclude user-entered values, local paths, raw selectors beyond safe ids, callback details, live UI handles, URLs, arbitrary plugin payloads, and plugin-private state. The Capability Inspector renders the local support panel and Settings diagnostics export receives the same redaction-safe contribution.
 
+## Specialized UI/UX Hosts
+
+`settings`, `ui.player-controls`, `ui.player-panels`, `ui.player-overlays`, `ui.keyboard-shortcuts`, `ui.commands`, `visualization`, `ui.tours`, and `ui.library-actions` are active specialized UI domains layered over `ui.contributions` and, where screen context matters, `ui.navigation`. The shared contribution host still owns generic placement records; the specialized host owns surface-specific metadata, deterministic conflicts, lifecycle/context summaries, accessibility checks, compatibility bridge accounting, delegated command/action outcomes, migration gates, and `slopsmith.specialized_ui_hosts.diagnostics.v1` snapshots.
+
+The common public command surface is `register`, `update`, `unregister`, `enable`, `disable`, `set-enabled`, `list`, `inspect`, `lifecycle`, `dispatch`/`run`/`start`/`activate`, `record-bridge-hit`, and `migration-gates`. `list` and `inspect` are prompt-free and side-effect-free. Commands, library actions, and tours that execute work require a visible user action; privileged or long-running work is delegated to `privileged-capabilities` or `jobs` and the specialized host stores only safe delegated outcome summaries.
+
+Diagnostics are capped at 100 KB and include surface summaries, contributions, conflicts, bridge hits, accessibility violations, migration gates, context state, and bounded recent outcomes. They omit settings values, user text, raw selectors, URLs, local paths, callbacks, DOM handles, media buffers, recordings, song filenames, and plugin-private payloads.
+
 ## Runtime Domains
 
 Declare non-UI runtime surfaces under `domains` or `runtime_domains`:

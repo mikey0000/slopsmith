@@ -1152,6 +1152,7 @@ async function showScreen(id) {
     window.scrollTo(0, 0);
     _notifyUiContributionScreenVisibility(id);
     _notifyUiNavigationScreenVisibility(id, prevScreenId);
+    _notifySpecializedUiContext(id, prevScreenId);
     if (window.slopsmith) window.slopsmith.emit('screen:changed', { id });
 }
 
@@ -1193,6 +1194,47 @@ function _installUiNavigationAppAdapter() {
         openScreen: async (screenId) => showScreen(screenId),
         screenExists: (screenId) => !!document.getElementById(screenId),
     });
+}
+
+function _specializedUiHost() {
+    return window.slopsmith && window.slopsmith.uiSpecializedHosts;
+}
+
+function _notifySpecializedUiContext(activeScreenId, previousScreenId = null) {
+    const host = _specializedUiHost();
+    if (!host || typeof host.recordAppContext !== 'function') return;
+    try {
+        host.recordAppContext({ activeScreenId, previousScreenId, reason: 'showScreen' });
+    } catch (e) {
+        console.warn('[ui-specialized-hosts] context sync failed:', e);
+    }
+}
+
+function _installSpecializedUiAppAdapter() {
+    const host = _specializedUiHost();
+    if (!host || typeof host.configureApp !== 'function') return;
+    try {
+        host.configureApp({
+            getCurrentContext: () => {
+                const activeScreenId = document.querySelector('.screen.active')?.id || null;
+                return {
+                    activeScreenId,
+                    activeShortcutPanel: typeof window.getActiveShortcutPanel === 'function' ? window.getActiveShortcutPanel() : 'default',
+                    playerVisible: activeScreenId === 'player',
+                    libraryVisible: ['home', 'favorites'].includes(activeScreenId || ''),
+                };
+            },
+            elementExists: (id) => !!document.getElementById(id),
+        });
+    } catch (e) {
+        console.warn('[ui-specialized-hosts] app adapter install failed:', e);
+    }
+}
+
+if (_specializedUiHost()) {
+    _installSpecializedUiAppAdapter();
+} else if (window.addEventListener) {
+    window.addEventListener('slopsmith:ui-specialized-hosts:ready', _installSpecializedUiAppAdapter, { once: true });
 }
 
 if (window.slopsmith && window.slopsmith.uiNavigation) {
@@ -5452,6 +5494,19 @@ async function _populateVizPicker(plugins) {
         opt.value = p.id;
         opt.textContent = p.name || p.id;
         sel.appendChild(opt);
+        try {
+            window.slopsmith?.uiSpecializedHosts?.registerContribution?.({
+                pluginId: p.id,
+                contributionId: 'legacy-visualization',
+                surface: 'visualization',
+                label: p.name || p.id,
+                compatibilityMode: 'compatibility',
+                bridgeId: `legacy-visualization:${p.id}`,
+                logicalKey: `${p.id}:visualization`,
+                metadata: { legacySurface: 'plugin.type.visualization', supportsCustomRenderer: true },
+            });
+            window.slopsmith?.uiSpecializedHosts?.recordBridgeHit?.({ bridgeId: `legacy-visualization:${p.id}`, pluginId: p.id, surface: 'visualization', legacySurface: 'plugin.type.visualization' });
+        } catch (_) {}
     }
     // Restore previous selection if still available. Direct option
     // scan instead of a CSS-selector lookup so we don't depend on
@@ -6271,6 +6326,7 @@ function _shortcutContributionId(panelId, scope, key) {
 
 function _recordLegacyShortcutContribution(options, panelId, removed) {
     const host = window.slopsmith && window.slopsmith.uiContributions;
+    const specialized = window.slopsmith && window.slopsmith.uiSpecializedHosts;
     if (!host || !options || !options.key) return;
     const pluginId = (window.slopsmith && window.slopsmith._loadingPluginId) || 'core';
     const scope = options.scope || 'global';
@@ -6278,6 +6334,7 @@ function _recordLegacyShortcutContribution(options, panelId, removed) {
     try {
         if (removed) {
             host.unregisterContribution({ pluginId, contributionId, reason: 'legacy shortcut unregistered' });
+            specialized?.unregisterContribution?.({ pluginId, contributionId });
             return;
         }
         host.registerContribution({
@@ -6299,6 +6356,17 @@ function _recordLegacyShortcutContribution(options, panelId, removed) {
         });
         host.mount({ pluginId, contributionId, reason: 'legacy shortcut registered' });
         host.recordBridgeHit({ bridgeId: `legacy-shortcut:${pluginId}:${panelId || 'default'}:${scope}:${options.key}`, pluginId, surface: 'shortcut', legacySurface: 'window.registerShortcut' });
+        specialized?.registerContribution?.({
+            pluginId,
+            contributionId,
+            surface: 'keyboard-shortcut',
+            label: options.description || options.key,
+            compatibilityMode: 'compatibility',
+            logicalKey: `${pluginId}:shortcut:${panelId || 'default'}:${scope}:${options.key}`,
+            bridgeId: `legacy-shortcut:${pluginId}:${panelId || 'default'}:${scope}:${options.key}`,
+            metadata: { key: options.key, scope, panelId: panelId || 'default', description: options.description || '', legacySurface: 'window.registerShortcut' },
+        });
+        specialized?.recordBridgeHit?.({ bridgeId: `legacy-shortcut:${pluginId}:${panelId || 'default'}:${scope}:${options.key}`, pluginId, surface: 'keyboard-shortcut', legacySurface: 'window.registerShortcut' });
     } catch (e) {
         console.warn('[ui-contributions] shortcut bridge failed:', e);
     }
@@ -7284,6 +7352,11 @@ async function _registerLegacyPluginUiContributions(plugin) {
         try {
             window.slopsmith?.uiContributions?.recordBridgeHit?.({ bridgeId: contribution.bridgeId, pluginId: plugin.id, surface: contribution.surface, legacySurface: contribution.metadata && contribution.metadata.legacySurface });
         } catch (_) {}
+    }
+    try {
+        window.slopsmith?.uiSpecializedHosts?.recordPluginHydration?.(plugin);
+    } catch (e) {
+        console.warn('[ui-specialized-hosts] plugin hydration bridge failed:', e);
     }
 }
 

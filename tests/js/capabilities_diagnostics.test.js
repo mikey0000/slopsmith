@@ -50,7 +50,7 @@ test('diagnostics export expected compatibility shim surfaces', () => {
     assert.equal(expected.some(entry => entry.capability === 'jobs'), false);
 });
 
-test('diagnostics include active playback and jobs but exclude deferred future core domains', () => {
+test('diagnostics include active playback jobs and specialized UI while excluding deferred core domains', () => {
     const window = loadCapabilities();
     const api = window.slopsmith.capabilities;
     api.registerParticipant('playback_probe', {
@@ -77,18 +77,18 @@ test('diagnostics include active playback and jobs but exclude deferred future c
     const jobs = pipelines.find(entry => entry.name === 'jobs');
     assert.ok(jobs, 'jobs should be part of the active runtime graph when participants register');
     assert.equal(jobs.review.lifecycle, 'active');
+    const playerPanels = pipelines.find(entry => entry.name === 'ui.player-panels');
+    assert.ok(playerPanels, 'ui.player-panels should be part of the active runtime graph when participants register');
+    assert.equal(playerPanels.review.lifecycle, 'active');
 
     const futureDomains = [
-        'ui.navigation', 'ui.plugin-screens', 'settings', 'visualization',
-        'note-detection', 'backend.routes', 'ui.player-controls',
-        'ui.player-panels', 'ui.player-overlays', 'plugins', 'midi-control',
-        'tempo-clock',
+        'backend.routes', 'plugins', 'midi-control', 'tempo-clock',
     ];
 
     for (const domain of futureDomains) {
         assert.equal(pipelines.some(entry => entry.name === domain), false, `${domain} should stay out of the runtime graph`);
     }
-    assert.equal(api.snapshotDiagnostics().compatibilityShims.some(entry => entry.capability === 'visualization'), false);
+    assert.equal(api.snapshotDiagnostics().compatibilityShims.some(entry => entry.capability === 'visualization'), true);
     assert.equal(api.snapshotDiagnostics().compatibilityShims.some(entry => entry.capability === 'backend.routes'), false);
 });
 

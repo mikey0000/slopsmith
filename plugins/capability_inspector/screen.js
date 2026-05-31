@@ -1515,6 +1515,16 @@
         return null;
     }
 
+    function specializedUiSnapshot() {
+        const api = window.slopsmith && window.slopsmith.uiSpecializedHosts;
+        if (!api) return null;
+        try {
+            if (typeof api.snapshotDiagnostics === 'function') return api.snapshotDiagnostics({ exportMode: 'local-inspector' });
+            if (typeof api.getDiagnostics === 'function') return api.getDiagnostics({ exportMode: 'local-inspector' });
+        } catch (_) { return null; }
+        return null;
+    }
+
     function privilegedCapabilitiesSnapshot() {
         const api = window.slopsmith && window.slopsmith.privilegedCapabilities;
         if (!api || typeof api.snapshot !== 'function') return null;
@@ -1646,6 +1656,47 @@
                 <div data-ui-navigation-bridges>Bridges: ${bridges.map(bridge => `${text(bridge.bridgeId)}:${text(bridge.status)}:${text(bridge.hitCount || 0)}${bridge.supersededBy ? `:superseded-by-${text(bridge.supersededBy)}` : ''}`).join(', ') || 'none'}</div>
                 <div data-ui-navigation-gates>Migration gates: ${gates.map(gate => `${text(gate.surface)}:${text(gate.status)}:${text(gate.nativeCoverage)}:${text(gate.unexpectedHits || 0)}`).join(', ') || 'none'}</div>
                 <div data-ui-navigation-outcomes>Outcomes: ${outcomes.map(outcome => `${text(outcome.operation)}:${text(outcome.status || outcome.outcome)}`).join(', ') || 'none'}</div>
+            </div>
+        </section>`;
+    }
+
+    function specializedUiSupportPanel(uiData) {
+        if (!uiData || uiData.schema !== 'slopsmith.specialized_ui_hosts.diagnostics.v1') return '';
+        const contributions = Array.isArray(uiData.contributions) ? uiData.contributions : [];
+        const surfaces = Array.isArray(uiData.surfaces) ? uiData.surfaces : [];
+        const conflicts = Array.isArray(uiData.conflicts) ? uiData.conflicts : [];
+        const bridges = Array.isArray(uiData.bridges) ? uiData.bridges : [];
+        const gates = Array.isArray(uiData.migrationGates) ? uiData.migrationGates : [];
+        const accessibility = Array.isArray(uiData.accessibility) ? uiData.accessibility : [];
+        const outcomes = Array.isArray(uiData.recentOutcomes) ? uiData.recentOutcomes.slice(-8) : [];
+        const notes = Array.isArray(uiData.notes) ? uiData.notes : [];
+        const bridgeHits = bridges.reduce((sum, bridge) => sum + Number(bridge.hitCount || 0), 0);
+        const blockedGates = gates.filter(gate => gate.status === 'blocked' || gate.readyForRemoval === false).length;
+        const degraded = contributions.filter(item => ['degraded', 'failed', 'stale', 'unsupported', 'disabled', 'superseded'].includes(item.status)).length;
+        return `<section class="mb-4 rounded-lg border border-gray-800 bg-dark-900/40 p-4" data-specialized-ui-support>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h3 class="text-sm font-semibold text-white">Specialized UI hosts</h3>
+                    <p class="mt-1 text-xs text-gray-500">Settings, player controls, panels, overlays, shortcuts, commands, visualization, tours, library actions, bridges, gates, accessibility, and redaction-safe outcomes.</p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    ${pill(`${contributions.length} contribution${contributions.length === 1 ? '' : 's'}`, contributions.length ? 'info' : 'muted')}
+                    ${pill(`${conflicts.length} conflict${conflicts.length === 1 ? '' : 's'}`, conflicts.length ? 'warning' : 'clean')}
+                    ${pill(`${bridgeHits} bridge hit${bridgeHits === 1 ? '' : 's'}`, bridgeHits ? 'used' : 'muted')}
+                    ${pill(`${accessibility.length} accessibility issue${accessibility.length === 1 ? '' : 's'}`, accessibility.length ? 'warning' : 'clean')}
+                    ${pill(`${blockedGates} blocked gate${blockedGates === 1 ? '' : 's'}`, blockedGates ? 'warning' : 'clean')}
+                    ${pill(`${degraded} issue${degraded === 1 ? '' : 's'}`, degraded ? 'warning' : 'clean')}
+                </div>
+            </div>
+            <div class="mt-3 grid gap-2 text-xs text-gray-400 md:grid-cols-2">
+                <div data-specialized-ui-size>Diagnostics: ${text(uiData.snapshotBytes || 0)} bytes${notes.length ? `; notes: ${notes.map(note => text(note)).join(', ')}` : ''}</div>
+                <div data-specialized-ui-surfaces>Surfaces: ${surfaces.map(surface => `${text(surface.surface)}:${text(surface.contributionCount || 0)}:${text(surface.nativeCount || 0)}:${text(surface.compatibilityCount || 0)}`).join(', ') || 'none'}</div>
+                <div data-specialized-ui-contributions>Contributions: ${contributions.map(item => `${text(item.pluginId)}:${text(item.contributionId)}:${text(item.surface)}:${text(item.status)}:${text(item.lifecycleState || 'registered')}`).join(', ') || 'none'}</div>
+                <div data-specialized-ui-conflicts>Conflicts: ${conflicts.map(item => `${text(item.pluginId)}:${text(item.contributionId)}:${text(item.surface)}:${text(item.diagnosticReason || item.status)}`).join(', ') || 'none'}</div>
+                <div data-specialized-ui-accessibility>Accessibility: ${accessibility.map(item => `${text(item.pluginId)}:${text(item.contributionId)}:${text(item.code)}:${text(item.severity)}`).join(', ') || 'none'}</div>
+                <div data-specialized-ui-bridges>Bridges: ${bridges.map(bridge => `${text(bridge.bridgeId)}:${text(bridge.surface)}:${text(bridge.status)}:${text(bridge.hitCount || 0)}${bridge.supersededBy ? `:superseded-by-${text(bridge.supersededBy)}` : ''}`).join(', ') || 'none'}</div>
+                <div data-specialized-ui-gates>Migration gates: ${gates.map(gate => `${text(gate.surface)}:${text(gate.status)}:${text(gate.nativeCoverage ? 'native' : 'missing')}:${text(gate.unexpectedBridgeHits || 0)}:${text(gate.unresolvedBlockers || 0)}`).join(', ') || 'none'}</div>
+                <div data-specialized-ui-outcomes>Outcomes: ${outcomes.map(outcome => `${text(outcome.operation)}:${text(outcome.status)}:${text(outcome.surface || 'all')}`).join(', ') || 'none'}</div>
             </div>
         </section>`;
     }
@@ -1903,7 +1954,8 @@
         const noteDetectionPanel = noteDetectionSupportPanel(noteDetectionSnapshot());
         const uiContributionsPanel = uiContributionsSupportPanel(uiContributionsSnapshot());
         const uiNavigationPanel = uiNavigationSupportPanel(uiNavigationSnapshot());
-        content.innerHTML = jobsPanel + privilegedPanel + playbackPanel + audioPanel + noteDetectionPanel + uiContributionsPanel + uiNavigationPanel + (selected
+        const specializedUiPanel = specializedUiSupportPanel(specializedUiSnapshot());
+        content.innerHTML = jobsPanel + privilegedPanel + playbackPanel + audioPanel + noteDetectionPanel + uiContributionsPanel + uiNavigationPanel + specializedUiPanel + (selected
             ? visible.map(pipeline => domainGraphView(pipeline, shimsByCapability.get(pipeline.name) || [], expectedShimsByCapability.get(pipeline.name) || [])).join('')
             : groupedPipelines(visible).map(entry => pipelineGroupSection(entry, shimsByCapability, expectedShimsByCapability, { defaultExpanded: false })).join(''))
             || '<div class="text-gray-500 text-sm">No capability domains registered.</div>';

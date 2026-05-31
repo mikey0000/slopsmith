@@ -748,6 +748,16 @@ function createHighway() {
         // per-panel picker in Wave C) that the factory auto-reverted
         // to the default renderer — so the UI / persisted selection
         // don't keep advertising the broken plugin.
+        try {
+            window.slopsmith?.uiSpecializedHosts?.recordBridgeHit?.({
+                bridgeId: 'legacy-visualization:renderer-reverted',
+                pluginId: 'runtime.visualization',
+                surface: 'visualization',
+                legacySurface: 'highway.setRenderer',
+                status: 'fallback',
+                reason,
+            });
+        } catch (_) {}
         if (window.slopsmith && typeof window.slopsmith.emit === 'function') {
             try { window.slopsmith.emit('viz:reverted', { reason }); }
             catch (e) { console.error('viz:reverted emit:', e); }
@@ -1014,6 +1024,12 @@ function createHighway() {
         const v = _isHighwayVisible();
         if (v === _lastVisible) return;
         _lastVisible = v;
+        try {
+            window.slopsmith?.uiSpecializedHosts?.recordAppContext?.({
+                activeScreenId: v ? 'player' : null,
+                reason: 'highway:visibility',
+            });
+        } catch (_) {}
         if (typeof window !== 'undefined'
             && window.slopsmith
             && typeof window.slopsmith.emit === 'function') {

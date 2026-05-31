@@ -74,6 +74,9 @@ function loadInspector(snapshot, options = {}) {
             uiNavigation: options.uiNavigationSnapshot ? {
                 snapshotDiagnostics: () => options.uiNavigationSnapshot,
             } : undefined,
+            uiSpecializedHosts: options.specializedUiSnapshot ? {
+                snapshotDiagnostics: () => options.specializedUiSnapshot,
+            } : undefined,
             noteDetection: options.noteDetectionSnapshot ? {
                 snapshot: () => options.noteDetectionSnapshot,
             } : undefined,
@@ -190,6 +193,41 @@ test('capability inspector renders ui navigation current screen bridges gates an
     assert.match(content, /ui\.navigation\.legacy-manifest-nav:used:2:superseded-by-demo:main/);
     assert.match(content, /Migration gates: navigation:blocked:partial:2/);
     assert.match(content, /Outcomes: navigate:completed, record-bridge-hit:used/);
+});
+
+test('capability inspector renders specialized UI host surfaces bridges gates accessibility and outcomes', () => {
+    const snapshot = {
+        pipelines: [{ name: 'settings', review: { lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Specialized UI host.' }, participants: [{ pluginId: 'core.ui.specialized-hosts', roles: ['owner'], commands: ['register', 'inspect'], runtime: true, availability: 'available' }], conflicts: [] }],
+        participants: [{ pluginId: 'core.ui.specialized-hosts' }],
+        compatibilityShims: [],
+        expectedCompatibilityShims: [],
+    };
+    const specializedUiSnapshot = {
+        schema: 'slopsmith.specialized_ui_hosts.diagnostics.v1',
+        snapshotBytes: 4096,
+        surfaces: [{ surface: 'settings-panel', contributionCount: 2, nativeCount: 1, compatibilityCount: 1 }],
+        contributions: [
+            { pluginId: 'alpha', contributionId: 'settings', surface: 'settings-panel', status: 'registered', lifecycleState: 'visible' },
+            { pluginId: 'beta', contributionId: 'shortcut', surface: 'keyboard-shortcut', status: 'degraded', lifecycleState: 'registered' },
+        ],
+        conflicts: [{ pluginId: 'beta', contributionId: 'shortcut', surface: 'keyboard-shortcut', diagnosticReason: 'Conflicts with higher-priority contribution alpha:shortcut' }],
+        accessibility: [{ pluginId: 'beta', contributionId: 'shortcut', surface: 'keyboard-shortcut', code: 'missing-shortcut-key', severity: 'error' }],
+        bridges: [{ bridgeId: 'legacy-settings', surface: 'settings-panel', status: 'used', hitCount: 2, supersededBy: 'alpha:settings' }],
+        migrationGates: [{ surface: 'settings-panel', status: 'blocked', nativeCoverage: true, unexpectedBridgeHits: 2, unresolvedBlockers: 2 }],
+        recentOutcomes: [{ operation: 'register', status: 'registered', surface: 'settings-panel' }, { operation: 'dispatch', status: 'user-action-required', surface: 'tour' }],
+        notes: ['trimmed-to-diagnostics-budget'],
+    };
+    const { elements } = loadInspector(snapshot, { specializedUiSnapshot });
+    const content = elements.get('capability-inspector-content').innerHTML;
+
+    assert.match(content, /data-specialized-ui-support/);
+    assert.match(content, /Surfaces: settings-panel:2:1:1/);
+    assert.match(content, /Contributions: alpha:settings:settings-panel:registered:visible, beta:shortcut:keyboard-shortcut:degraded:registered/);
+    assert.match(content, /Conflicts: beta:shortcut:keyboard-shortcut:Conflicts with higher-priority contribution alpha:shortcut/);
+    assert.match(content, /Accessibility: beta:shortcut:missing-shortcut-key:error/);
+    assert.match(content, /legacy-settings:settings-panel:used:2:superseded-by-alpha:settings/);
+    assert.match(content, /Migration gates: settings-panel:blocked:native:2:2/);
+    assert.match(content, /dispatch:user-action-required:tour/);
 });
 
 test('capability inspector renders note-detection providers session consumers calibration bridges and safe outcomes', () => {
