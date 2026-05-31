@@ -3915,6 +3915,13 @@ window.jucePlayer = jucePlayer;
         const url = songAudio.url;
         const wasPlaying = isPlaying;
         const pos = audio.currentTime || 0;
+        window.slopsmith?.playback?.recordRouteChange?.({
+            routeKind: 'desktop-native',
+            state: 'switching',
+            preservedTime: true,
+            safeReason: 'desktop audio engine became active',
+            requesterId: 'core.juce-route',
+        });
         // Mark a reroute in progress so the <audio> 'play'/'pause' listeners
         // suppress their song:play / song:pause emissions: the migration is
         // transparent — playback genuinely continues — so plugin state and
@@ -3989,6 +3996,13 @@ window.jucePlayer = jucePlayer;
                 if (typeof apply === 'function') await apply();
             } catch (_) { /* best-effort */ }
             console.log('[juce-reroute] HTML5 → JUCE @', pos.toFixed(2), 's playing=', wasPlaying);
+            window.slopsmith?.playback?.recordRouteChange?.({
+                routeKind: 'desktop-native',
+                state: 'active',
+                preservedTime: true,
+                safeReason: 'desktop audio route active',
+                requesterId: 'core.juce-route',
+            });
             return 'switched';
         } catch (err) {
             // Path lookup, JSON parse, or a JUCE IPC call threw partway through.
@@ -4000,6 +4014,13 @@ window.jucePlayer = jucePlayer;
                 if (!audio.src) { audio.src = url; audio.load(); }
                 try { await audio.play(); } catch (_) { /* ignore */ }
             }
+            window.slopsmith?.playback?.recordRouteChange?.({
+                routeKind: 'browser-media',
+                state: 'degraded',
+                preservedTime: true,
+                safeReason: 'desktop audio route failed; kept browser media route',
+                requesterId: 'core.juce-route',
+            });
             throw err;
         } finally {
             // Clearing audio.src above dispatches a 'pause' event in a later
@@ -4019,6 +4040,13 @@ window.jucePlayer = jucePlayer;
         const url = songAudio.url;
         const wasPlaying = isPlaying;
         const pos = (window.jucePlayer ? jucePlayer.currentTime : 0) || 0;
+        window.slopsmith?.playback?.recordRouteChange?.({
+            routeKind: 'browser-media',
+            state: 'switching',
+            preservedTime: true,
+            safeReason: 'desktop audio engine stopped',
+            requesterId: 'core.juce-route',
+        });
         // Mark a reroute in progress (refcount) so the <audio> 'play' listener
         // suppresses its song:play emission — the migration is transparent and
         // playback genuinely continues, so plugin state must not flip. Held
@@ -4106,6 +4134,13 @@ window.jucePlayer = jucePlayer;
             if (typeof apply === 'function') await apply();
         } catch (_) { /* best-effort */ }
         console.log('[juce-reroute] JUCE → HTML5 @', pos.toFixed(2), 's playing=', wasPlaying);
+        window.slopsmith?.playback?.recordRouteChange?.({
+            routeKind: 'browser-media',
+            state: 'active',
+            preservedTime: true,
+            safeReason: 'browser media route active',
+            requesterId: 'core.juce-route',
+        });
     }
 
     async function _reevaluateJuceRouting() {
@@ -4485,15 +4520,19 @@ window.slopsmith = Object.assign(_slopsmithBus, {
     // method bodies resolve them lexically; `getLoop` reads the live
     // loopA/loopB bindings at call time.
     seek(seconds, reason, options) {
+        _recordPlaybackBridge('playback.window-slopsmith-transport', 'window.slopsmith.seek', reason || 'plugin-command');
         return _audioSeek(seconds, reason || 'plugin-command');
     },
     setLoop(a, b, options) {
+        _recordPlaybackBridge('playback.loop-api', 'window.slopsmith.setLoop', options && options.reason || 'plugin-command');
         return setLoop(a, b);
     },
     clearLoop(options) {
+        _recordPlaybackBridge('playback.loop-api', 'window.slopsmith.clearLoop', options && options.reason || 'plugin-command');
         clearLoop();
     },
     getLoop(options) {
+        _recordPlaybackBridge('playback.loop-api', 'window.slopsmith.getLoop', options && options.reason || 'plugin-command');
         return { loopA, loopB };
     },
 });
@@ -4504,6 +4543,113 @@ if (_slopsmithExisting && _slopsmithExisting !== window.slopsmith) {
         }
     }
 }
+
+function _playbackApi() {
+    return window.slopsmith && window.slopsmith.playback && window.slopsmith.playback.version === 1
+        ? window.slopsmith.playback
+        : null;
+}
+
+function _recordPlaybackBridge(bridgeId, legacySurface, reason) {
+    const playback = _playbackApi();
+    if (!playback || typeof playback.recordBridgeHit !== 'function') return;
+    playback.recordBridgeHit({
+        bridgeId,
+        legacySurface,
+        source: 'core.app',
+        reason: reason || 'legacy playback surface used',
+    });
+}
+
+function _currentPlaybackSnapshot() {
+    const song = window.slopsmith && window.slopsmith.currentSong || null;
+    const time = _audioTime();
+    return {
+        currentTime: Number.isFinite(time) ? time : null,
+        mediaTime: Number.isFinite(time) ? time : null,
+        chartTime: (typeof highway !== 'undefined' && highway && typeof highway.getTime === 'function') ? highway.getTime() : null,
+        duration: Number.isFinite(_audioDuration()) ? _audioDuration() : (song && song.duration) || null,
+        playbackRate: window._juceMode ? (window.jucePlayer && window.jucePlayer._speed || 1) : audio.playbackRate,
+        isPlaying,
+        readiness: song ? 'ready' : 'idle',
+        routeKind: window._juceMode ? 'desktop-native' : 'browser-media',
+        routeState: song || audio.src || window._juceAudioUrl ? 'active' : 'unavailable',
+        loopA,
+        loopB,
+        loop: loopA !== null && loopB !== null ? { startTime: loopA, endTime: loopB, enabled: true, state: 'active' } : { enabled: false, state: 'inactive' },
+        currentSong: song ? {
+            targetId: song.filename ? `target-${String(song.filename).length}-${String(song.arrangementIndex ?? song.arrangement ?? '').length}` : undefined,
+            sourceKind: song.format || 'local',
+            format: song.format || 'unknown',
+            arrangementRef: song.arrangementIndex != null ? `arrangement-${song.arrangementIndex}` : song.arrangement,
+            localDisplay: {
+                title: song.title,
+                artist: song.artist,
+                arrangement: song.arrangementSmartName || song.arrangement,
+            },
+        } : null,
+    };
+}
+
+function _installPlaybackTransportAdapter() {
+    const playback = _playbackApi();
+    if (!playback || typeof playback.registerTransportAdapter !== 'function') return;
+    playback.registerTransportAdapter({
+        inspect() {
+            return _currentPlaybackSnapshot();
+        },
+        async start(args) {
+            const target = args && args.target || {};
+            const filename = target.filename || target.id || target.songKey || (target.localDisplay && target.localDisplay.filename) || currentFilename;
+            if (!filename) throw new Error('No playback filename available');
+            await playSong(filename, args && args.arrangement);
+            if (Number.isFinite(Number(args && args.startTime))) {
+                await _audioSeek(Number(args.startTime), 'playback-start');
+            }
+            return _currentPlaybackSnapshot();
+        },
+        async pause() {
+            if (window._juceMode) await jucePlayer.pause();
+            else audio.pause();
+            isPlaying = false;
+            window.slopsmith.isPlaying = false;
+            setPlayButtonState(false);
+            return _currentPlaybackSnapshot();
+        },
+        async resume() {
+            if (window._juceMode) {
+                const started = await jucePlayer.play();
+                if (!started) return { unavailable: true, reason: 'desktop backing transport unavailable' };
+            } else {
+                await audio.play();
+            }
+            isPlaying = true;
+            window.slopsmith.isPlaying = true;
+            setPlayButtonState(true);
+            return _currentPlaybackSnapshot();
+        },
+        async stop() {
+            if (window._juceMode) await jucePlayer.stop().catch(() => {});
+            audio.pause();
+            isPlaying = false;
+            window.slopsmith.isPlaying = false;
+            setPlayButtonState(false);
+            return _currentPlaybackSnapshot();
+        },
+        seek({ time, reason }) {
+            return _audioSeek(Number(time), reason || 'playback-command');
+        },
+        setLoop({ startTime, endTime }) {
+            return setLoop(startTime, endTime);
+        },
+        clearLoop() {
+            clearLoop();
+            return _currentPlaybackSnapshot();
+        },
+    });
+}
+
+_installPlaybackTransportAdapter();
 
 // Initialise volume from persisted preference (matches lefty / invertHighway /
 // renderScale / showLyrics convention). The mixer popover (audio-mixer.js)
@@ -4591,6 +4737,7 @@ let artAbortController = null;
 
 async function playSong(filename, arrangement) {
     console.log('playSong called:', filename);
+    _recordPlaybackBridge('playback.window-play-song', 'window.playSong', 'legacy playSong entry point used');
     window.slopsmith.emit('song:loading', { filename, arrangement: arrangement ?? null });
 
     // Cancel any pending art/metadata requests
@@ -5469,6 +5616,9 @@ function clearLoop() {
     document.getElementById('btn-loop-save').classList.add('hidden');
     document.getElementById('loop-label').textContent = '';
     document.getElementById('saved-loops').value = '';
+    if (typeof window !== 'undefined') {
+        window.slopsmith?.playback?.transportEvent?.('loop-cleared', { requesterId: 'core.loop', reason: 'app loop cleared' });
+    }
 }
 
 // Resync #saved-loops + #btn-loop-delete with the currently-active
@@ -5525,6 +5675,9 @@ async function setLoop(a, b) {
     // the dropdown can stay on a stale selection and deleteSelectedLoop
     // would target the wrong record.
     _syncSavedLoopSelection();
+    if (typeof window !== 'undefined') {
+        window.slopsmith?.playback?.transportEvent?.('loop-set', { requesterId: 'core.loop', loopA, loopB, loop: { startTime: loopA, endTime: loopB, enabled: true, state: 'active' } });
+    }
     return true;
 }
 

@@ -1,0 +1,121 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { loadPlayback, captureEvents, dispatch, makeTarget, makeAdapter, diagnosticsSnapshot } = require('./playback_test_harness');
+const { loadCapabilities } = require('./capabilities_test_harness');
+
+test('playback reports no-owner no-handler and unsupported command outcomes explicitly', async () => {
+    const noOwnerWindow = loadCapabilities();
+    const noOwner = await noOwnerWindow.slopsmith.capabilities.dispatch({ capability: 'playback', command: 'inspect', requester: 'test' });
+    assert.equal(noOwner.status, 'no-owner');
+
+    const noHandlerWindow = loadCapabilities();
+    noHandlerWindow.slopsmith.capabilities.registerOwner('playback', { pluginId: 'test-owner', commands: ['inspect'], events: [] });
+    const noHandler = await noHandlerWindow.slopsmith.capabilities.dispatch({ capability: 'playback', command: 'inspect', requester: 'test' });
+    assert.equal(noHandler.status, 'no-handler');
+
+    const unsupportedWindow = loadPlayback();
+    const unsupported = await dispatch(unsupportedWindow, 'teleport', { requesterId: 'test' });
+    assert.equal(unsupported.status, 'unsupported-command');
+});
+
+test('playback registers as an active core owner', async () => {
+    const window = loadPlayback();
+    const snapshot = window.slopsmith.capabilities.snapshotDiagnostics();
+    const playback = snapshot.pipelines.find(pipeline => pipeline.name === 'playback');
+
+    assert.ok(playback, 'playback pipeline exists');
+    assert.equal(playback.review.lifecycle, 'active');
+    assert.ok(playback.participants.some(participant => participant.pluginId === 'core' && participant.roles.includes('owner')));
+    assert.ok(playback.participants[0].commands.includes('start'));
+    assert.ok(playback.participants[0].events.includes('seeked'));
+});
+
+test('start requires a target and explicit user authorization for fresh audible playback', async () => {
+    const window = loadPlayback();
+
+    const missing = await dispatch(window, 'start', { requesterId: 'plugin.practice', authorization: 'user-action' });
+    assert.equal(missing.status, 'no-target');
+
+    const noGesture = await dispatch(window, 'start', { requesterId: 'plugin.practice', target: makeTarget() });
+    assert.equal(noGesture.status, 'user-action-required');
+
+    const adapter = makeAdapter();
+    window.slopsmith.playback.registerTransportAdapter(adapter);
+    const events = captureEvents(window, 'playback:ready');
+    const result = await dispatch(window, 'start', { requesterId: 'core.player.controls', authorization: 'user-action', target: makeTarget() });
+
+    assert.equal(result.status, 'ready');
+    assert.ok(adapter.calls.some(call => call[0] === 'start'));
+    assert.equal(events.length, 1);
+    const state = diagnosticsSnapshot(window).state;
+    assert.equal(state.state, 'ready');
+    assert.equal(state.target.targetId.startsWith('target-'), true);
+});
+
+test('transport commands emit ordered lifecycle events and normalize outcomes', async () => {
+    const window = loadPlayback();
+    const adapter = makeAdapter({ duration: 10 });
+    window.slopsmith.playback.registerTransportAdapter(adapter);
+    const events = [];
+    for (const eventName of ['playback:requested', 'playback:loading', 'playback:ready', 'playback:paused', 'playback:resumed', 'playback:seeking', 'playback:seeked', 'playback:loop-set', 'playback:loop-cleared']) {
+        window.slopsmith.on(eventName, event => events.push(event.type.replace('playback:', '')));
+    }
+
+    await dispatch(window, 'start', { authorization: 'user-action', requesterId: 'core.player.controls', target: makeTarget() });
+    await dispatch(window, 'pause', { requesterId: 'core.player.controls', priority: 'user' });
+    await dispatch(window, 'resume', { requesterId: 'core.player.controls', priority: 'user' });
+    const seek = await dispatch(window, 'seek', { requesterId: 'core.player.controls', time: 999 });
+    const loop = await dispatch(window, 'set-loop', { requesterId: 'core.player.controls', startTime: 2, endTime: 4 });
+    const cleared = await dispatch(window, 'clear-loop', { requesterId: 'core.player.controls' });
+
+    assert.deepEqual(events.slice(0, 3), ['requested', 'loading', 'ready']);
+    assert.ok(events.indexOf('seeking') < events.indexOf('seeked'));
+    assert.equal(seek.status, 'clamped');
+    assert.equal(seek.payload.landedTime, 10);
+    assert.equal(loop.status, 'active');
+    assert.equal(cleared.status, 'cleared');
+});
+
+test('ended transport events and seek failure/rollback outcomes are distinguishable', async () => {
+    const window = loadPlayback();
+    window.slopsmith.playback.registerTransportAdapter(makeAdapter({ seekResult: { completed: true, from: 5, to: 4.5 } }));
+    await dispatch(window, 'start', { authorization: 'user-action', requesterId: 'core.player.controls', target: makeTarget() });
+    const rolledBack = await dispatch(window, 'seek', { requesterId: 'core.player.controls', time: 8 });
+    assert.equal(rolledBack.status, 'rolled-back');
+
+    const failedWindow = loadPlayback();
+    failedWindow.slopsmith.playback.registerTransportAdapter(makeAdapter({ seekError: 'seek failed' }));
+    await dispatch(failedWindow, 'start', { authorization: 'user-action', requesterId: 'core.player.controls', target: makeTarget() });
+    const failed = await dispatch(failedWindow, 'seek', { requesterId: 'core.player.controls', time: 3 });
+    assert.equal(failed.status, 'failed');
+    assert.equal(failed.outcome, 'failed');
+
+    window.slopsmith.playback.transportEvent('ended', { requesterId: 'core.player.controls', currentTime: 120 });
+    assert.equal(diagnosticsSnapshot(window).state.state, 'ended');
+});
+
+test('normal resume is denied after a user-priority pause until a user action resumes', async () => {
+    const window = loadPlayback();
+    window.slopsmith.playback.registerTransportAdapter(makeAdapter());
+    await dispatch(window, 'start', { authorization: 'user-action', requesterId: 'core.player.controls', target: makeTarget() });
+    await dispatch(window, 'pause', { requesterId: 'core.player.controls', priority: 'user' });
+
+    const blocked = await dispatch(window, 'resume', { requesterId: 'plugin.remote', priority: 'normal' });
+    assert.equal(blocked.status, 'denied');
+
+    const accepted = await dispatch(window, 'resume', { requesterId: 'core.player.controls', priority: 'user' });
+    assert.equal(accepted.status, 'playing');
+});
+
+test('stale and cancelled operations are reported distinctly', async () => {
+    const window = loadPlayback();
+    window.slopsmith.playback.registerTransportAdapter(makeAdapter({ seekResult: { completed: false, from: 2, to: NaN } }));
+    await dispatch(window, 'start', { authorization: 'user-action', requesterId: 'core.player.controls', target: makeTarget() });
+    const sessionId = diagnosticsSnapshot(window).state.sessionId;
+
+    const stale = await dispatch(window, 'pause', { requesterId: 'plugin.remote', sessionId: `${sessionId}-old` });
+    const cancelled = await dispatch(window, 'seek', { requesterId: 'core.player.controls', time: 8 });
+
+    assert.equal(stale.status, 'stale');
+    assert.equal(cancelled.status, 'cancelled');
+});
