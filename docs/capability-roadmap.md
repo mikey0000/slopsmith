@@ -1,12 +1,12 @@
 # Capability Roadmap
 
-This roadmap keeps the first capability PR reviewable while making the future domain plan explicit. PR1 ships the substrate and only the domains whose current behavior is implemented, diagnosed, and tested. Future domains stay planned or reserved until the PR that implements their host workflow also adds runtime registration, compatibility shims when needed, diagnostics, and tests.
+This roadmap keeps the capability rollout reviewable while making the future domain plan explicit. Runtime domains are listed as active only when their current behavior is implemented, diagnosed, and tested. Future domains stay planned or reserved until the PR that implements their host workflow also adds runtime registration, compatibility shims when needed, diagnostics, and tests.
 
-[plugin-capability-inventory.md](plugin-capability-inventory.md) is the current plugin evidence pass for this roadmap. It inventories 41 included plugins, confirms that no included manifest currently declares `capabilities`, and maps legacy behavior to recommended future domains. Roadmap entries below should be read together with that inventory: domains listed here are planned names and migration targets, while the inventory explains which real plugins are likely to use or declare them.
+[plugin-capability-inventory.md](plugin-capability-inventory.md) is the current plugin evidence pass for this roadmap. It inventories 41 included plugins, confirms that no included manifest currently declares `capabilities`, and maps legacy behavior to recommended domains. Roadmap entries below should be read together with that inventory: active slices describe shipped runtime contracts, while remaining candidate/deferred sections explain unresolved migration targets.
 
 ## PR1 Domain Set
 
-PR1 should include these delivered domains:
+PR1 delivered these foundation domains:
 
 | Domain | Scope | Owner Kind | Safety | Why It Is In PR1 |
 |--------|-------|------------|--------|------------------|
@@ -24,9 +24,13 @@ PR1 does not expose expected compatibility shims for `library`. Library is imple
 
 Future domains should not add expected shim entries until their own implementation PR. A domain PR owns its compatibility story.
 
+## Active Runtime Slices
+
+The following slices are now active in the runtime graph: PR1 foundation (`pipeline`, `diagnostics`, `library`), audio graph/session (`audio-mix`, `audio-input`, `audio-monitoring`, `stems`), playback, jobs, note detection, privileged capabilities, UI navigation/screens, specialized UI/UX hosts, and the promoted candidate domains (`practice-session`, `audio-effects`, `recording`, `collaboration`). Each active slice owns runtime registration, prompt-free inspection, diagnostics, tests, and its own migration gates.
+
 ## Audio Graph/Session Slice
 
-The audio graph/session slice promotes these domains after PR1:
+The audio graph/session slice promotes these domains after PR1 and they are now active:
 
 | Domain | Scope | Owner Kind | Safety | Compatibility Bridges |
 |--------|-------|------------|--------|-----------------------|
@@ -118,35 +122,36 @@ These domains are planned but should stay out of the runtime graph until a host 
 
 | Domain | Expected Ownership | Expected Safety | Candidate Scope | Implementation Trigger |
 |--------|--------------------|-----------------|-----------------|------------------------|
-| `ui.contributions` | exclusive-owner | safe | Shared UI contribution registration, placement, lifecycle, bridge accounting, migration gates, and diagnostics. | Active substrate delivered by the UI contribution host slice. |
-| `stems` | coordinated plugin provider | safe | Stem mute/restore, ownership claims, manual override events, and requester/observer coordination. | Promoted by the audio graph/session slice as a coordinated provider domain. |
-| `audio-mix` | multi-provider | safe | Mixer fader registration and current fader inspection. | Promoted by the audio graph/session slice. |
-| `audio-monitoring` | multi-provider | sensitive | Monitoring provider selection, live start/stop lifecycle, shared requester sessions, direct-monitor state, and redacted failure diagnostics. | Promoted by the audio graph/session slice and implemented by the audio-monitoring control-plane slice. |
 | `backend.routes` | multi-provider | privileged | Server route/provider participation and route inspection. | Covered as a privileged surface by active `privileged-capabilities`; a specialized backend route domain should wait until route/provider semantics need their own host. |
 | `plugins` | exclusive-owner | privileged | Plugin enable/disable/install/update workflows. | Covered as plugin-lifecycle operations by active `privileged-capabilities`; a specialized plugin manager domain should wait until rollback/disable semantics need a separate host. |
 | `midi-control` | multi-provider | sensitive | MIDI device providers and control mappings. | Device consent and redacted diagnostics. |
-| `audio-input` | multi-provider | sensitive | Audio input device providers, source selection, open/close lifecycle, shared sessions, and redacted failure diagnostics. | Promoted by the audio graph/session slice and implemented by the audio-input control-plane slice. |
 | `tempo-clock` | multi-provider | safe | Tempo/clock provider registration and consumers. | A concrete tempo source and consumer workflow. |
+| `ui.theme` | exclusive-owner | safe | Theme token registration, preview/apply/restore lifecycle, selected theme summaries, and visual diagnostics without secrets. | A focused theme workflow that proves this should be separate from `settings` and specialized UI metadata. |
 
 Deferred domains may remain documented or reserved, but they should not produce expected shims, inspector links, or runtime handlers before their implementation slice.
 
 ## Candidate Domains From Plugin Inventory
 
-These candidate domains were surfaced by the included plugin inventory but are not yet part of the core deferred-domain table. They should be promoted only if a focused spec proves that the boundary is clearer than folding the behavior into an existing domain.
+These candidate signals were surfaced by the included plugin inventory. Several have since been resolved into active domains or active specialized UI surfaces; the remaining entries should be promoted only if a focused spec proves that the boundary is clearer than folding the behavior into an existing domain.
+
+Resolved inventory signals:
+
+| Inventory Signal | Current Runtime Home |
+|------------------|----------------------|
+| Library card injection | Active `ui.library-actions` specialized UI domain. |
+| Tours | Active `ui.tours` specialized UI domain. |
+| Keyboard shortcuts | Active `ui.keyboard-shortcuts` specialized UI domain. |
+| Recording | Active `recording` promoted candidate domain, with privileged policy coverage for recording-risk operations. |
+| Audio effects | Active `audio-effects` promoted candidate domain. |
+| Practice session | Active `practice-session` promoted candidate domain. |
+| Collaboration | Active `collaboration` promoted candidate domain. |
 
 | Candidate Domain | Expected Ownership | Expected Safety | Candidate Scope | Initial Evidence |
 |------------------|--------------------|-----------------|-----------------|------------------|
-| `ui.library-card-injection` | exclusive-owner | safe | Library card actions, placement, applicability, enabled/disabled state, and action-result events. | Find More and Sloppak Converter add library-card actions that are separate from browsable library providers. |
-| `tours` | exclusive-owner | safe | Guided tour registration, eligibility, target resolution, step lifecycle, and screen/navigation dependencies. | Library/settings tours, tutorials, and guided plugin walkthroughs use tour-specific lifecycle behavior. |
-| `keyboard-shortcuts` | exclusive-owner | safe | Shortcut contribution registration, scope, conflict resolution, enable/disable state, and help-panel metadata. | Splitscreen, Step Mode, and practice-style plugins use or imply scoped shortcuts beyond normal UI placement. |
 | `media-import-export` | multi-provider | privileged | Upload/import/export/conversion requests, accepted file types, generated artifacts, cleanup, and failure semantics. | Editor, Tab Import, Profile Import, Sloppak Converter, Studio, and Rig Builder all move user files through backend workflows. |
-| `recording` | multi-provider | sensitive | Arm/start/stop capture, take upload/import, capture-source binding, latency metadata, and storage cleanup. | Studio and karaoke workflows need capture/session semantics distinct from raw audio input. |
-| `audio-effects` | multi-provider | sensitive | Effect-chain registration, model/IR inventory, preset load/save, parameter get/set, bypass, and native bridge availability. | NAM Tone, Tones, Rig Builder, MIDI Amp, and Audio Engine all manipulate effect or tone-processing state. |
-| `practice-session` | multi-provider | safe | Practice session lifecycle, goals, score/progress events, chart segment focus, and journal persistence boundaries. | Practice Journal, Minigames, Guitar Theory, Flappy Bend, and Note Detect imply practice/progression state. |
-| `collaboration` | multi-provider | sensitive | Room/session lifecycle, participant identity redaction, shared playback sync, conflict policy, and disconnect recovery. | Multiplayer is a distinct real-time coordination surface. |
 | `external-services` | diagnostic or privileged metadata | privileged | Network/download/subprocess integration inventory, endpoint attribution, confirmation policy, and failure diagnostics. | Update Manager, Find More, Sloppak Converter, and media jobs reach outside local Slopsmith state. |
 
-`recording`, `audio-effects`, `practice-session`, and `collaboration` are now active runtime domains. The table keeps their original inventory evidence for migration context; new plugins should use the active host contract instead of treating them as speculative names. Candidate domains can also remain as safety metadata on existing domains. For example, `external-services` may be more useful as a cross-cutting review tag than as a dispatchable runtime capability.
+Candidate domains can also remain as safety metadata on existing domains. For example, `external-services` may be more useful as a cross-cutting review tag than as a dispatchable runtime capability, and `media-import-export` may stay covered by `jobs` plus `privileged-capabilities` until import/export semantics need a separate host.
 
 ## Domain Versioning
 
