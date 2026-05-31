@@ -217,6 +217,42 @@ def test_client_audio_session_contribution_redacts_paths(tmp_path):
     assert "slopsmith.audio_session.diagnostics.v1" in encoded
 
 
+def test_client_privileged_contribution_redacts_commands_and_private_payloads(tmp_path):
+    cfg = tmp_path / "config"
+    cfg.mkdir()
+    plugin = {
+        "id": "privileged-capabilities",
+        "name": "Privileged Capabilities",
+        "_dir": cfg,
+        "_manifest": {"version": "1.0.0"},
+        "_diagnostics_paths": [],
+        "_diagnostics_callable": None,
+    }
+    kw = _basic_kwargs(tmp_path)
+    kw["config_dir"] = cfg
+    home_path = Path.home()
+    kw["loaded_plugins"] = [plugin]
+    kw["include"]["plugins"] = True
+    kw["client_contributions"] = {
+        "privileged-capabilities": {
+            "schema": "slopsmith.privileged_capabilities.diagnostics.v1",
+            "recentOutcomes": [{
+                "operation": "subprocess.run",
+                "safeReason": f"ffmpeg -i {home_path / 'DLC' / 'secret.wav'} out.ogg",
+                "providerPrivatePayload": {"token": "supersecret"},
+            }],
+        }
+    }
+    zip_bytes, _name, _m = db.build_bundle(**kw)
+    with _open_zip(zip_bytes) as zf:
+        data = json.loads(zf.read("plugins/privileged-capabilities/client.json"))
+    encoded = json.dumps(data)
+    assert "slopsmith.privileged_capabilities.diagnostics.v1" in encoded
+    assert "ffmpeg -i" not in encoded
+    assert "secret.wav" not in encoded
+    assert "supersecret" not in encoded
+
+
 def test_system_plugins_exports_capability_metadata_and_shims(tmp_path):
     cfg = tmp_path / "config"
     cfg.mkdir()

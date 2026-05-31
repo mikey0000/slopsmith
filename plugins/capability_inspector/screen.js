@@ -28,6 +28,12 @@
             domains: Object.freeze(['playback', 'visualization', 'audio-mix', 'audio-input', 'audio-monitoring', 'stems', 'note-detection']),
         }),
         Object.freeze({
+            id: 'privileged-runtime',
+            label: 'Privileged Runtime',
+            summary: 'Explicit-confirmation surfaces for local data, plugin lifecycle, recordings, services, and subprocess work.',
+            domains: Object.freeze(['privileged-capabilities']),
+        }),
+        Object.freeze({
             id: 'plugin-defined',
             label: 'Plugin-defined Domains',
             summary: 'Domains declared by installed plugins outside the current core surface list.',
@@ -60,6 +66,7 @@
         'ui.player-overlays': 'monitor',
         plugins: 'puzzle',
         jobs: 'history',
+        'privileged-capabilities': 'shieldAlert',
         'midi-control': 'sliders',
         'audio-input': 'plug',
         'tempo-clock': 'history',
@@ -1497,6 +1504,61 @@
         return null;
     }
 
+    function privilegedCapabilitiesSnapshot() {
+        const api = window.slopsmith && window.slopsmith.privilegedCapabilities;
+        if (!api || typeof api.snapshot !== 'function') return null;
+        try { return api.snapshot({ exportMode: 'local-inspector' }); }
+        catch (_) { return null; }
+    }
+
+    function privilegedCapabilitiesSupportPanel(privData) {
+        if (!privData || privData.schema !== 'slopsmith.privileged_capabilities.diagnostics.v1') return '';
+        const participants = Array.isArray(privData.participants) ? privData.participants : [];
+        const selections = Array.isArray(privData.providerSelections) ? privData.providerSelections : [];
+        const confirmations = Array.isArray(privData.confirmations) ? privData.confirmations : [];
+        const active = Array.isArray(privData.activeOperations) ? privData.activeOperations : [];
+        const jobs = Array.isArray(privData.jobLinks) ? privData.jobLinks : [];
+        const bridges = Array.isArray(privData.bridgeHits) ? privData.bridgeHits : [];
+        const gates = Array.isArray(privData.migrationGates) ? privData.migrationGates : [];
+        const outcomes = Array.isArray(privData.recentOutcomes) ? privData.recentOutcomes.slice(-6) : [];
+        const recentFailures = outcomes.filter(item => ['failed', 'denied', 'blocked', 'unsupported', 'unavailable', 'provider-selection-required', 'user-action-required', 'validation-failed', 'mismatched', 'expired', 'timed-out'].includes(item.status || item.outcome)).length;
+        const notes = Array.isArray(privData.notes) ? privData.notes : [];
+        const snapshotBytes = Number(privData.snapshotBytes || 0);
+        const blockedGates = gates.filter(gate => gate.status === 'blocked').length;
+        const pendingConfirmations = confirmations.filter(item => item.status === 'user-action-required').length;
+        const unavailable = participants.filter(item => ['degraded', 'unavailable', 'disabled', 'incompatible'].includes(item.availability) || item.rejected).length;
+        const bridgeHits = bridges.reduce((sum, bridge) => sum + Number(bridge.hitCount || 0), 0);
+        return `<section class="mb-4 rounded-lg border border-gray-800 bg-dark-900/40 p-4" data-privileged-capabilities-support>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h3 class="text-sm font-semibold text-white">Privileged capabilities</h3>
+                    <p class="mt-1 text-xs text-gray-500">Inventory, provider selection, confirmation state, job links, bridge hits, migration gates, and redaction-safe outcomes from the privileged host.</p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    ${pill(`${participants.length} participant${participants.length === 1 ? '' : 's'}`, participants.length ? 'info' : 'muted')}
+                    ${pill(`${pendingConfirmations} pending confirmation${pendingConfirmations === 1 ? '' : 's'}`, pendingConfirmations ? 'warning' : 'clean')}
+                    ${pill(`${active.length} active operation${active.length === 1 ? '' : 's'}`, active.length ? 'used' : 'muted')}
+                    ${pill(`${jobs.length} job link${jobs.length === 1 ? '' : 's'}`, jobs.length ? 'used' : 'muted')}
+                    ${pill(`${bridgeHits} bridge hit${bridgeHits === 1 ? '' : 's'}`, bridgeHits ? 'used' : 'muted')}
+                    ${pill(`${blockedGates} blocked gate${blockedGates === 1 ? '' : 's'}`, blockedGates ? 'warning' : 'clean')}
+                    ${pill(`${recentFailures} recent issue${recentFailures === 1 ? '' : 's'}`, recentFailures ? 'warning' : 'clean')}
+                    ${pill(`${unavailable} issue${unavailable === 1 ? '' : 's'}`, unavailable ? 'warning' : 'clean')}
+                </div>
+            </div>
+            <div class="mt-3 grid gap-2 text-xs text-gray-400 md:grid-cols-2">
+                <div data-privileged-size>Diagnostics: ${text(snapshotBytes)} bytes${notes.length ? `; notes: ${notes.map(note => text(note)).join(', ')}` : ''}</div>
+                <div data-privileged-participants>Participants: ${participants.map(item => `${text(item.label || item.participantId)}:${text(item.surfaceId)}:${text(item.availability)}:${text(item.compatibilityMode || 'native')}`).join(', ') || 'none'}</div>
+                <div data-privileged-selections>Selections: ${selections.map(item => `${text(item.surfaceId)}:${text(item.operationClass)}:${text(item.providerId)}:${text(item.source || 'stored')}`).join(', ') || 'none'}</div>
+                <div data-privileged-confirmations>Confirmations: ${confirmations.map(item => `${text(item.confirmationId)}:${text(item.operationClass)}:${text(item.status)}`).join(', ') || 'none'}</div>
+                <div data-privileged-active>Active: ${active.map(item => `${text(item.operationId)}:${text(item.operationClass)}:${text(item.lifecycleState || item.outcome)}`).join(', ') || 'none'}</div>
+                <div data-privileged-jobs>Jobs: ${jobs.map(item => `${text(item.operationId)}:${text(item.jobId)}:${text(item.jobType)}`).join(', ') || 'none'}</div>
+                <div data-privileged-bridges>Bridges: ${bridges.map(item => `${text(item.bridgeId)}:${text(item.surfaceId)}:${text(item.status)}:${text(item.hitCount || 0)}`).join(', ') || 'none'}</div>
+                <div data-privileged-gates>Migration gates: ${gates.map(item => `${text(item.surfaceId)}:${text(item.status)}:${text(item.unexpectedBridgeHits || 0)}:${text(item.unsupportedLegacyHits || 0)}`).join(', ') || 'none'}</div>
+                <div data-privileged-outcomes>Outcomes: ${outcomes.map(item => `${text(item.operation)}:${text(item.status || item.outcome)}`).join(', ') || 'none'}</div>
+            </div>
+        </section>`;
+    }
+
     function uiContributionsSupportPanel(uiData) {
         if (!uiData || uiData.schema !== 'slopsmith.ui_contributions.diagnostics.v1') return '';
         const contributions = Array.isArray(uiData.contributions) ? uiData.contributions : [];
@@ -1780,11 +1842,12 @@
         if (summary) summary.innerHTML = summaryDashboard(data, pipelines, compatibilityShims);
         destroyActiveGraphs();
         const jobsPanel = jobsSupportPanel(jobsSnapshot());
+        const privilegedPanel = privilegedCapabilitiesSupportPanel(privilegedCapabilitiesSnapshot());
         const playbackPanel = playbackSupportPanel(playbackSnapshot());
         const audioPanel = audioDomainSupportPanel(audioSessionSnapshot());
         const noteDetectionPanel = noteDetectionSupportPanel(noteDetectionSnapshot());
         const uiContributionsPanel = uiContributionsSupportPanel(uiContributionsSnapshot());
-        content.innerHTML = jobsPanel + playbackPanel + audioPanel + noteDetectionPanel + uiContributionsPanel + (selected
+        content.innerHTML = jobsPanel + privilegedPanel + playbackPanel + audioPanel + noteDetectionPanel + uiContributionsPanel + (selected
             ? visible.map(pipeline => domainGraphView(pipeline, shimsByCapability.get(pipeline.name) || [], expectedShimsByCapability.get(pipeline.name) || [])).join('')
             : groupedPipelines(visible).map(entry => pipelineGroupSection(entry, shimsByCapability, expectedShimsByCapability, { defaultExpanded: false })).join(''))
             || '<div class="text-gray-500 text-sm">No capability domains registered.</div>';

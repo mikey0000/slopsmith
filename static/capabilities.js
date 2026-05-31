@@ -74,7 +74,8 @@
         'short-circuited', 'overridden', 'no-owner', 'no-handler',
         'unsupported-command', 'unsupported-operation', 'incompatible', 'incompatible-version',
         'unavailable', 'provider-selection-required', 'user-action-required', 'no-target',
-        'stale', 'queued', 'validation-failed', 'cancelled', 'completed', 'timeout', 'retry-started', 'stopped',
+        'stale', 'queued', 'validation-failed', 'cancelled', 'completed', 'timeout', 'timed-out', 'retry-started', 'stopped',
+        'approved', 'expired', 'missing', 'mismatched', 'superseded', 'unsupported', 'blocked', 'provider-unavailable',
     ]);
     const MAX_DECISIONS = 100;
     const MAX_SNAPSHOT_BYTES = 64 * 1024;
@@ -112,6 +113,7 @@
         jobs: Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Privileged provider-coordinator control plane for long-running work, scheduling, recovery, bridges, and redaction-safe diagnostics.' }),
         'note-detection': Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Sensitive provider-coordinator for live note judgments, calibration summaries, shared consumers, audio-input binding, bridges, and redaction-safe diagnostics.' }),
         playback: Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Core-coordinated song transport, timing, loop, route, requester, bridge, and diagnostics surface.' }),
+        'privileged-capabilities': Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Core policy host for backend route, plugin lifecycle, media, recording, external-service, and subprocess authorization, bridges, gates, and diagnostics.' }),
         pipeline: Object.freeze({ lifecycle: 'diagnostic', label: 'Graph controls', tone: 'info', summary: 'Capability graph operations: resolve, inspect, validate, and enable or disable participants.' }),
         stems: Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Exclusive-owner stem automation, restore, manual override, and compatibility bridge surface.' }),
         'ui.contributions': Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Core-coordinated UI placement, lifecycle, compatibility bridge, migration-gate, and redaction-safe diagnostics surface.' }),
@@ -764,7 +766,7 @@
 
     function _finalOutcome(decisions) {
         if (!decisions.length) return 'degraded';
-        const terminal = decisions.find(d => ['denied', 'failed', 'short-circuited', 'handled', 'degraded', 'overridden', 'no-owner', 'no-handler', 'no-target', 'unsupported-command', 'unsupported-operation', 'incompatible', 'incompatible-version', 'unavailable', 'provider-selection-required', 'user-action-required', 'stale', 'queued', 'validation-failed', 'cancelled', 'completed', 'timeout', 'retry-started', 'stopped'].includes(d.outcome));
+        const terminal = decisions.find(d => ['denied', 'failed', 'short-circuited', 'handled', 'degraded', 'overridden', 'no-owner', 'no-handler', 'no-target', 'unsupported-command', 'unsupported-operation', 'incompatible', 'incompatible-version', 'unavailable', 'provider-selection-required', 'user-action-required', 'stale', 'queued', 'validation-failed', 'cancelled', 'completed', 'timeout', 'timed-out', 'retry-started', 'stopped', 'approved', 'expired', 'missing', 'mismatched', 'superseded', 'unsupported', 'blocked', 'provider-unavailable'].includes(d.outcome));
         return terminal ? terminal.outcome : decisions[decisions.length - 1].outcome;
     }
 
@@ -918,7 +920,7 @@
                 commandContext.payload = decision.payload;
                 continue;
             }
-            if (['denied', 'failed', 'short-circuited', 'handled', 'degraded', 'overridden', 'no-owner', 'no-handler', 'no-target', 'unsupported-command', 'unsupported-operation', 'incompatible', 'incompatible-version', 'unavailable', 'provider-selection-required', 'user-action-required', 'stale', 'queued', 'validation-failed', 'cancelled', 'completed', 'timeout', 'retry-started', 'stopped'].includes(decision.outcome)) break;
+            if (['denied', 'failed', 'short-circuited', 'handled', 'degraded', 'overridden', 'no-owner', 'no-handler', 'no-target', 'unsupported-command', 'unsupported-operation', 'incompatible', 'incompatible-version', 'unavailable', 'provider-selection-required', 'user-action-required', 'stale', 'queued', 'validation-failed', 'cancelled', 'completed', 'timeout', 'timed-out', 'retry-started', 'stopped', 'approved', 'expired', 'missing', 'mismatched', 'superseded', 'unsupported', 'blocked', 'provider-unavailable'].includes(decision.outcome)) break;
         }
         if (!decisions.length) {
             const reason = `No provider handled ${capabilityName}.${commandName}`;
@@ -937,7 +939,7 @@
             });
         }
         const outcome = _finalOutcome(decisions);
-        const terminalDecision = decisions.find(d => ['denied', 'failed', 'short-circuited', 'handled', 'degraded', 'overridden', 'no-owner', 'no-handler', 'no-target', 'unsupported-command', 'unsupported-operation', 'incompatible', 'incompatible-version', 'unavailable', 'provider-selection-required', 'user-action-required', 'stale', 'queued', 'validation-failed', 'cancelled', 'completed', 'timeout', 'retry-started', 'stopped'].includes(d.outcome))
+        const terminalDecision = decisions.find(d => ['denied', 'failed', 'short-circuited', 'handled', 'degraded', 'overridden', 'no-owner', 'no-handler', 'no-target', 'unsupported-command', 'unsupported-operation', 'incompatible', 'incompatible-version', 'unavailable', 'provider-selection-required', 'user-action-required', 'stale', 'queued', 'validation-failed', 'cancelled', 'completed', 'timeout', 'timed-out', 'retry-started', 'stopped', 'approved', 'expired', 'missing', 'mismatched', 'superseded', 'unsupported', 'blocked', 'provider-unavailable'].includes(d.outcome))
             || decisions[decisions.length - 1];
         return {
             capability: capabilityName,
@@ -1261,8 +1263,17 @@
         if (result.outcome === 'cancelled') return 'cancelled';
         if (result.outcome === 'completed') return 'completed';
         if (result.outcome === 'timeout') return 'timeout';
+        if (result.outcome === 'timed-out') return 'timeout';
         if (result.outcome === 'retry-started') return 'retry-started';
         if (result.outcome === 'stopped') return 'stopped';
+        if (result.outcome === 'approved') return 'applied';
+        if (result.outcome === 'expired') return 'expired';
+        if (result.outcome === 'missing') return 'missing';
+        if (result.outcome === 'mismatched') return 'mismatched';
+        if (result.outcome === 'superseded') return 'superseded';
+        if (result.outcome === 'unsupported') return 'unsupported';
+        if (result.outcome === 'blocked') return 'blocked';
+        if (result.outcome === 'provider-unavailable') return 'provider-unavailable';
         if (result.outcome === 'denied' || result.outcome === 'short-circuited') return 'blocked';
         if (result.outcome === 'failed') return 'error';
         if (result.outcome === 'degraded') return 'no-handler';

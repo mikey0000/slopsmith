@@ -10,9 +10,9 @@
 
 **Purpose**: Establish the new source-served capability host and test harness entry points.
 
-- [ ] T001 [P] Create privileged capability VM test harness in tests/js/privileged_capabilities_test_harness.js
-- [ ] T002 [P] Add privileged capability host script loading after jobs in static/index.html
-- [ ] T003 [P] Add active privileged-capabilities domain review metadata and any missing canonical outcomes in static/capabilities.js
+- [X] T001 [P] Create privileged capability VM test harness in tests/js/privileged_capabilities_test_harness.js
+- [X] T002 [P] Add privileged capability host script loading after jobs in static/index.html
+- [X] T003 [P] Add active privileged-capabilities domain review metadata and any missing canonical outcomes in static/capabilities.js
 
 ---
 
@@ -22,13 +22,13 @@
 
 **Critical**: No user story work can begin until this phase is complete.
 
-- [ ] T004 Create core privileged capability host skeleton and owner registration in static/capabilities/privileged-capabilities.js
-- [ ] T005 Define surface, operation class, risk class, lifecycle state, outcome, and bridge constants in static/capabilities/privileged-capabilities.js
-- [ ] T006 Implement shared safe text, safe id, safe value, hashing, storage fallback, and snapshot-size helpers in static/capabilities/privileged-capabilities.js
-- [ ] T007 Implement diagnostics contribution shell with schema `slopsmith.privileged_capabilities.diagnostics.v1` in static/capabilities/privileged-capabilities.js
-- [ ] T008 [P] Document the active privileged-capabilities domain and jobs ownership boundary in docs/capability-domains.md
-- [ ] T009 [P] Update privileged-capabilities roadmap status and removal-gate language in docs/capability-roadmap.md
-- [ ] T010 [P] Add privileged-capabilities safety summary to docs/capability-safety-matrix.md
+- [X] T004 Create core privileged capability host skeleton and owner registration in static/capabilities/privileged-capabilities.js
+- [X] T005 Define surface, operation class, risk class, lifecycle state, outcome, and bridge constants in static/capabilities/privileged-capabilities.js
+- [X] T006 Implement shared safe text, safe id, safe value, hashing, storage fallback, and snapshot-size helpers in static/capabilities/privileged-capabilities.js
+- [X] T007 Implement diagnostics contribution shell with schema `slopsmith.privileged_capabilities.diagnostics.v1` in static/capabilities/privileged-capabilities.js
+- [X] T008 [P] Document the active privileged-capabilities domain and jobs ownership boundary in docs/capability-domains.md
+- [X] T009 [P] Update privileged-capabilities roadmap status and removal-gate language in docs/capability-roadmap.md
+- [X] T010 [P] Add privileged-capabilities safety summary to docs/capability-safety-matrix.md
 
 **Checkpoint**: Foundation ready; user story implementation can begin.
 
@@ -42,18 +42,18 @@
 
 ### Tests for User Story 1
 
-- [ ] T011 [P] [US1] Add owner registration and prompt-free inventory tests in tests/js/privileged_capabilities_domain.test.js
-- [ ] T012 [P] [US1] Add participant declaration validation and unsafe metadata rejection tests in tests/js/privileged_capabilities_validation.test.js
-- [ ] T013 [P] [US1] Add backend manifest privileged inventory tests in tests/test_plugins.py
+- [X] T011 [P] [US1] Add owner registration and prompt-free inventory tests in tests/js/privileged_capabilities_domain.test.js
+- [X] T012 [P] [US1] Add participant declaration validation and unsafe metadata rejection tests in tests/js/privileged_capabilities_validation.test.js
+- [X] T013 [P] [US1] Add backend manifest privileged inventory tests in tests/test_plugins.py
 
 ### Implementation for User Story 1
 
-- [ ] T014 [US1] Implement participant normalization and registration/update/unregistration commands in static/capabilities/privileged-capabilities.js
-- [ ] T015 [US1] Implement `list-capabilities` and `inspect` commands with side-effect-free behavior in static/capabilities/privileged-capabilities.js
-- [ ] T016 [US1] Implement participant availability, degraded/rejected metadata, and safe reason summaries in static/capabilities/privileged-capabilities.js
-- [ ] T017 [US1] Add safe privileged legacy surface metadata for plugin manifests and routes in plugins/__init__.py
-- [ ] T018 [US1] Register manifest-backed privileged participants from `/api/plugins` inventory in static/capabilities/privileged-capabilities.js
-- [ ] T019 [US1] Render privileged participant and surface inventory in plugins/capability_inspector/screen.js
+- [X] T014 [US1] Implement participant normalization and registration/update/unregistration commands in static/capabilities/privileged-capabilities.js
+- [X] T015 [US1] Implement `list-capabilities` and `inspect` commands with side-effect-free behavior in static/capabilities/privileged-capabilities.js
+- [X] T016 [US1] Implement participant availability, degraded/rejected metadata, and safe reason summaries in static/capabilities/privileged-capabilities.js
+- [X] T017 [US1] Add safe privileged legacy surface metadata for plugin manifests and routes in plugins/__init__.py
+- [X] T018 [US1] Register manifest-backed privileged participants from `/api/plugins` inventory in static/capabilities/privileged-capabilities.js
+- [X] T019 [US1] Render privileged participant and surface inventory in plugins/capability_inspector/screen.js
 
 **Checkpoint**: User Story 1 is independently functional and testable as the MVP.
 
@@ -67,18 +67,18 @@
 
 ### Tests for User Story 2
 
-- [ ] T020 [P] [US2] Add confirmation boundary approval, denial, expiration, and mismatch tests in tests/js/privileged_capabilities_confirmation.test.js
-- [ ] T021 [P] [US2] Add provider selection and stored/default fallback tests in tests/js/privileged_capabilities_provider_selection.test.js
-- [ ] T022 [P] [US2] Add jobs handoff and safe job-link tests in tests/js/privileged_capabilities_jobs_integration.test.js
+- [X] T020 [P] [US2] Add confirmation boundary approval, denial, expiration, and mismatch tests in tests/js/privileged_capabilities_confirmation.test.js
+- [X] T021 [P] [US2] Add provider selection and stored/default fallback tests in tests/js/privileged_capabilities_provider_selection.test.js
+- [X] T022 [P] [US2] Add jobs handoff and safe job-link tests in tests/js/privileged_capabilities_jobs_integration.test.js
 
 ### Implementation for User Story 2
 
-- [ ] T023 [US2] Implement compatible provider selection and `select-provider` command in static/capabilities/privileged-capabilities.js
-- [ ] T024 [US2] Implement `request-confirmation`, `capture-approval`, `check-approval-boundary`, and confirmation outcomes in static/capabilities/privileged-capabilities.js
-- [ ] T025 [US2] Implement workflow-bound continuation scope creation, validation, expiration, and non-persistence in static/capabilities/privileged-capabilities.js
-- [ ] T026 [US2] Integrate visible user workflow confirmation helpers and workflow expiration hooks in static/app.js
-- [ ] T027 [US2] Implement `link-job` command and safe `jobs` summary references in static/capabilities/privileged-capabilities.js
-- [ ] T028 [US2] Surface confirmation status, provider-selection-required, denied, expired, and job-link states in plugins/capability_inspector/screen.js
+- [X] T023 [US2] Implement compatible provider selection and `select-provider` command in static/capabilities/privileged-capabilities.js
+- [X] T024 [US2] Implement `request-confirmation`, `capture-approval`, `check-approval-boundary`, and confirmation outcomes in static/capabilities/privileged-capabilities.js
+- [X] T025 [US2] Implement workflow-bound continuation scope creation, validation, expiration, and non-persistence in static/capabilities/privileged-capabilities.js
+- [X] T026 [US2] Integrate visible user workflow confirmation helpers and workflow expiration hooks in static/app.js
+- [X] T027 [US2] Implement `link-job` command and safe `jobs` summary references in static/capabilities/privileged-capabilities.js
+- [X] T028 [US2] Surface confirmation status, provider-selection-required, denied, expired, and job-link states in plugins/capability_inspector/screen.js
 
 **Checkpoint**: User Stories 1 and 2 both work independently.
 
@@ -92,18 +92,18 @@
 
 ### Tests for User Story 3
 
-- [ ] T029 [P] [US3] Add legacy bridge hit, supersession, and migration-gate tests in tests/js/privileged_capabilities_compat.test.js
-- [ ] T030 [P] [US3] Add unsupported legacy visible-vs-background policy tests in tests/js/privileged_capabilities_unsupported_legacy.test.js
-- [ ] T031 [P] [US3] Add backend legacy route and plugin lifecycle bridge inventory tests in tests/test_plugins.py
+- [X] T029 [P] [US3] Add legacy bridge hit, supersession, and migration-gate tests in tests/js/privileged_capabilities_compat.test.js
+- [X] T030 [P] [US3] Add unsupported legacy visible-vs-background policy tests in tests/js/privileged_capabilities_unsupported_legacy.test.js
+- [X] T031 [P] [US3] Add backend legacy route and plugin lifecycle bridge inventory tests in tests/test_plugins.py
 
 ### Implementation for User Story 3
 
-- [ ] T032 [US3] Implement `record-bridge-hit` with diagnostics-only compatibility shim registration in static/capabilities/privileged-capabilities.js
-- [ ] T033 [US3] Implement native-over-legacy supersession and duplicate ownership risk tracking in static/capabilities/privileged-capabilities.js
-- [ ] T034 [US3] Implement unsupported legacy policy for visible user-triggered versus background/unconfirmed behavior in static/capabilities/privileged-capabilities.js
-- [ ] T035 [US3] Implement `migration-gates` command with native coverage, expected hits, unexpected hits, unsupported hits, and blockers in static/capabilities/privileged-capabilities.js
-- [ ] T036 [US3] Record privileged legacy bridge metadata for backend route fields, plugin lifecycle fields, and route loading in plugins/__init__.py
-- [ ] T037 [US3] Render bridge hits, unsupported legacy behavior, supersession, and migration gate status in plugins/capability_inspector/screen.js
+- [X] T032 [US3] Implement `record-bridge-hit` with diagnostics-only compatibility shim registration in static/capabilities/privileged-capabilities.js
+- [X] T033 [US3] Implement native-over-legacy supersession and duplicate ownership risk tracking in static/capabilities/privileged-capabilities.js
+- [X] T034 [US3] Implement unsupported legacy policy for visible user-triggered versus background/unconfirmed behavior in static/capabilities/privileged-capabilities.js
+- [X] T035 [US3] Implement `migration-gates` command with native coverage, expected hits, unexpected hits, unsupported hits, and blockers in static/capabilities/privileged-capabilities.js
+- [X] T036 [US3] Record privileged legacy bridge metadata for backend route fields, plugin lifecycle fields, and route loading in plugins/__init__.py
+- [X] T037 [US3] Render bridge hits, unsupported legacy behavior, supersession, and migration gate status in plugins/capability_inspector/screen.js
 
 **Checkpoint**: User Stories 1, 2, and 3 work independently and together.
 
@@ -117,17 +117,17 @@
 
 ### Tests for User Story 4
 
-- [ ] T038 [P] [US4] Add privileged diagnostics schema, trimming, and critical-retention tests in tests/js/privileged_capabilities_diagnostics.test.js
-- [ ] T039 [P] [US4] Add privileged diagnostics redaction tests for paths, URLs, commands, recordings, payloads, and handles in tests/js/privileged_capabilities_diagnostics_redaction.test.js
-- [ ] T040 [P] [US4] Add backend redaction coverage for command/service/recording strings in tests/test_diagnostics_redact.py
+- [X] T038 [P] [US4] Add privileged diagnostics schema, trimming, and critical-retention tests in tests/js/privileged_capabilities_diagnostics.test.js
+- [X] T039 [P] [US4] Add privileged diagnostics redaction tests for paths, URLs, commands, recordings, payloads, and handles in tests/js/privileged_capabilities_diagnostics_redaction.test.js
+- [X] T040 [P] [US4] Add backend redaction coverage for command/service/recording strings in tests/test_diagnostics_redact.py
 
 ### Implementation for User Story 4
 
-- [ ] T041 [US4] Implement full diagnostics snapshot assembly, trimming, limits, notes, and recent critical outcome retention in static/capabilities/privileged-capabilities.js
-- [ ] T042 [US4] Implement redaction-safe active operation, confirmation, provider selection, job link, bridge, and migration gate summaries in static/capabilities/privileged-capabilities.js
-- [ ] T043 [US4] Extend diagnostics redaction patterns for privileged command, service, recording, subprocess, and payload strings in lib/diagnostics_redact.py
-- [ ] T044 [US4] Ensure diagnostics bundle export preserves privileged client contributions without forbidden raw values in lib/diagnostics_bundle.py
-- [ ] T045 [US4] Render privileged diagnostics size, notes, recent failures, and redaction-safe reasons in plugins/capability_inspector/screen.js
+- [X] T041 [US4] Implement full diagnostics snapshot assembly, trimming, limits, notes, and recent critical outcome retention in static/capabilities/privileged-capabilities.js
+- [X] T042 [US4] Implement redaction-safe active operation, confirmation, provider selection, job link, bridge, and migration gate summaries in static/capabilities/privileged-capabilities.js
+- [X] T043 [US4] Extend diagnostics redaction patterns for privileged command, service, recording, subprocess, and payload strings in lib/diagnostics_redact.py
+- [X] T044 [US4] Ensure diagnostics bundle export preserves privileged client contributions without forbidden raw values in lib/diagnostics_bundle.py
+- [X] T045 [US4] Render privileged diagnostics size, notes, recent failures, and redaction-safe reasons in plugins/capability_inspector/screen.js
 
 **Checkpoint**: All user stories are independently functional and diagnostically safe.
 
@@ -137,25 +137,25 @@
 
 **Purpose**: Documentation, smoke coverage, and final validation across all user stories.
 
-- [ ] T046 [P] Add privileged-capabilities usage recipes for plugin authors in docs/capability-recipes.md
-- [ ] T047 [P] Add browser smoke coverage for privileged-capabilities script loading and inspector rendering in tests/browser/check-errors.spec.ts
-- [ ] T048 [P] Update implementation quickstart command notes after final task decisions in specs/012-privileged-capability-cleanup/quickstart.md
-- [ ] T049 Verify focused JavaScript test command from specs/012-privileged-capability-cleanup/quickstart.md
-- [ ] T050 Verify adjacent jobs and capabilities regression test command from specs/012-privileged-capability-cleanup/quickstart.md
-- [ ] T051 Verify focused pytest command from specs/012-privileged-capability-cleanup/quickstart.md
+- [X] T046 [P] Add privileged-capabilities usage recipes for plugin authors in docs/capability-recipes.md
+- [X] T047 [P] Add browser smoke coverage for privileged-capabilities script loading and inspector rendering in tests/browser/check-errors.spec.ts
+- [X] T048 [P] Update implementation quickstart command notes after final task decisions in specs/012-privileged-capability-cleanup/quickstart.md
+- [X] T049 Verify focused JavaScript test command from specs/012-privileged-capability-cleanup/quickstart.md
+- [X] T050 Verify adjacent jobs and capabilities regression test command from specs/012-privileged-capability-cleanup/quickstart.md
+- [X] T051 Verify focused pytest command from specs/012-privileged-capability-cleanup/quickstart.md
 - [ ] T052 Verify browser smoke command from specs/012-privileged-capability-cleanup/quickstart.md
-- [ ] T053 Review docs and diagnostics wording for forbidden raw values in specs/012-privileged-capability-cleanup/contracts/privileged-capabilities.md
-- [ ] T054 [P] [US1] Add 48-participant/120-declaration inventory timing test for the 500 ms target in tests/js/privileged_capabilities_domain.test.js
-- [ ] T055 [P] [US2] Add confirmation prompt required-field tests for requester, provider/owner, operation, target, effects, risk, and effect categories in tests/js/privileged_capabilities_confirmation.test.js
-- [ ] T056 [US2] Implement required confirmation prompt field model and rendering before approval in static/app.js
-- [ ] T057 [P] [US2] Add plugin lifecycle action taxonomy tests for enable, disable, install, update, remove, reload, and dependency actions in tests/js/privileged_capabilities_validation.test.js
-- [ ] T058 [US2] Implement plugin lifecycle operation-class taxonomy and confirmation mapping in static/capabilities/privileged-capabilities.js
-- [ ] T059 [P] [US3] Add media import/export, recording, external-service, and subprocess bridge matrix tests in tests/js/privileged_capabilities_compat.test.js
-- [ ] T060 [P] [US3] Add media import/export, recording, external-service, and subprocess migration-gate smoke tests in tests/js/privileged_capabilities_unsupported_legacy.test.js
-- [ ] T061 [P] [US4] Add surface-specific diagnostics redaction tests for media, recording, service, and subprocess summaries in tests/js/privileged_capabilities_diagnostics_redaction.test.js
-- [ ] T062 [US3] Implement bridge metadata registration for media import/export, recording, external-service, and subprocess legacy surfaces in static/capabilities/privileged-capabilities.js
-- [ ] T063 Update validation fixture size and normal migration smoke workflow definitions in specs/012-privileged-capability-cleanup/quickstart.md
-- [ ] T064 Update the `[Unreleased]` section for privileged capability cleanup in CHANGELOG.md
+- [X] T053 Review docs and diagnostics wording for forbidden raw values in specs/012-privileged-capability-cleanup/contracts/privileged-capabilities.md
+- [X] T054 [P] [US1] Add 48-participant/120-declaration inventory timing test for the 500 ms target in tests/js/privileged_capabilities_domain.test.js
+- [X] T055 [P] [US2] Add confirmation prompt required-field tests for requester, provider/owner, operation, target, effects, risk, and effect categories in tests/js/privileged_capabilities_confirmation.test.js
+- [X] T056 [US2] Implement required confirmation prompt field model and rendering before approval in static/app.js
+- [X] T057 [P] [US2] Add plugin lifecycle action taxonomy tests for enable, disable, install, update, remove, reload, and dependency actions in tests/js/privileged_capabilities_validation.test.js
+- [X] T058 [US2] Implement plugin lifecycle operation-class taxonomy and confirmation mapping in static/capabilities/privileged-capabilities.js
+- [X] T059 [P] [US3] Add media import/export, recording, external-service, and subprocess bridge matrix tests in tests/js/privileged_capabilities_compat.test.js
+- [X] T060 [P] [US3] Add media import/export, recording, external-service, and subprocess migration-gate smoke tests in tests/js/privileged_capabilities_unsupported_legacy.test.js
+- [X] T061 [P] [US4] Add surface-specific diagnostics redaction tests for media, recording, service, and subprocess summaries in tests/js/privileged_capabilities_diagnostics_redaction.test.js
+- [X] T062 [US3] Implement bridge metadata registration for media import/export, recording, external-service, and subprocess legacy surfaces in static/capabilities/privileged-capabilities.js
+- [X] T063 Update validation fixture size and normal migration smoke workflow definitions in specs/012-privileged-capability-cleanup/quickstart.md
+- [X] T064 Update the `[Unreleased]` section for privileged capability cleanup in CHANGELOG.md
 
 ---
 

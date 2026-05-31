@@ -320,6 +320,133 @@ def _normalize_runtime_domains(manifest: dict) -> dict:
     }
 
 
+_PRIVILEGED_SURFACES = {
+    "backend-route", "plugin-lifecycle", "media-import-export",
+    "recording", "external-service", "subprocess",
+}
+_PRIVILEGED_RISKS = {
+    "local-data", "plugin-mutation", "recording",
+    "external-service", "subprocess", "combined",
+}
+_PRIVILEGED_ROLES = {
+    "owner", "coordinator", "provider", "requester",
+    "observer", "handler", "validator",
+}
+_PRIVILEGED_OPERATIONS = {
+    "route.inspect", "route.mutate", "plugin.enable", "plugin.disable",
+    "plugin.install", "plugin.update", "plugin.remove", "plugin.reload",
+    "plugin.dependency.install", "plugin.dependency.update", "plugin.dependency.remove",
+    "media.import", "media.export", "recording.arm", "recording.start",
+    "recording.stop", "recording.import", "recording.discard", "recording.save",
+    "recording.cleanup", "service.request", "service.download",
+    "subprocess.run", "subprocess.status", "inspect", "status", "migration-gates",
+}
+_PRIVILEGED_BRIDGES = {
+    "backend-route": "privileged.legacy-backend-route",
+    "plugin-lifecycle": "privileged.legacy-plugin-lifecycle",
+    "media-import-export": "privileged.legacy-media-import-export",
+    "recording": "privileged.legacy-recording",
+    "external-service": "privileged.legacy-external-service",
+    "subprocess": "privileged.legacy-subprocess",
+}
+
+
+def _privileged_safe_text(value, limit: int = 160) -> str:
+    if not isinstance(value, str):
+        return ""
+    out = value.replace("\n", " ").replace("\r", " ")
+    for marker in ("/", "\\", "http://", "https://", "token=", "secret=", "password="):
+        if marker in out:
+            return "[redacted]"
+    return out[:limit]
+
+
+def _normalize_privileged_capabilities(manifest: dict, plugin_id: str) -> list[dict]:
+    raw = manifest.get("privileged_capabilities")
+    if raw is None:
+        raw = manifest.get("privilegedCapabilities")
+    out = []
+    for idx, item in enumerate(_normalize_manifest_sequence(raw)):
+        if not isinstance(item, dict):
+            continue
+        surface = item.get("surface") or item.get("surfaceId")
+        if surface not in _PRIVILEGED_SURFACES:
+            continue
+        roles = [role for role in _normalize_string_list(item.get("roles")) if role in _PRIVILEGED_ROLES]
+        operations = [op for op in _normalize_string_list(item.get("operationClasses") or item.get("operations")) if op in _PRIVILEGED_OPERATIONS]
+        risks = [risk for risk in _normalize_string_list(item.get("riskClasses") or item.get("risks")) if risk in _PRIVILEGED_RISKS]
+        if not roles or not operations or not risks:
+            continue
+        capability = {
+            "participantId": _privileged_safe_text(item.get("participantId") or item.get("id") or f"{plugin_id}.privileged.{idx}", 96),
+            "pluginId": plugin_id,
+            "label": _privileged_safe_text(item.get("label") or item.get("safeLabel") or plugin_id, 120),
+            "summary": _privileged_safe_text(item.get("summary") or item.get("safeSummary") or "", 200),
+            "surface": surface,
+            "roles": roles,
+            "operationClasses": operations,
+            "riskClasses": risks,
+            "confirmationRequirement": item.get("confirmationRequirement") if item.get("confirmationRequirement") in {"required", "not-required-for-inspection", "covered-by-workflow-scope"} else "required",
+            "availability": item.get("availability") if item.get("availability") in {"available", "degraded", "unavailable", "disabled", "incompatible"} else "available",
+            "compatibilityMode": item.get("compatibilityMode") if item.get("compatibilityMode") in {"native", "compatibility", "superseded", "unsupported-legacy"} else "native",
+            "sourceMode": "manifest",
+        }
+        if isinstance(item.get("defaultProvider"), bool):
+            capability["defaultProvider"] = item["defaultProvider"]
+        if _privileged_safe_text(item.get("safeReason")):
+            capability["safeReason"] = _privileged_safe_text(item.get("safeReason"))
+        if _privileged_safe_text(item.get("logicalOperationKey")):
+            capability["logicalOperationKey"] = _privileged_safe_text(item.get("logicalOperationKey"), 96)
+        out.append(capability)
+    return out
+
+
+def _normalize_privileged_bridges(manifest: dict, plugin_id: str) -> list[dict]:
+    out = []
+    raw = manifest.get("privileged_compatibility_bridges")
+    if raw is None:
+        raw = manifest.get("privilegedCompatibilityBridges")
+    for item in _normalize_manifest_sequence(raw):
+        if not isinstance(item, dict):
+            continue
+        surface = item.get("surface") or item.get("surfaceId") or item.get("legacySurface")
+        bridge_id = item.get("bridgeId") or _PRIVILEGED_BRIDGES.get(surface)
+        if surface not in _PRIVILEGED_SURFACES or bridge_id not in _PRIVILEGED_BRIDGES.values():
+            continue
+        out.append({
+            "bridgeId": bridge_id,
+            "surface": surface,
+            "legacySurface": surface,
+            "pluginId": plugin_id,
+            "operationClass": item.get("operationClass") if item.get("operationClass") in _PRIVILEGED_OPERATIONS else "inspect",
+            "status": item.get("status") if item.get("status") in {"expected", "used", "unexpected", "superseded", "unsupported"} else "expected",
+            "expected": item.get("expected") if isinstance(item.get("expected"), bool) else True,
+            "safeReason": _privileged_safe_text(item.get("safeReason") or "Manifest-declared privileged compatibility bridge."),
+        })
+    if manifest.get("routes"):
+        out.append({
+            "bridgeId": _PRIVILEGED_BRIDGES["backend-route"],
+            "surface": "backend-route",
+            "legacySurface": "backend-route",
+            "pluginId": plugin_id,
+            "operationClass": "route.mutate",
+            "status": "expected",
+            "expected": True,
+            "safeReason": "Plugin declares backend routes; route registration is tracked as a legacy privileged bridge during migration.",
+        })
+    out.append({
+        "bridgeId": _PRIVILEGED_BRIDGES["plugin-lifecycle"],
+        "surface": "plugin-lifecycle",
+        "legacySurface": "plugin-lifecycle",
+        "pluginId": plugin_id,
+        "operationClass": "plugin.reload",
+        "status": "expected",
+        "expected": True,
+        "safeReason": "Plugin load/reload lifecycle is tracked as a privileged compatibility bridge during migration.",
+    })
+    return out
+
+
 def _load_plugin_sibling(plugin_id: str, plugin_dir: Path, name: str):
     """Load a sibling module from a plugin's directory under a namespaced
     module name (`plugin_<plugin_id>.<name>`, with plugin_id
@@ -1064,7 +1191,8 @@ def load_plugins(app: FastAPI, context: dict, progress_cb=None, route_setup_fn=N
         has_* capability booleans — without importing the plugin's code.
         Also carries the capability-pipelines.v1 metadata (standards,
         validated capabilities, validation warnings, compatibility shims,
-        settings schema, UI contributions, runtime domains), all
+        settings schema, UI contributions, runtime domains, privileged
+        capabilities, and privileged compatibility bridges), all
         manifest-derived."""
         _validated_capabilities, _capability_validation_warnings, _capability_unsupported_versions = (
             _capability_warnings(manifest, plugin_id)
@@ -1088,6 +1216,8 @@ def load_plugins(app: FastAPI, context: dict, progress_cb=None, route_setup_fn=N
             "settings_schema": _normalize_manifest_mapping(manifest.get("settings_schema")),
             "ui_contributions": _normalize_ui_contributions(manifest),
             "runtime_domains": _normalize_runtime_domains(manifest),
+            "privileged_capabilities": _normalize_privileged_capabilities(manifest, plugin_id),
+            "privileged_compatibility_bridges": _normalize_privileged_bridges(manifest, plugin_id),
             "_order": order,
         }
 
@@ -1559,8 +1689,9 @@ def load_plugins(app: FastAPI, context: dict, progress_cb=None, route_setup_fn=N
                 # build is broken and an older user copy is running.
                 "fallback": True,
                 # Capability metadata (standards, capabilities, shims,
-                # settings_schema, ui_contributions, runtime_domains) and the
-                # has_* booleans are already carried by _nav_entry() above.
+                # settings_schema, ui_contributions, runtime_domains,
+                # privileged metadata) and the has_* booleans are already
+                # carried by _nav_entry() above.
                 "_export_paths": _normalize_export_paths(ev_manifest.get("settings"), evicted_id),
                 "_diagnostics_paths": _normalize_diagnostics_paths(ev_manifest.get("diagnostics"), evicted_id),
                 "_diagnostics_callable_spec": _parse_diagnostics_callable(ev_manifest.get("diagnostics"), evicted_id),
@@ -1695,6 +1826,8 @@ def register_plugin_api(app: FastAPI):
                 "settings_schema": p["settings_schema"] if "settings_schema" in p else _normalize_manifest_mapping((p.get("_manifest") or {}).get("settings_schema")),
                 "ui_contributions": p["ui_contributions"] if "ui_contributions" in p else _normalize_ui_contributions(p.get("_manifest") or {}),
                 "runtime_domains": p["runtime_domains"] if "runtime_domains" in p else _normalize_runtime_domains(p.get("_manifest") or {}),
+                "privileged_capabilities": p["privileged_capabilities"] if "privileged_capabilities" in p else _normalize_privileged_capabilities(p.get("_manifest") or {}, p.get("id", "plugin")),
+                "privileged_compatibility_bridges": p["privileged_compatibility_bridges"] if "privileged_compatibility_bridges" in p else _normalize_privileged_bridges(p.get("_manifest") or {}, p.get("id", "plugin")),
                 # Anything in LOADED_PLUGINS is ready by construction.
                 "status": "ready",
                 "error": None,
@@ -1725,6 +1858,8 @@ def register_plugin_api(app: FastAPI):
                 "settings_schema": e.get("settings_schema", {}),
                 "ui_contributions": e.get("ui_contributions", {}),
                 "runtime_domains": e.get("runtime_domains", {}),
+                "privileged_capabilities": e.get("privileged_capabilities", []),
+                "privileged_compatibility_bridges": e.get("privileged_compatibility_bridges", []),
                 # "installing" while its deps install; "failed" if the install
                 # or route load failed (the nav entry stays, disabled, with
                 # the error text in `error`).

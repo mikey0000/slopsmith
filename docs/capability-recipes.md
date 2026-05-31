@@ -232,6 +232,88 @@ if (result.outcome === 'user-action-required') {
 }
 ```
 
+## Privileged Capability Participant
+
+Plugins that provide backend route actions, plugin lifecycle work, media import/export, recording, external-service, or subprocess-backed flows should declare redaction-safe privileged metadata in the manifest and route actual long-running execution through `jobs` when appropriate.
+
+```json
+{
+  "id": "media_tools",
+  "name": "Media Tools",
+  "standards": ["capability-pipelines.v1", "plugin-runtime-idempotent.v1"],
+  "privileged_capabilities": [{
+    "participantId": "media_tools.importer",
+    "label": "Media Importer",
+    "surface": "media-import-export",
+    "roles": ["provider"],
+    "operationClasses": ["media.import", "media.export"],
+    "riskClasses": ["local-data"],
+    "confirmationRequirement": "required",
+    "availability": "available"
+  }]
+}
+```
+
+Fresh privileged work first requests or checks approval through the host. Use visible UI to collect approval; do not put raw paths, URLs, command lines, subprocess args, recordings, media blobs, handles, or provider-private payloads into the request.
+
+```js
+const api = window.slopsmith.capabilities;
+const pending = await api.dispatch({
+  capability: 'privileged-capabilities',
+  command: 'request-confirmation',
+  source: 'media_tools',
+  args: {
+    workflowId: 'media-tools-import-1',
+    requesterId: 'media_tools',
+    surface: 'media-import-export',
+    operationClass: 'media.import',
+    riskClass: 'local-data',
+    targetSummary: 'Import selected media file',
+    expectedEffects: 'Copies the selected file into managed Slopsmith storage.'
+  }
+});
+
+if (pending.status === 'user-action-required') {
+  // Render pending.payload.confirmation.prompt and call capture-approval only from the user's button press.
+}
+```
+
+After approval, a long-running workflow should enqueue through `jobs` and link the resulting safe job reference back to the privileged operation:
+
+```js
+const authorized = await api.dispatch({
+  capability: 'privileged-capabilities',
+  command: 'check-approval-boundary',
+  source: 'media_tools',
+  args: {
+    workflowId: 'media-tools-import-1',
+    requesterId: 'media_tools',
+    surface: 'media-import-export',
+    operationClass: 'media.import',
+    riskClass: 'local-data',
+    authorization: 'user-action',
+    targetSummary: 'Import selected media file'
+  }
+});
+
+if (authorized.status === 'applied') {
+  const job = await api.dispatch({
+    capability: 'jobs',
+    command: 'enqueue',
+    source: 'media_tools',
+    args: { jobType: 'media-import', requester: 'media_tools', authorization: 'user-action', safeLabel: 'Import selected media' }
+  });
+  await api.dispatch({
+    capability: 'privileged-capabilities',
+    command: 'link-job',
+    source: 'media_tools',
+    args: { operationId: authorized.payload.operation.operationId, jobId: job.payload && job.payload.job && job.payload.job.jobId, jobType: 'media-import' }
+  });
+}
+```
+
+During migration, legacy privileged surfaces can record diagnostics-only bridge hits with `record-bridge-hit`. Unsupported legacy behavior is allowed only when it is visible, user-triggered, and confirmed; background or unconfirmed attempts are blocked.
+
 ## Audio Mix Fader Provider
 
 Existing plugins can keep using `window.slopsmith.audio.registerFader(spec)` while migrating. The compatibility bridge records the fader as an `audio-mix` participant. New bundled code should prefer a native participant declaration plus the audio-session helper once available in its integration point.

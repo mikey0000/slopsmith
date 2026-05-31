@@ -51,3 +51,30 @@ test('audio mixer opens with audio-mix command-backed controls', async ({ page }
   expect(faderState.count).toBeGreaterThan(0);
   await expect(page.locator('#mixer-popover .mixer-strip').first()).toBeAttached();
 });
+
+test('privileged capabilities host loads and inspector panel renders', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForSelector('.screen.active', { timeout: 10000 });
+
+  const hostState = await page.evaluate(async () => {
+    const api = window.slopsmith?.capabilities;
+    const privileged = window.slopsmith?.privilegedCapabilities;
+    if (!api || !privileged) return { loaded: false };
+    const result = await api.command('privileged-capabilities', 'list-capabilities', { requester: 'browser-smoke' });
+    const registry = api.snapshotDiagnostics();
+    return {
+      loaded: true,
+      outcome: result.outcome,
+      schema: result.payload?.schema,
+      registered: registry.pipelines?.some((pipeline: any) => pipeline.name === 'privileged-capabilities'),
+    };
+  });
+
+  expect(hostState.loaded).toBe(true);
+  expect(hostState.outcome).toBe('handled');
+  expect(hostState.schema).toBe('slopsmith.privileged_capabilities.diagnostics.v1');
+  expect(hostState.registered).toBe(true);
+
+  await page.evaluate(() => window.showScreen?.('plugin-capability_inspector'));
+  await expect(page.locator('[data-privileged-capabilities-support]')).toBeAttached();
+});

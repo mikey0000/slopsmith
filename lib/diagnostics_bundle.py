@@ -823,6 +823,12 @@ def _plugin_diagnostic_files(
     return out
 
 
+_CLIENT_PRIVATE_KEY_RE = re.compile(
+    r"(?i)(providerPrivate|privatePayload|rawPayload|rawArtifact|rawAudio|rawMedia|rawRecording|nativeHandle|processHandle|subprocessArgs|subprocessOutput|commandLine|environmentValues)"
+)
+_CLIENT_SECRET_KEY_RE = re.compile(r"(?i)(token|secret|password|api[_-]?key|auth)")
+
+
 def _redact_value(value: object, redactor: "Redactor") -> object:
     """Recursively redact string leaf values using *redactor*.
 
@@ -833,7 +839,16 @@ def _redact_value(value: object, redactor: "Redactor") -> object:
     if isinstance(value, str):
         return redactor.redact_text(value)
     if isinstance(value, dict):
-        return {k: _redact_value(v, redactor) for k, v in value.items()}
+        out = {}
+        for k, v in value.items():
+            key = str(k)
+            if _CLIENT_PRIVATE_KEY_RE.search(key):
+                continue
+            if _CLIENT_SECRET_KEY_RE.search(key):
+                out[k] = "<redacted>"
+                continue
+            out[k] = _redact_value(v, redactor)
+        return out
     if isinstance(value, list):
         return [_redact_value(v, redactor) for v in value]
     return value

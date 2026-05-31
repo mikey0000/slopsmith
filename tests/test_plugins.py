@@ -127,6 +127,91 @@ def _run_load_plugins(plugins, app, tmp_path, context=None):
         plugins.PLUGINS_DIR = saved_dir
 
 
+def test_api_plugins_exposes_privileged_manifest_and_route_bridge_metadata(tmp_path, reset_plugin_state):
+    plugins = reset_plugin_state
+    plugin_dir = tmp_path / "privileged_plugin"
+    plugin_dir.mkdir(parents=True)
+    (plugin_dir / "plugin.json").write_text(json.dumps({
+        "id": "privileged_plugin",
+        "name": "Privileged Plugin",
+        "routes": "routes.py",
+        "privileged_capabilities": [{
+            "participantId": "privileged_plugin.media",
+            "label": "Media Importer",
+            "surface": "media-import-export",
+            "roles": ["provider"],
+            "operationClasses": ["media.import"],
+            "riskClasses": ["local-data"],
+            "confirmationRequirement": "required",
+            "availability": "available",
+            "safeReason": "User selected import",
+        }],
+        "privileged_compatibility_bridges": [{
+            "surface": "media-import-export",
+            "operationClass": "media.import",
+            "safeReason": "Legacy import bridge",
+        }],
+    }))
+    (plugin_dir / "routes.py").write_text("def setup(app, ctx):\n    pass\n")
+
+    app = FastAPI()
+    _run_load_plugins(plugins, app, tmp_path)
+    plugins.register_plugin_api(app)
+    response = TestClient(app).get("/api/plugins")
+    assert response.status_code == 200
+    payload = response.json()[0]
+    assert payload["privileged_capabilities"] == [{
+        "participantId": "privileged_plugin.media",
+        "pluginId": "privileged_plugin",
+        "label": "Media Importer",
+        "summary": "",
+        "surface": "media-import-export",
+        "roles": ["provider"],
+        "operationClasses": ["media.import"],
+        "riskClasses": ["local-data"],
+        "confirmationRequirement": "required",
+        "availability": "available",
+        "compatibilityMode": "native",
+        "sourceMode": "manifest",
+        "safeReason": "User selected import",
+    }]
+    bridges = payload["privileged_compatibility_bridges"]
+    assert any(item["bridgeId"] == "privileged.legacy-media-import-export" for item in bridges)
+    assert any(item["bridgeId"] == "privileged.legacy-backend-route" and item["operationClass"] == "route.mutate" for item in bridges)
+    assert any(item["bridgeId"] == "privileged.legacy-plugin-lifecycle" and item["operationClass"] == "plugin.reload" for item in bridges)
+
+
+def test_privileged_manifest_metadata_is_redacted_and_validated(tmp_path, reset_plugin_state):
+    plugins = reset_plugin_state
+    plugin_dir = tmp_path / "unsafe_plugin"
+    plugin_dir.mkdir(parents=True)
+    (plugin_dir / "plugin.json").write_text(json.dumps({
+        "id": "unsafe_plugin",
+        "name": "Unsafe Plugin",
+        "privileged_capabilities": [{
+            "participantId": "unsafe_plugin.service",
+            "label": "https://example.test/api?token=secret",
+            "surface": "external-service",
+            "roles": ["provider", "bad-role"],
+            "operationClasses": ["service.request", "shell.escape"],
+            "riskClasses": ["external-service", "secrets"],
+            "confirmationRequirement": "required",
+            "safeReason": "/Users/alice/token.txt",
+        }],
+    }))
+
+    app = FastAPI()
+    _run_load_plugins(plugins, app, tmp_path)
+    plugins.register_plugin_api(app)
+    payload = TestClient(app).get("/api/plugins").json()[0]
+    capability = payload["privileged_capabilities"][0]
+    assert capability["label"] == "[redacted]"
+    assert capability["safeReason"] == "[redacted]"
+    assert capability["roles"] == ["provider"]
+    assert capability["operationClasses"] == ["service.request"]
+    assert capability["riskClasses"] == ["external-service"]
+
+
 def test_load_sibling_returns_per_plugin_namespaced_modules(tmp_path, reset_plugin_state):
     """Two plugins shipping `extractor.py` with different exports must
     each see their OWN file via load_sibling — no cross-contamination."""

@@ -67,11 +67,17 @@ Detector providers keep pitch detection, model state, raw audio, recordings, per
 
 Note-detection bridge removal gates are: bundled and first-party detector providers register native providers; renderers and practice tools use `note-detection` start/attach/inspect for normal workflows; normal playback/practice smoke shows no unexpected legacy bridge hits; diagnostics distinguish unavailable, denied, unsupported, degraded, stale, failed, timeout, stopped, and handled outcomes; repeated plugin hydration does not duplicate providers, sessions, consumers, highway callbacks, bridge records, or diagnostics contributors; and support snapshots stay under 100 KB without forbidden data.
 
+## Privileged Capability Cleanup Slice
+
+The privileged cleanup slice promotes `privileged-capabilities` from roadmap item to active core policy host. It covers backend routes, plugin lifecycle, media import/export, recording, external-service, and subprocess-backed workflows with explicit confirmation, provider selection, compatibility bridge accounting, migration gates, and `slopsmith.privileged_capabilities.diagnostics.v1` redaction-safe diagnostics.
+
+The host is deliberately policy-focused. Long-running execution remains in `jobs`, and privileged operations link to jobs with safe references after authorization. Removal gates require native participant coverage for each privileged surface, no unexpected bridge hits in normal migration smoke, no unsupported background/unconfirmed legacy behavior, no duplicate native/legacy ownership risk, and diagnostics that stay under 100 KB without raw paths, filenames, URLs with secrets, command lines, environment values, recordings, media, subprocess args/output, handles, or provider-private payloads.
+
 ## Recommended Next Slices
 
-The plugin inventory suggests this migration order after the audio graph/session, playback, jobs, and note-detection slices:
+The plugin inventory suggests this migration order after the audio graph/session, playback, jobs, note-detection, and privileged cleanup slices:
 
-1. Backend and privileged capability cleanup: migrate routes, plugin lifecycle, media import/export, recording, external services, and subprocess-backed workflows with explicit user confirmation and diagnostics redaction.
+1. Continue specialized UI/UX host work from the migration path below, especially app navigation, plugin screens, settings, player controls, panels, overlays, visualization UX, and guided/library actions.
 
 ## UI/UX Migration Path
 
@@ -108,11 +114,11 @@ These domains are planned but should stay out of the runtime graph until a host 
 | `visualization` | multi-provider | safe | Renderer providers, overlay participation, and renderer selection. | A visualization PR that defines provider ordering/selection and legacy highway shim attribution. |
 | `audio-mix` | multi-provider | safe | Mixer fader registration and current fader inspection. | Promoted by the audio graph/session slice. |
 | `audio-monitoring` | multi-provider | sensitive | Monitoring provider selection, live start/stop lifecycle, shared requester sessions, direct-monitor state, and redacted failure diagnostics. | Promoted by the audio graph/session slice and implemented by the audio-monitoring control-plane slice. |
-| `backend.routes` | multi-provider | privileged | Server route/provider participation and route inspection. | A backend domain PR with concrete core/provider workflow, privilege review, and route diagnostics. |
+| `backend.routes` | multi-provider | privileged | Server route/provider participation and route inspection. | Covered as a privileged surface by active `privileged-capabilities`; a specialized backend route domain should wait until route/provider semantics need their own host. |
 | `ui.player-controls` | exclusive-owner | safe | Player-control contributions and ordering. | A first-party player-control host and layout policy. |
 | `ui.player-panels` | exclusive-owner | safe | Player panel contributions, mount/unmount, visibility, ordering. | A panel host with layout and focus rules. |
 | `ui.player-overlays` | exclusive-owner | safe | Overlay contributions layered over player or highway surfaces. | Overlay placement and z-order rules that coexist with legacy overlays. |
-| `plugins` | exclusive-owner | privileged | Plugin enable/disable/install/update workflows. | Visible user confirmation, rollback, and disabled-handler enforcement. |
+| `plugins` | exclusive-owner | privileged | Plugin enable/disable/install/update workflows. | Covered as plugin-lifecycle operations by active `privileged-capabilities`; a specialized plugin manager domain should wait until rollback/disable semantics need a separate host. |
 | `midi-control` | multi-provider | sensitive | MIDI device providers and control mappings. | Device consent and redacted diagnostics. |
 | `audio-input` | multi-provider | sensitive | Audio input device providers, source selection, open/close lifecycle, shared sessions, and redacted failure diagnostics. | Promoted by the audio graph/session slice and implemented by the audio-input control-plane slice. |
 | `tempo-clock` | multi-provider | safe | Tempo/clock provider registration and consumers. | A concrete tempo source and consumer workflow. |

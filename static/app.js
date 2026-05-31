@@ -641,6 +641,92 @@ function _confirmDialog({ title, body = '', confirmText = 'Confirm', cancelText 
     });
 }
 
+function _privilegedPromptModel(operation) {
+    const api = window.slopsmith && window.slopsmith.privilegedCapabilities;
+    if (api && typeof api.buildConfirmationPromptModel === 'function') return api.buildConfirmationPromptModel(operation || {});
+    const source = operation || {};
+    return {
+        requester: String(source.requesterId || source.requester || 'unknown-requester'),
+        providerOrOwner: String(source.providerId || source.ownerId || source.participantId || 'unknown-provider'),
+        operationClass: String(source.operationClass || 'unknown-operation'),
+        targetSummary: String(source.targetSummary || 'Selected target'),
+        expectedEffects: String(source.expectedEffects || 'Privileged work may affect local app state.'),
+        riskClass: String(source.riskClass || 'combined'),
+        includedRiskClasses: Array.isArray(source.includedRiskClasses) ? source.includedRiskClasses.slice() : [],
+        effectCategories: Object.assign({ fileWrites: false, pluginMutation: false, recordingCapture: false, externalService: false, downloads: false, subprocess: false }, source.effectCategories || {}),
+    };
+}
+
+function _privilegedConfirmationBody(operation) {
+    const model = _privilegedPromptModel(operation);
+    const effects = Object.entries(model.effectCategories || {})
+        .filter(([, enabled]) => !!enabled)
+        .map(([key]) => key.replace(/([A-Z])/g, ' $1').toLowerCase())
+        .join(', ') || 'no effect flags';
+    return `
+        <div class="grid gap-2 text-sm text-gray-300">
+            <div><span class="font-semibold text-gray-200">Requester:</span> ${_escAttr(model.requester)}</div>
+            <div><span class="font-semibold text-gray-200">Provider:</span> ${_escAttr(model.providerOrOwner)}</div>
+            <div><span class="font-semibold text-gray-200">Operation:</span> ${_escAttr(model.operationClass)}</div>
+            <div><span class="font-semibold text-gray-200">Target:</span> ${_escAttr(model.targetSummary)}</div>
+            <div><span class="font-semibold text-gray-200">Effects:</span> ${_escAttr(model.expectedEffects)}</div>
+            <div><span class="font-semibold text-gray-200">Risk:</span> ${_escAttr(model.riskClass)} (${_escAttr(effects)})</div>
+        </div>`;
+}
+
+async function _confirmPrivilegedOperation(operation, options = {}) {
+    const api = window.slopsmith && window.slopsmith.capabilities;
+    if (!api || typeof api.dispatch !== 'function') return { status: 'no-owner', outcome: 'no-owner' };
+    let confirmation = options.confirmation || null;
+    let requested = null;
+    if (!confirmation) {
+        requested = await api.dispatch({
+            capability: 'privileged-capabilities',
+            command: 'request-confirmation',
+            source: options.source || operation.requesterId || operation.requester || 'app',
+            args: operation,
+        });
+        if (requested.status !== 'user-action-required') return requested;
+        confirmation = requested.payload && requested.payload.confirmation;
+    }
+    const approved = await _confirmDialog({
+        title: options.title || 'Confirm Privileged Action',
+        body: _privilegedConfirmationBody(confirmation && confirmation.prompt ? confirmation.prompt : operation),
+        confirmText: options.confirmText || 'Approve',
+        cancelText: options.cancelText || 'Cancel',
+        danger: true,
+    });
+    return api.dispatch({
+        capability: 'privileged-capabilities',
+        command: 'capture-approval',
+        source: options.source || operation.requesterId || operation.requester || 'app',
+        args: {
+            confirmationId: confirmation && confirmation.confirmationId,
+            workflowId: (confirmation && confirmation.workflowId) || operation.workflowId,
+            decision: approved ? 'approved' : 'denied',
+        },
+    });
+}
+
+async function _expirePrivilegedWorkflow(workflowId, source = 'app') {
+    const api = window.slopsmith && window.slopsmith.capabilities;
+    if (!api || typeof api.dispatch !== 'function' || !workflowId) return null;
+    return api.dispatch({
+        capability: 'privileged-capabilities',
+        command: 'expire-workflow',
+        source,
+        args: { workflowId },
+    });
+}
+
+window.slopsmith = window.slopsmith || {};
+window.slopsmith.privilegedWorkflow = Object.assign(window.slopsmith.privilegedWorkflow || {}, {
+    promptModel: _privilegedPromptModel,
+    confirmationBody: _privilegedConfirmationBody,
+    confirm: _confirmPrivilegedOperation,
+    expire: _expirePrivilegedWorkflow,
+});
+
 // Shortcut cheat-sheet overlay. Opens on `?` (Shift+/), closes on
 // Esc (handled by the generic modal close path) or on backdrop /
 // close-button click. The list mirrors the canonical shortcut table
@@ -7128,6 +7214,9 @@ async function loadPlugins() {
             const capabilityApi = window.slopsmith?.capabilities;
             if (capabilityApi?.registerParticipants) {
                 capabilityApi.registerParticipants(capabilityPlugins);
+                if (window.slopsmith?.privilegedCapabilities?.registerManifestParticipants) {
+                    window.slopsmith.privilegedCapabilities.registerManifestParticipants(capabilityPlugins);
+                }
                 if (capabilityApi.registerCompatibilityShim) {
                     for (const plugin of capabilityPlugins) {
                         for (const shim of Array.isArray(plugin.compatibility_shims) ? plugin.compatibility_shims : []) {

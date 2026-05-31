@@ -1,6 +1,6 @@
 # Quickstart: Privileged Capability Cleanup
 
-This quickstart describes the validation path for the planned `privileged-capabilities` control plane. It is intentionally focused on planning-era behavior and expected tests, not a completed implementation.
+This quickstart describes the validation path for the implemented `privileged-capabilities` control plane and its adjacent jobs, plugin manifest, diagnostics, and browser smoke coverage.
 
 ## 1. Run the focused JavaScript tests
 
@@ -21,6 +21,8 @@ Expected coverage:
 - Unsupported legacy behavior policy.
 - Surface-specific bridge and migration-gate coverage for media import/export, recording, external-service, and subprocess-backed workflows.
 - Redaction-safe diagnostics under `slopsmith.privileged_capabilities.diagnostics.v1`.
+
+The focused suite is split by contract area (`domain`, `validation`, `confirmation`, `provider_selection`, `jobs_integration`, `compat`, `unsupported_legacy`, `diagnostics`, and `diagnostics_redaction`) but is intentionally runnable with the single glob above.
 
 ## 2. Run existing adjacent control-plane tests
 
@@ -51,7 +53,7 @@ npm test -- --project=chromium tests/browser/basic-load.spec.ts tests/browser/ch
 Expected smoke behavior:
 
 - App loads without console errors from the new capability script.
-- Capability Inspector can display the active `privileged-capabilities` domain when implemented.
+- Capability Inspector displays the active `privileged-capabilities` domain and support panel.
 - Prompt-free inspection does not show confirmation dialogs or start provider work.
 
 ## 5. Validation fixtures

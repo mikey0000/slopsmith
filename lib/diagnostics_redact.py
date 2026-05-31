@@ -31,7 +31,16 @@ _IPV6_RE = re.compile(
 _BEARER_RE = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._\-+/=]+")
 _URL_USERINFO_RE = re.compile(r"(?i)(https?://)[^@/\s]+@")
 _QSTRING_SECRET_RE = re.compile(
-    r"(?i)\b(api[_-]?key|key|token|secret|password|pwd|auth)=([^\s&\"']+)"
+    r"(?i)\b(api[_-]?key|key|token|secret|password|pwd|auth)=([^\s&;\"']+)"
+)
+_ENV_SECRET_RE = re.compile(
+    r"\b([A-Z_][A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_KEY|KEY|AUTH)[A-Z0-9_]*)=([^\s&;\"']+)"
+)
+_PRIVILEGED_COMMAND_RE = re.compile(
+    r"(?i)\b(?:ffmpeg|vgmstream-cli|vgmstream|rscli|subprocess|python|node|pip|git)\s+[^;\n\r]+"
+)
+_PRIVILEGED_PAYLOAD_RE = re.compile(
+    r"(?i)\b(?:raw[-_ ]?(?:artifact|audio|media|recording|payload)|provider[-_ ]?private|native[-_ ]?handle|subprocess[-_ ]?(?:args|output)|command[-_ ]?line|environment[-_ ]?values?)\b\s*[:=]?\s*[^,;\n\r]*"
 )
 _SONG_FILENAME_RE = re.compile(
     r"\b[\w()'\-+&,.!?\[\]]+\.(?:psarc|sloppak|wem|ogg|mp3|wav)\b",
@@ -57,6 +66,7 @@ class Redactor:
             "ips_replaced": 0,
             "song_names_replaced": 0,
             "secrets_replaced": 0,
+            "privileged_replaced": 0,
         }
 
     @staticmethod
@@ -135,6 +145,18 @@ class Redactor:
         self.counts["secrets_replaced"] += 1
         return f"{m.group(1)}<redacted>@"
 
+    def _redact_env_secret(self, m: re.Match) -> str:
+        self.counts["secrets_replaced"] += 1
+        return f"{m.group(1)}=<redacted>"
+
+    def _redact_privileged_command(self, _m: re.Match) -> str:
+        self.counts["privileged_replaced"] += 1
+        return "<command:redacted>"
+
+    def _redact_privileged_payload(self, _m: re.Match) -> str:
+        self.counts["privileged_replaced"] += 1
+        return "<privileged:redacted>"
+
     def redact_text(self, text: str) -> str:
         if not isinstance(text, str) or not text:
             return text
@@ -151,6 +173,9 @@ class Redactor:
         text = _URL_USERINFO_RE.sub(self._redact_url_userinfo, text)
         text = _QSTRING_SECRET_RE.sub(self._redact_secret_qstring, text)
         text = _BEARER_RE.sub(self._redact_bearer, text)
+        text = _ENV_SECRET_RE.sub(self._redact_env_secret, text)
+        text = _PRIVILEGED_COMMAND_RE.sub(self._redact_privileged_command, text)
+        text = _PRIVILEGED_PAYLOAD_RE.sub(self._redact_privileged_payload, text)
         return text
 
     def redact_lines(self, lines):

@@ -107,3 +107,31 @@ def test_url_no_userinfo_unchanged():
     out = r.redact_text(url)
     assert out == url
     assert r.counts["secrets_replaced"] == 0
+
+
+def test_privileged_command_and_subprocess_payload_redacted():
+    r = Redactor(home_dir=Path("/Users/alice"))
+    out = r.redact_text(
+        "running ffmpeg -i /Users/alice/DLC/secret.wav out.ogg; "
+        "subprocess args --token=abc; native handle 1234"
+    )
+    assert "ffmpeg -i" not in out
+    assert "secret.wav" not in out
+    assert "--token=abc" not in out
+    assert "native handle" not in out
+    assert "<command:redacted>" in out
+    assert "<privileged:redacted>" in out
+    assert r.counts["privileged_replaced"] >= 2
+
+
+def test_privileged_provider_private_payload_and_env_redacted():
+    r = Redactor()
+    out = r.redact_text(
+        "provider-private payload url=https://example.test/api?token=abc "
+        "; API_TOKEN=s3cr3t environment values leaked"
+    )
+    assert "provider-private" not in out
+    assert "token=abc" not in out
+    assert "s3cr3t" not in out
+    assert "<privileged:redacted>" in out
+    assert "API_TOKEN=<redacted>" in out
