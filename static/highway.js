@@ -3258,7 +3258,17 @@ function createHighway() {
         // jucePlayer's clock and writes go through the seek queue, and
         // `audio.play/pause` route to the JUCE backing engine — so the
         // returned element behaves uniformly regardless of mode.
-        getAudioElement() { return document.getElementById('audio'); },
+        getAudioElement() {
+            if (typeof window !== 'undefined') {
+                window.slopsmith?.playback?.recordBridgeHit?.({
+                    bridgeId: 'playback.audio-element-shim',
+                    legacySurface: 'highway.getAudioElement',
+                    source: 'core.highway',
+                    reason: 'legacy audio element bridge requested',
+                });
+            }
+            return document.getElementById('audio');
+        },
         // Force the highway's visibility state for the rAF skip
         // (#246). Pass `true` or `false` to override; pass `null` to
         // clear the override and resume DOM-based detection via

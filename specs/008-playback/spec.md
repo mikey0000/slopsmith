@@ -1,8 +1,8 @@
 # Feature Specification: Playback Control Plane
 
-**Feature Branch**: `008-playback`  
-**Created**: 2026-05-31  
-**Status**: Draft  
+**Feature Branch**: `008-playback`
+**Created**: 2026-05-31
+**Status**: Draft
 **Input**: User description: "Create the spec for the next slice: playback"
 
 ## Clarifications

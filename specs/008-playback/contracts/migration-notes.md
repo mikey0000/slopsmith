@@ -28,7 +28,7 @@ const state = await api.dispatch({
     capability: 'playback',
     command: 'inspect',
     source: 'my_plugin',
-    args: { requesterId: 'my_plugin' },
+    args: {},
 });
 ```
 
@@ -39,7 +39,7 @@ await api.dispatch({
     capability: 'playback',
     command: 'seek',
     source: 'my_plugin',
-    args: { requesterId: 'my_plugin', time: 42, reason: 'practice-jump' },
+    args: { time: 42, reason: 'practice-jump' },
 });
 ```
 

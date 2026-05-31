@@ -4,6 +4,14 @@
 
 This quickstart validates the playback planning slice after implementation. It assumes the feature adds a `playback` capability owner while keeping existing player transport behavior in `static/app.js`.
 
+## Implementation Notes
+
+- The active host lives in `static/capabilities/playback.js` and registers the core `playback` owner.
+- `static/app.js` keeps raw transport handles private and registers a redaction-safe adapter with `window.slopsmith.playback.registerTransportAdapter(...)`.
+- `static/index.html` loads playback after the capability runtime, library, and audio-session hosts.
+- Exported diagnostics use `slopsmith.playback.diagnostics.v1` with pseudonymous target ids; local inspector mode may show already-visible title/artist/arrangement labels.
+- Compatibility bridges currently account for `window.playSong`, legacy `song:*` events, `window.slopsmith` seek/loop helpers, loop API usage, and HTML5/JUCE route handoff.
+
 ## 1. Syntax
 
 ```bash

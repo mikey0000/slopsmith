@@ -4,17 +4,17 @@
 **Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/, quickstart.md
 **Tests**: Included because `contracts/testing-contract.md` and `quickstart.md` define required focused validation suites for this slice.
 
-**Organization**: Tasks are grouped by user story to enable independent implementation and testing. Each task follows `- [ ] T### [P?] [US?] Description with file path`.
+**Organization**: Tasks are grouped by user story to enable independent implementation and testing. Each task follows `- [X] T### [P?] [US?] Description with file path`.
 
 ## Phase 1: Setup (Shared Infrastructure)
 
 **Purpose**: Create the playback-domain files and wire script loading without changing behavior yet.
 
-- [ ] T001 Create playback capability host skeleton in static/capabilities/playback.js
-- [ ] T002 Add playback capability script loading after static/capabilities.js in static/index.html
-- [ ] T003 Register playback as an active core domain review entry in static/capabilities.js
-- [ ] T004 [P] Add playback-focused test harness loader in tests/js/playback_test_harness.js
-- [ ] T005 [P] Add playback planning status entry in docs/capability-roadmap.md
+- [X] T001 Create playback capability host skeleton in static/capabilities/playback.js
+- [X] T002 Add playback capability script loading after static/capabilities.js in static/index.html
+- [X] T003 Register playback as an active core domain review entry in static/capabilities.js
+- [X] T004 [P] Add playback-focused test harness loader in tests/js/playback_test_harness.js
+- [X] T005 [P] Add playback planning status entry in docs/capability-roadmap.md
 
 ---
 
@@ -24,15 +24,15 @@
 
 **CRITICAL**: No user story work can begin until this phase is complete.
 
-- [ ] T006 Implement playback owner registration and command dispatch skeleton in static/capabilities/playback.js
-- [ ] T007 Implement safe id, bounded reason, pseudonymization, and bounded history helpers in static/capabilities/playback.js
-- [ ] T008 Implement playback session, target, requester, observer, route, loop, and outcome normalization helpers in static/capabilities/playback.js
-- [ ] T009 Expose a redaction-safe playback transport adapter registration point from static/capabilities/playback.js
-- [ ] T010 Wire static/app.js to register playback transport callbacks without exposing audio or jucePlayer handles
-- [ ] T011 Emit playback diagnostics contributions through window.slopsmith.diagnostics in static/capabilities/playback.js
-- [ ] T012 Add collapsed playback domain placeholder rendering in plugins/capability_inspector/screen.js
-- [ ] T013 [P] Document playback domain boundaries in docs/capability-domains.md
-- [ ] T014 [P] Document playback safety outcomes in docs/capability-safety-matrix.md
+- [X] T006 Implement playback owner registration and command dispatch skeleton in static/capabilities/playback.js
+- [X] T007 Implement safe id, bounded reason, pseudonymization, and bounded history helpers in static/capabilities/playback.js
+- [X] T008 Implement playback session, target, requester, observer, route, loop, and outcome normalization helpers in static/capabilities/playback.js
+- [X] T009 Expose a redaction-safe playback transport adapter registration point from static/capabilities/playback.js
+- [X] T010 Wire static/app.js to register playback transport callbacks without exposing audio or jucePlayer handles
+- [X] T011 Emit playback diagnostics contributions through window.slopsmith.diagnostics in static/capabilities/playback.js
+- [X] T012 Add collapsed playback domain placeholder rendering in plugins/capability_inspector/screen.js
+- [X] T013 [P] Document playback domain boundaries in docs/capability-domains.md
+- [X] T014 [P] Document playback safety outcomes in docs/capability-safety-matrix.md
 
 **Checkpoint**: Playback domain owner loads, dispatches `inspect`, exposes safe empty diagnostics, and app transport registration is present without altering player behavior.
 
@@ -46,24 +46,24 @@
 
 ### Tests for User Story 1
 
-- [ ] T015 [US1] Add idle inspect no-target no-owner no-handler and unsupported-command tests in tests/js/playback_domain.test.js
-- [ ] T016 [US1] Add user-authorized start lifecycle and ordered observer event delivery tests in tests/js/playback_domain.test.js
-- [ ] T017 [US1] Add pause resume stop ended denied and stopped state tests in tests/js/playback_domain.test.js
-- [ ] T018 [US1] Add seek requested landed clamped cancelled rolled-back stale failed and 1-second propagation tests in tests/js/playback_domain.test.js
-- [ ] T019 [US1] Add playback adapter fixture support in tests/js/playback_test_harness.js
+- [X] T015 [US1] Add idle inspect no-target no-owner no-handler and unsupported-command tests in tests/js/playback_domain.test.js
+- [X] T016 [US1] Add user-authorized start lifecycle and ordered observer event delivery tests in tests/js/playback_domain.test.js
+- [X] T017 [US1] Add pause resume stop ended denied and stopped state tests in tests/js/playback_domain.test.js
+- [X] T018 [US1] Add seek requested landed clamped cancelled rolled-back stale failed and 1-second propagation tests in tests/js/playback_domain.test.js
+- [X] T019 [US1] Add playback adapter fixture support in tests/js/playback_test_harness.js
 
 ### Implementation for User Story 1
 
-- [ ] T020 [US1] Implement playback.inspect idle and active session snapshots in static/capabilities/playback.js
-- [ ] T021 [US1] Implement playback.start user-action authorization and no-target outcomes in static/capabilities/playback.js
-- [ ] T022 [US1] Route UI-started playSong lifecycle into playback.start state updates in static/app.js
-- [ ] T023 [US1] Implement playback.pause playback.resume and playback.stop command handlers in static/capabilities/playback.js
-- [ ] T024 [US1] Route togglePlay and player teardown pause resume stop outcomes into playback state in static/app.js
-- [ ] T025 [US1] Implement playback.seek command normalization and landed-time reporting in static/capabilities/playback.js
-- [ ] T026 [US1] Route _audioSeek results and song:seek lifecycle into playback state in static/app.js
-- [ ] T027 [US1] Emit playback requested loading ready started paused resumed seeking seeked ended stopped unavailable degraded failed superseded route-changing route-changed and bridge-hit events in static/capabilities/playback.js
-- [ ] T028 [US1] Keep existing song lifecycle events backward compatible while mirroring playback events in static/app.js
-- [ ] T029 [US1] Update playback command and event documentation in docs/capability-domains.md
+- [X] T020 [US1] Implement playback.inspect idle and active session snapshots in static/capabilities/playback.js
+- [X] T021 [US1] Implement playback.start user-action authorization and no-target outcomes in static/capabilities/playback.js
+- [X] T022 [US1] Route UI-started playSong lifecycle into playback.start state updates in static/app.js
+- [X] T023 [US1] Implement playback.pause playback.resume and playback.stop command handlers in static/capabilities/playback.js
+- [X] T024 [US1] Route togglePlay and player teardown pause resume stop outcomes into playback state in static/app.js
+- [X] T025 [US1] Implement playback.seek command normalization and landed-time reporting in static/capabilities/playback.js
+- [X] T026 [US1] Route _audioSeek results and song:seek lifecycle into playback state in static/app.js
+- [X] T027 [US1] Emit playback requested loading ready started paused resumed seeking seeked ended stopped unavailable degraded failed superseded route-changing route-changed and bridge-hit events in static/capabilities/playback.js
+- [X] T028 [US1] Keep existing song lifecycle events backward compatible while mirroring playback events in static/app.js
+- [X] T029 [US1] Update playback command and event documentation in docs/capability-domains.md
 
 **Checkpoint**: User Story 1 is fully functional and testable independently as the MVP.
 
@@ -77,23 +77,23 @@
 
 ### Tests for User Story 2
 
-- [ ] T030 [US2] Add requester observer idempotent registration and ordered lifecycle delivery tests in tests/js/playback_compat.test.js
-- [ ] T031 [US2] Add plugin fresh-start user-action-required and incompatible-version tests in tests/js/playback_compat.test.js
-- [ ] T032 [US2] Add user-priority conflict same-priority latest non-stale and denied outcome tests in tests/js/playback_compat.test.js
-- [ ] T033 [US2] Add legacy playSong song-event transport-helper and bridge-hit event tests in tests/js/playback_compat.test.js
+- [X] T030 [US2] Add requester observer idempotent registration and ordered lifecycle delivery tests in tests/js/playback_compat.test.js
+- [X] T031 [US2] Add plugin fresh-start user-action-required and incompatible-version tests in tests/js/playback_compat.test.js
+- [X] T032 [US2] Add user-priority conflict same-priority latest non-stale and denied outcome tests in tests/js/playback_compat.test.js
+- [X] T033 [US2] Add legacy playSong song-event transport-helper and bridge-hit event tests in tests/js/playback_compat.test.js
 
 ### Implementation for User Story 2
 
-- [ ] T034 [US2] Implement requester and observer registration merge semantics in static/capabilities/playback.js
-- [ ] T035 [US2] Implement explicit user-action priority and same-priority latest non-stale conflict policy in static/capabilities/playback.js
-- [ ] T036 [US2] Enforce plugin background fresh-start denial in static/capabilities/playback.js
-- [ ] T037 [US2] Record compatibility bridge hits for window.playSong and legacy song events in static/app.js
-- [ ] T038 [US2] Record compatibility bridge hits for window.slopsmith.seek setLoop clearLoop getLoop helpers in static/app.js
-- [ ] T039 [US2] Record compatibility bridge hits for audio element and native route shims in static/app.js
-- [ ] T040 [US2] Prevent native playback-domain commands and legacy wrapper paths from creating duplicate visible transport actions in static/capabilities/playback.js
-- [ ] T041 [US2] Render playback requesters observers and bridge hits in plugins/capability_inspector/screen.js
-- [ ] T042 [US2] Add playback requester observer migration recipes in docs/capability-recipes.md
-- [ ] T043 [US2] Add playback bridge removal gates in docs/capability-roadmap.md
+- [X] T034 [US2] Implement requester and observer registration merge semantics in static/capabilities/playback.js
+- [X] T035 [US2] Implement explicit user-action priority and same-priority latest non-stale conflict policy in static/capabilities/playback.js
+- [X] T036 [US2] Enforce plugin background fresh-start denial in static/capabilities/playback.js
+- [X] T037 [US2] Record compatibility bridge hits for window.playSong and legacy song events in static/app.js
+- [X] T038 [US2] Record compatibility bridge hits for window.slopsmith.seek setLoop clearLoop getLoop helpers in static/app.js
+- [X] T039 [US2] Record compatibility bridge hits for audio element and native route shims in static/app.js
+- [X] T040 [US2] Prevent native playback-domain commands and legacy wrapper paths from creating duplicate visible transport actions in static/capabilities/playback.js
+- [X] T041 [US2] Render playback requesters observers and bridge hits in plugins/capability_inspector/screen.js
+- [X] T042 [US2] Add playback requester observer migration recipes in docs/capability-recipes.md
+- [X] T043 [US2] Add playback bridge removal gates in docs/capability-roadmap.md
 
 **Checkpoint**: User Story 2 works independently with migration diagnostics and no duplicate starts.
 
@@ -107,22 +107,22 @@
 
 ### Tests for User Story 3
 
-- [ ] T044 [US3] Add exported diagnostics redaction tests in tests/js/playback_diagnostics.test.js
-- [ ] T045 [US3] Add bounded history trimming tests for 50 current-session outcomes/events, 5 stopped sessions, 20 stopped-session outcomes/events, and snapshot-budget trimming in tests/js/playback_diagnostics.test.js
-- [ ] T046 [US3] Add no-owner no-handler unsupported-command incompatible-version denied unavailable failed stale degraded stopped and cancelled outcome diagnostics tests in tests/js/playback_diagnostics.test.js
-- [ ] T047 [US3] Add local inspector metadata versus exported pseudonym tests in tests/js/playback_diagnostics.test.js
-- [ ] T048 [P] [US3] Add playback inspector rendering tests in tests/js/capability_inspector_render.test.js
+- [X] T044 [US3] Add exported diagnostics redaction tests in tests/js/playback_diagnostics.test.js
+- [X] T045 [US3] Add bounded history trimming tests for 50 current-session outcomes/events, 5 stopped sessions, 20 stopped-session outcomes/events, and snapshot-budget trimming in tests/js/playback_diagnostics.test.js
+- [X] T046 [US3] Add no-owner no-handler unsupported-command incompatible-version denied unavailable failed stale degraded stopped and cancelled outcome diagnostics tests in tests/js/playback_diagnostics.test.js
+- [X] T047 [US3] Add local inspector metadata versus exported pseudonym tests in tests/js/playback_diagnostics.test.js
+- [X] T048 [P] [US3] Add playback inspector rendering tests in tests/js/capability_inspector_render.test.js
 
 ### Implementation for User Story 3
 
-- [ ] T049 [US3] Implement exported diagnostics schema slopsmith.playback.diagnostics.v1 in static/capabilities/playback.js
-- [ ] T050 [US3] Implement exported pseudonymous target and route summaries in static/capabilities/playback.js
-- [ ] T051 [US3] Implement local-inspector display metadata mode without exporting raw song identity in static/capabilities/playback.js
-- [ ] T052 [US3] Implement bounded recent per-session outcomes and lifecycle summaries with 50 current-session outcomes/events, 5 stopped sessions, 20 stopped-session outcomes/events, and snapshot-budget trimming in static/capabilities/playback.js
-- [ ] T053 [US3] Normalize no-owner no-handler unsupported-command incompatible-version denied unavailable failed degraded stale cancelled stopped and ended diagnostics in static/capabilities/playback.js
-- [ ] T054 [US3] Render playback session route media loop recent outcomes and failures in plugins/capability_inspector/screen.js
-- [ ] T055 [US3] Include playback diagnostics schema guidance in docs/capability-domains.md
-- [ ] T056 [US3] Add diagnostics privacy notes for playback in docs/capability-safety-matrix.md
+- [X] T049 [US3] Implement exported diagnostics schema slopsmith.playback.diagnostics.v1 in static/capabilities/playback.js
+- [X] T050 [US3] Implement exported pseudonymous target and route summaries in static/capabilities/playback.js
+- [X] T051 [US3] Implement local-inspector display metadata mode without exporting raw song identity in static/capabilities/playback.js
+- [X] T052 [US3] Implement bounded recent per-session outcomes and lifecycle summaries with 50 current-session outcomes/events, 5 stopped sessions, 20 stopped-session outcomes/events, and snapshot-budget trimming in static/capabilities/playback.js
+- [X] T053 [US3] Normalize no-owner no-handler unsupported-command incompatible-version denied unavailable failed degraded stale cancelled stopped and ended diagnostics in static/capabilities/playback.js
+- [X] T054 [US3] Render playback session route media loop recent outcomes and failures in plugins/capability_inspector/screen.js
+- [X] T055 [US3] Include playback diagnostics schema guidance in docs/capability-domains.md
+- [X] T056 [US3] Add diagnostics privacy notes for playback in docs/capability-safety-matrix.md
 
 **Checkpoint**: User Story 3 works independently through diagnostics and inspector support views.
 
@@ -136,22 +136,22 @@
 
 ### Tests for User Story 4
 
-- [ ] T057 [US4] Extend loop set clear inspect command tests in tests/js/playback_domain.test.js
-- [ ] T058 [P] [US4] Extend loop validation and off-target landing tests in tests/js/loop_api.test.js
-- [ ] T059 [P] [US4] Extend loop restart lifecycle and stale target tests in tests/js/loop_restart.test.js
-- [ ] T060 [US4] Add route-change timing preservation degraded fallback and 1-second propagation tests in tests/js/playback_domain.test.js
-- [ ] T061 [P] [US4] Extend seek stale route-changing timing tests in tests/js/song_seek.test.js
+- [X] T057 [US4] Extend loop set clear inspect command tests in tests/js/playback_domain.test.js
+- [X] T058 [P] [US4] Extend loop validation and off-target landing tests in tests/js/loop_api.test.js
+- [X] T059 [P] [US4] Extend loop restart lifecycle and stale target tests in tests/js/loop_restart.test.js
+- [X] T060 [US4] Add route-change timing preservation degraded fallback and 1-second propagation tests in tests/js/playback_domain.test.js
+- [X] T061 [P] [US4] Extend seek stale route-changing timing tests in tests/js/song_seek.test.js
 
 ### Implementation for User Story 4
 
-- [ ] T062 [US4] Implement playback set-loop clear-loop and inspect loop command handlers in static/capabilities/playback.js
-- [ ] T063 [US4] Route setLoop clearLoop and loop restart set cleared rejected and stale lifecycle events into playback state in static/app.js
-- [ ] T064 [US4] Report loop rejected stale and cleared outcomes without mutating invalid loop state in static/capabilities/playback.js
-- [ ] T065 [US4] Include chartTime mediaTime playbackRate duration and timeUncertainty in playback media snapshots in static/capabilities/playback.js
-- [ ] T066 [US4] Route HTML5 to JUCE and JUCE to HTML5 handoff outcomes into playback route summaries in static/app.js
-- [ ] T067 [US4] Pause and report degraded playback route state on unsafe route handoff in static/app.js
-- [ ] T068 [US4] Render playback loop and route-changing timing details in plugins/capability_inspector/screen.js
-- [ ] T069 [US4] Document loop and route-change playback semantics in docs/capability-domains.md
+- [X] T062 [US4] Implement playback set-loop clear-loop and inspect loop command handlers in static/capabilities/playback.js
+- [X] T063 [US4] Route setLoop clearLoop and loop restart set cleared rejected and stale lifecycle events into playback state in static/app.js
+- [X] T064 [US4] Report loop rejected stale and cleared outcomes without mutating invalid loop state in static/capabilities/playback.js
+- [X] T065 [US4] Include chartTime mediaTime playbackRate duration and timeUncertainty in playback media snapshots in static/capabilities/playback.js
+- [X] T066 [US4] Route HTML5 to JUCE and JUCE to HTML5 handoff outcomes into playback route summaries in static/app.js
+- [X] T067 [US4] Pause and report degraded playback route state on unsafe route handoff in static/app.js
+- [X] T068 [US4] Render playback loop and route-changing timing details in plugins/capability_inspector/screen.js
+- [X] T069 [US4] Document loop and route-change playback semantics in docs/capability-domains.md
 
 **Checkpoint**: User Story 4 works independently for loop and timing workflows.
 
@@ -161,16 +161,16 @@
 
 **Purpose**: Final documentation, validation, and cleanup across all playback stories.
 
-- [ ] T070 [P] Update playback implementation notes in specs/008-playback/quickstart.md
-- [ ] T071 [P] Update playback migration summary in specs/008-playback/contracts/migration-notes.md
-- [ ] T072 [P] Update CHANGELOG.md with playback control plane entry
-- [ ] T073 Run syntax validation commands from specs/008-playback/quickstart.md
-- [ ] T074 Run focused Node playback validation commands from specs/008-playback/quickstart.md
-- [ ] T075 Run npm run test:js validation from package.json
-- [ ] T076 Run pytest diagnostics regression if diagnostics export/import changed using specs/008-playback/quickstart.md
-- [ ] T077 Run Playwright browser smoke using tests/browser/check-errors.spec.ts
-- [ ] T078 Review exported playback diagnostics against specs/008-playback/contracts/diagnostics-schema.md
-- [ ] T079 Review capability ownership boundaries against specs/008-playback/plan.md
+- [X] T070 [P] Update playback implementation notes in specs/008-playback/quickstart.md
+- [X] T071 [P] Update playback migration summary in specs/008-playback/contracts/migration-notes.md
+- [X] T072 [P] Update CHANGELOG.md with playback control plane entry
+- [X] T073 Run syntax validation commands from specs/008-playback/quickstart.md
+- [X] T074 Run focused Node playback validation commands from specs/008-playback/quickstart.md
+- [X] T075 Run npm run test:js validation from package.json
+- [X] T076 Run pytest diagnostics regression if diagnostics export/import changed using specs/008-playback/quickstart.md
+- [X] T077 Run Playwright browser smoke using tests/browser/check-errors.spec.ts
+- [X] T078 Review exported playback diagnostics against specs/008-playback/contracts/diagnostics-schema.md
+- [X] T079 Review capability ownership boundaries against specs/008-playback/plan.md
 
 ---
 

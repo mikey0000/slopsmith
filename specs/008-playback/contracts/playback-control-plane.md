@@ -46,12 +46,13 @@ All commands return a normalized result:
 }
 ```
 
+Requester attribution for control commands is bound to the capability dispatch caller (`requester` / `source`). Payload-supplied `requesterId` is ignored for control attribution so a requester cannot spoof another actor. The `register-requester` and `register-observer` commands are the explicit payload-driven registration surfaces.
+
 ### `inspect`
 
 Prompt-free read of current playback state.
 
 **Args**:
-- `requesterId` optional string.
 - `includeLocalDisplay` optional boolean; local-only inspector use. Exported diagnostics ignore this flag.
 
 **Outcomes**:
@@ -66,7 +67,6 @@ Start a selected playback target.
 **Args**:
 - `target`: redaction-safe target reference; required for a fresh start.
 - `arrangement`: optional arrangement reference.
-- `requesterId`: requester attribution.
 - `authorization`: must be `user-action` for fresh audible starts.
 - `startTime`: optional non-negative finite seconds.
 
@@ -89,7 +89,6 @@ Start a selected playback target.
 Pause active playback.
 
 **Args**:
-- `requesterId`.
 - `priority`: `user` or `normal`.
 
 **Outcomes**:
@@ -104,7 +103,6 @@ Pause active playback.
 Resume an active paused session.
 
 **Args**:
-- `requesterId`.
 - `priority`: `user` or `normal`.
 - `authorization`: `active-session` or `user-action`.
 
@@ -121,7 +119,6 @@ Resume an active paused session.
 Stop active playback and end the current session.
 
 **Args**:
-- `requesterId`.
 - `priority`: `user` or `normal`.
 - `reason`: bounded safe reason.
 
@@ -137,7 +134,6 @@ Seek within the active playback session.
 
 **Args**:
 - `time`: requested seconds.
-- `requesterId`.
 - `priority`: `user` or `normal`.
 - `reason`: bounded short reason.
 
@@ -160,7 +156,6 @@ Set the active runtime loop.
 **Args**:
 - `startTime`: finite seconds.
 - `endTime`: finite seconds greater than start.
-- `requesterId`.
 - `priority`: `user` or `normal`.
 
 **Outcomes**:
@@ -179,7 +174,6 @@ Set the active runtime loop.
 Clear the active runtime loop.
 
 **Args**:
-- `requesterId`.
 - `priority`: `user` or `normal`.
 
 **Outcomes**:
