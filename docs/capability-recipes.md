@@ -167,6 +167,41 @@ ui.registerContribution({ pluginId: 'my_plugin', contributionId: 'tour', surface
 
 Contribution ids are unique per plugin across all surfaces. Host `inspect` and `listContributions` are prompt-free. Diagnostics redact settings values, selectors, DOM handles, local paths, callbacks, and plugin-private payloads.
 
+## UI Navigation And Plugin Screens
+
+Plugins that need a navigable screen can register with the specialized navigation host after their screen DOM/script is ready. `ui.contributions` still records placement; `uiNavigation` owns target validation, current-screen state, restore fallback, lifecycle, and migration diagnostics.
+
+```js
+const nav = window.slopsmith.uiNavigation;
+
+nav.registerScreen({
+  pluginId: 'my_plugin',
+  screenId: 'plugin-my_plugin',
+  label: 'My Plugin',
+  availability: 'available',
+  lifecyclePolicy: 'mounted-hidden',
+  fallbackScreenId: 'home',
+  openedBy: ['main'],
+  compatibilityMode: 'native',
+  logicalKey: 'my_plugin:screen:main'
+});
+
+nav.registerEntry({
+  pluginId: 'my_plugin',
+  entryId: 'main',
+  label: 'My Plugin',
+  targetScreenId: 'plugin-my_plugin',
+  region: 'primary-nav.plugins',
+  priority: 50,
+  lifecyclePolicy: 'mounted-hidden',
+  fallbackScreenId: 'home',
+  compatibilityMode: 'native',
+  logicalKey: 'my_plugin:navigation:main'
+});
+```
+
+Open screens through `nav.navigate({ targetScreenId, requesterId })` when possible. Use `nav.restore({ fromScreenId })` to return to the previous safe screen; if that target is unavailable, the host uses the plugin fallback and then core home/library. `listEntries`, `listScreens`, and `inspect` are prompt-free and must not call plugin callbacks or mount UI.
+
 ## Jobs Provider And Requester
 
 Plugins that run long-lived work should register as `jobs` providers and keep actual work private. The jobs host only stores safe summaries, provider ids, selected-provider choices, progress, terminal outcomes, and provider-declared recovery references.

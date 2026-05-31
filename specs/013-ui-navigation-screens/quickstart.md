@@ -27,7 +27,7 @@ Adjacent capability regressions:
 node --test tests/js/ui_contributions_*.test.js tests/js/capabilities_*.test.js
 ```
 
-Browser smoke for app load, plugin screen open/restore, and inspector rendering:
+Browser smoke for app load, plugin screen open/restore, diagnostics contribution/export inclusion, and inspector rendering:
 
 ```bash
 npm test -- --project=chromium tests/browser/basic-load.spec.ts tests/browser/check-errors.spec.ts

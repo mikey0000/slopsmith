@@ -73,11 +73,17 @@ The privileged cleanup slice promotes `privileged-capabilities` from roadmap ite
 
 The host is deliberately policy-focused. Long-running execution remains in `jobs`, and privileged operations link to jobs with safe references after authorization. Removal gates require native participant coverage for each privileged surface, no unexpected bridge hits in normal migration smoke, no unsupported background/unconfirmed legacy behavior, no duplicate native/legacy ownership risk, and diagnostics that stay under 100 KB without raw paths, filenames, URLs with secrets, command lines, environment values, recordings, media, subprocess args/output, handles, or provider-private payloads.
 
+## UI Navigation And Plugin Screens Slice
+
+The UI navigation/screens slice promotes `ui.navigation` and `ui.plugin-screens` from deferred UI domains to active core-owned hosts. It layers on top of `ui.contributions`: placement records still live in the shared contribution substrate, while the specialized host owns current-screen state, target validation, navigation transitions, restore fallback, screen lifecycle policy, compatibility bridge hits, migration gates, and `slopsmith.ui_navigation.diagnostics.v1` snapshots.
+
+Legacy plugin manifest `nav` and `screen` fields remain reachable through compatibility-backed records during migration. Native runtime registrations supersede equivalent legacy records by logical key. Removal gates require native coverage for normal plugin navigation/screen smoke, no unexpected bridge hits, no duplicate ownership risk, no unsupported unknown targets, and diagnostics that stay under 64 KB without raw selectors, callback details, live handles, user-entered values, local paths, URLs, or plugin-private payloads.
+
 ## Recommended Next Slices
 
-The plugin inventory suggests this migration order after the audio graph/session, playback, jobs, note-detection, and privileged cleanup slices:
+The plugin inventory suggests this migration order after the audio graph/session, playback, jobs, note-detection, privileged cleanup, and UI navigation/screens slices:
 
-1. Continue specialized UI/UX host work from the migration path below, especially app navigation, plugin screens, settings, player controls, panels, overlays, visualization UX, and guided/library actions.
+1. Continue specialized UI/UX host work from the migration path below, especially settings, player controls, panels, overlays, visualization UX, and guided/library actions.
 
 ## UI/UX Migration Path
 
@@ -85,8 +91,8 @@ This is the recommended order for UI/UX capability work only. It excludes audio 
 
 | Order | Slice | Domains | Legacy Surfaces To Bridge | Migration Target | Removal Gate |
 |-------|-------|---------|---------------------------|------------------|--------------|
-| 1 | UI contribution substrate | `ui.navigation`, `ui.plugin-screens`, `settings`, `ui.player-controls`, `ui.player-overlays`, `ui.player-panels` | Manifest `nav`, `screen`, `settings`, direct DOM insertion, screen-specific globals | Shared contribution registry with regions, ordering, mount/unmount, visibility, focus, teardown, diagnostics, and compatibility shim accounting | Every legacy UI field is represented as a contribution in diagnostics, with no duplicate mounts after script rehydration. |
-| 2 | App navigation and plugin screens | `ui.navigation`, `ui.plugin-screens` | `window.showScreen` wrappers, plugin nav entries, ad hoc screen initialization | Central screen host that owns navigation events, plugin screen lifecycle, current-screen state, and back/restore behavior | Plugins can register screens without wrapping `showScreen`; legacy wrappers are observed only as compatibility hits. |
+| 1 | UI contribution substrate | `ui.contributions` | Manifest `nav`, `screen`, `settings`, direct DOM insertion, screen-specific globals | Shared contribution registry with regions, ordering, mount/unmount, visibility, focus, teardown, diagnostics, and compatibility shim accounting | Every legacy UI field is represented as a contribution in diagnostics, with no duplicate mounts after script rehydration. |
+| 2 | App navigation and plugin screens | `ui.navigation`, `ui.plugin-screens` | `window.showScreen` wrappers, plugin nav entries, ad hoc screen initialization | Active screen host that owns navigation events, plugin screen lifecycle, current-screen state, and back/restore behavior | Native screen registrations supersede legacy records; unsupported targets are blocked and diagnostics stay redaction-safe. |
 | 3 | Settings contribution host | `settings` | Manifest `settings.html`, plugin settings panels, settings backup hints | Settings registry with panel metadata, redaction class, backup/import allowlist summary, visibility policy, and diagnostics | Settings UI can render from registered contributions; settings values remain plugin-owned and redacted. |
 | 4 | Keyboard and command UX | `keyboard-shortcuts` plus UI host regions | `window.registerShortcut`, panel-scoped shortcut helpers, help panel entries | Shortcut contribution registry with scope, priority, conflict reporting, enable/disable state, and help metadata | Shortcut conflicts are diagnosable and panel-scoped shortcuts do not require private registries. |
 | 5 | Player controls | `ui.player-controls` | Direct player control DOM edits, control popovers, button/slider globals | Ordered player-control regions with stable command buttons, popovers, sliders, disabled states, and contribution teardown | Player controls can be added/removed/reordered without plugins mutating the control bar directly. |
@@ -108,8 +114,6 @@ These domains are planned but should stay out of the runtime graph until a host 
 |--------|--------------------|-----------------|-----------------|------------------------|
 | `ui.contributions` | exclusive-owner | safe | Shared UI contribution registration, placement, lifecycle, bridge accounting, migration gates, and diagnostics. | Active substrate delivered by the UI contribution host slice. |
 | `stems` | coordinated plugin provider | safe | Stem mute/restore, ownership claims, manual override events, and requester/observer coordination. | Promoted by the audio graph/session slice as a coordinated provider domain. |
-| `ui.navigation` | exclusive-owner | safe | Navigation contributions and screen-change events. | A UI host PR that owns contribution placement and route/screen semantics. |
-| `ui.plugin-screens` | exclusive-owner | safe | Plugin screen registration and lifecycle. | A screen host PR with mount/unmount and visibility policy. |
 | `settings` | exclusive-owner | sensitive | Plugin settings contribution metadata without settings values. | A settings contribution PR with redaction rules and migration story. |
 | `visualization` | multi-provider | safe | Renderer providers, overlay participation, and renderer selection. | A visualization PR that defines provider ordering/selection and legacy highway shim attribution. |
 | `audio-mix` | multi-provider | safe | Mixer fader registration and current fader inspection. | Promoted by the audio graph/session slice. |

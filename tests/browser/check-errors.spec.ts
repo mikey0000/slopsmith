@@ -78,3 +78,42 @@ test('privileged capabilities host loads and inspector panel renders', async ({ 
   await page.evaluate(() => window.showScreen?.('plugin-capability_inspector'));
   await expect(page.locator('[data-privileged-capabilities-support]')).toBeAttached();
 });
+
+test('ui navigation host loads opens plugin screen restores and contributes diagnostics', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForSelector('.screen.active', { timeout: 10000 });
+  await page.waitForFunction(() => !!window.slopsmith?.uiNavigation, null, { timeout: 10000 });
+
+  const hostState = await page.evaluate(async () => {
+    const api = window.slopsmith?.capabilities;
+    const host = window.slopsmith?.uiNavigation;
+    if (!api || !host) return { loaded: false };
+    const entries = await api.command('ui.navigation', 'list-entries', { requester: 'browser-smoke' });
+    const screens = await api.command('ui.plugin-screens', 'list-screens', { requester: 'browser-smoke' });
+    const navigate = await host.navigate({ targetScreenId: 'plugin-capability_inspector', requesterId: 'browser-smoke' });
+    const restore = await host.restore({ fromScreenId: 'plugin-capability_inspector', requesterId: 'browser-smoke' });
+    const contributions = window.slopsmith?.diagnostics?.snapshotContributions?.() || {};
+    return {
+      loaded: true,
+      entriesOutcome: entries.outcome,
+      screensOutcome: screens.outcome,
+      screenCount: screens.payload?.screens?.length || 0,
+      navigateOk: navigate.ok,
+      restoreOk: restore.ok,
+      diagnosticsSchema: contributions['ui-navigation']?.schema,
+      diagnosticsText: JSON.stringify(contributions['ui-navigation'] || {}),
+    };
+  });
+
+  expect(hostState.loaded).toBe(true);
+  expect(hostState.entriesOutcome).toBe('handled');
+  expect(hostState.screensOutcome).toBe('handled');
+  expect(hostState.screenCount).toBeGreaterThan(0);
+  expect(hostState.navigateOk).toBe(true);
+  expect(hostState.restoreOk).toBe(true);
+  expect(hostState.diagnosticsSchema).toBe('slopsmith.ui_navigation.diagnostics.v1');
+  expect(hostState.diagnosticsText).not.toMatch(/\/Users\/|https?:\/\/|callback|nodeType/);
+
+  await page.evaluate(() => window.showScreen?.('plugin-capability_inspector'));
+  await expect(page.locator('[data-ui-navigation-support]')).toBeAttached();
+});

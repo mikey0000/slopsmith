@@ -1504,6 +1504,17 @@
         return null;
     }
 
+    function uiNavigationSnapshot() {
+        const api = window.slopsmith && window.slopsmith.uiNavigation;
+        if (!api) return null;
+        try {
+            if (typeof api.snapshotDiagnostics === 'function') return api.snapshotDiagnostics({ exportMode: 'local-inspector' });
+            if (typeof api.getDiagnostics === 'function') return api.getDiagnostics({ exportMode: 'local-inspector' });
+            if (typeof api.snapshot === 'function') return api.snapshot({ exportMode: 'local-inspector' });
+        } catch (_) { return null; }
+        return null;
+    }
+
     function privilegedCapabilitiesSnapshot() {
         const api = window.slopsmith && window.slopsmith.privilegedCapabilities;
         if (!api || typeof api.snapshot !== 'function') return null;
@@ -1591,6 +1602,50 @@
                 <div data-ui-contributions-bridges>Bridges: ${bridges.map(bridge => `${text(bridge.bridgeId || bridge.legacySurface)}:${text(bridge.status)}:${text(bridge.hitCount || 0)}${bridge.supersededBy ? `:superseded-by-${text(bridge.supersededBy)}` : ''}`).join(', ') || 'none'}</div>
                 <div data-ui-contributions-gates>Migration gates: ${gates.map(gate => `${text(gate.surface)}:${gate.readyForRemoval ? 'ready' : 'blocked'}:${text(gate.unexpectedBridgeHits || 0)}`).join(', ') || 'none'}</div>
                 <div data-ui-contributions-outcomes>Outcomes: ${outcomes.map(outcome => `${text(outcome.operation)}:${text(outcome.status)}`).join(', ') || 'none'}</div>
+            </div>
+        </section>`;
+    }
+
+    function uiNavigationSupportPanel(navData) {
+        if (!navData || navData.schema !== 'slopsmith.ui_navigation.diagnostics.v1') return '';
+        const current = navData.currentScreen || {};
+        const entries = Array.isArray(navData.navigationEntries) ? navData.navigationEntries : [];
+        const screens = Array.isArray(navData.pluginScreens) ? navData.pluginScreens : [];
+        const transitions = Array.isArray(navData.recentTransitions) ? navData.recentTransitions.slice(-6) : [];
+        const bridges = Array.isArray(navData.compatibilityBridges) ? navData.compatibilityBridges : [];
+        const gates = Array.isArray(navData.migrationGates) ? navData.migrationGates : [];
+        const outcomes = Array.isArray(navData.recentOutcomes) ? navData.recentOutcomes.slice(-6) : [];
+        const notes = Array.isArray(navData.notes) ? navData.notes : [];
+        const bridgeHits = bridges.reduce((sum, bridge) => sum + Number(bridge.hitCount || 0), 0);
+        const blockedGates = gates.filter(gate => gate.status === 'blocked').length;
+        const recentFailures = outcomes.filter(item => ['failed', 'blocked', 'unsupported', 'unavailable-target', 'validation-failed', 'stale'].includes(item.status || item.outcome)).length;
+        const unavailableScreens = screens.filter(item => ['disabled', 'unavailable', 'incompatible', 'degraded', 'failed', 'stale'].includes(item.status) || ['disabled', 'unavailable', 'incompatible', 'degraded'].includes(item.availability)).length;
+        const snapshotBytes = Number(navData.snapshotBytes || 0);
+        return `<section class="mb-4 rounded-lg border border-gray-800 bg-dark-900/40 p-4" data-ui-navigation-support>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h3 class="text-sm font-semibold text-white">UI navigation</h3>
+                    <p class="mt-1 text-xs text-gray-500">Current screen, registered entries, plugin screens, restore transitions, compatibility bridges, migration gates, and redaction-safe outcomes from the navigation host.</p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    ${pill(`${entries.length} entry${entries.length === 1 ? '' : 's'}`, entries.length ? 'info' : 'muted')}
+                    ${pill(`${screens.length} screen${screens.length === 1 ? '' : 's'}`, screens.length ? 'info' : 'muted')}
+                    ${pill(`current: ${current.activeScreenId || 'unknown'}`, current.activeScreenId ? 'clean' : 'muted')}
+                    ${pill(`${bridgeHits} bridge hit${bridgeHits === 1 ? '' : 's'}`, bridgeHits ? 'used' : 'muted')}
+                    ${pill(`${blockedGates} blocked gate${blockedGates === 1 ? '' : 's'}`, blockedGates ? 'warning' : 'clean')}
+                    ${pill(`${recentFailures} recent issue${recentFailures === 1 ? '' : 's'}`, recentFailures ? 'warning' : 'clean')}
+                    ${pill(`${unavailableScreens} unavailable screen${unavailableScreens === 1 ? '' : 's'}`, unavailableScreens ? 'warning' : 'clean')}
+                </div>
+            </div>
+            <div class="mt-3 grid gap-2 text-xs text-gray-400 md:grid-cols-2">
+                <div data-ui-navigation-current>Current: ${text(current.activeScreenId || 'unknown')}:${text(current.ownerId || 'unknown')}:${text(current.lifecycleState || 'unknown')} / Previous: ${text(current.previousScreenId || 'none')} / Fallback: ${text(current.fallbackScreenId || 'none')}</div>
+                <div data-ui-navigation-size>Diagnostics: ${text(snapshotBytes)} bytes${notes.length ? `; notes: ${notes.map(note => text(note)).join(', ')}` : ''}</div>
+                <div data-ui-navigation-entries>Entries: ${entries.map(item => `${text(item.pluginId)}:${text(item.entryId)}:${text(item.targetScreenId)}:${text(item.status)}:${text(item.compatibilityMode || 'native')}`).join(', ') || 'none'}</div>
+                <div data-ui-navigation-screens>Screens: ${screens.map(item => `${text(item.pluginId)}:${text(item.screenId)}:${text(item.lifecycleState || item.status)}:${text(item.availability || 'available')}:${text(item.compatibilityMode || 'native')}`).join(', ') || 'none'}</div>
+                <div data-ui-navigation-transitions>Transitions: ${transitions.map(item => `${text(item.fromScreenId || 'none')}>${text(item.resolvedScreenId || item.toScreenId)}:${text(item.status)}`).join(', ') || 'none'}</div>
+                <div data-ui-navigation-bridges>Bridges: ${bridges.map(bridge => `${text(bridge.bridgeId)}:${text(bridge.status)}:${text(bridge.hitCount || 0)}${bridge.supersededBy ? `:superseded-by-${text(bridge.supersededBy)}` : ''}`).join(', ') || 'none'}</div>
+                <div data-ui-navigation-gates>Migration gates: ${gates.map(gate => `${text(gate.surface)}:${text(gate.status)}:${text(gate.nativeCoverage)}:${text(gate.unexpectedHits || 0)}`).join(', ') || 'none'}</div>
+                <div data-ui-navigation-outcomes>Outcomes: ${outcomes.map(outcome => `${text(outcome.operation)}:${text(outcome.status || outcome.outcome)}`).join(', ') || 'none'}</div>
             </div>
         </section>`;
     }
@@ -1847,7 +1902,8 @@
         const audioPanel = audioDomainSupportPanel(audioSessionSnapshot());
         const noteDetectionPanel = noteDetectionSupportPanel(noteDetectionSnapshot());
         const uiContributionsPanel = uiContributionsSupportPanel(uiContributionsSnapshot());
-        content.innerHTML = jobsPanel + privilegedPanel + playbackPanel + audioPanel + noteDetectionPanel + uiContributionsPanel + (selected
+        const uiNavigationPanel = uiNavigationSupportPanel(uiNavigationSnapshot());
+        content.innerHTML = jobsPanel + privilegedPanel + playbackPanel + audioPanel + noteDetectionPanel + uiContributionsPanel + uiNavigationPanel + (selected
             ? visible.map(pipeline => domainGraphView(pipeline, shimsByCapability.get(pipeline.name) || [], expectedShimsByCapability.get(pipeline.name) || [])).join('')
             : groupedPipelines(visible).map(entry => pipelineGroupSection(entry, shimsByCapability, expectedShimsByCapability, { defaultExpanded: false })).join(''))
             || '<div class="text-gray-500 text-sm">No capability domains registered.</div>';

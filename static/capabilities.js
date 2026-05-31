@@ -81,8 +81,6 @@
     const MAX_SNAPSHOT_BYTES = 64 * 1024;
     const DEFAULT_HANDLER_TIMEOUT_MS = 250;
     const RESERVED_FUTURE_DOMAINS = new Set([
-        'ui.navigation',
-        'ui.plugin-screens',
         'settings',
         'visualization',
         'backend.routes',
@@ -117,6 +115,8 @@
         pipeline: Object.freeze({ lifecycle: 'diagnostic', label: 'Graph controls', tone: 'info', summary: 'Capability graph operations: resolve, inspect, validate, and enable or disable participants.' }),
         stems: Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Exclusive-owner stem automation, restore, manual override, and compatibility bridge surface.' }),
         'ui.contributions': Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Core-coordinated UI placement, lifecycle, compatibility bridge, migration-gate, and redaction-safe diagnostics surface.' }),
+        'ui.navigation': Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Core-coordinated navigation entry, current-screen, restore, compatibility bridge, migration-gate, and redaction-safe diagnostics surface.' }),
+        'ui.plugin-screens': Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Core-coordinated plugin-screen registration, lifecycle, availability, compatibility bridge, migration-gate, and redaction-safe diagnostics surface.' }),
     });
     const EXPECTED_COMPATIBILITY_SHIMS = Object.freeze({});
 

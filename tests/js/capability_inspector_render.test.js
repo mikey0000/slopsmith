@@ -71,6 +71,9 @@ function loadInspector(snapshot, options = {}) {
             uiContributions: options.uiContributionsSnapshot ? {
                 snapshotDiagnostics: () => options.uiContributionsSnapshot,
             } : undefined,
+            uiNavigation: options.uiNavigationSnapshot ? {
+                snapshotDiagnostics: () => options.uiNavigationSnapshot,
+            } : undefined,
             noteDetection: options.noteDetectionSnapshot ? {
                 snapshot: () => options.noteDetectionSnapshot,
             } : undefined,
@@ -152,6 +155,41 @@ test('capability inspector renders ui contribution state bridges conflicts and m
     assert.match(content, /Bridges: legacy-nav:beta:used:2:superseded-by-alpha:nav/);
     assert.match(content, /Migration gates: navigation:blocked:2/);
     assert.match(content, /Outcomes: register:handled, conflict:conflict/);
+});
+
+test('capability inspector renders ui navigation current screen bridges gates and safe outcomes', () => {
+    const snapshot = {
+        pipelines: [
+            { name: 'ui.navigation', review: { lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'UI navigation host.' }, participants: [{ pluginId: 'core.ui.navigation', roles: ['owner'], commands: ['navigate', 'inspect'], events: ['ui-navigation:navigated'], runtime: true, availability: 'available' }], conflicts: [] },
+            { name: 'ui.plugin-screens', review: { lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'UI plugin screen host.' }, participants: [{ pluginId: 'core.ui.navigation', roles: ['owner'], commands: ['register-screen'], events: ['ui-navigation:screen-registered'], runtime: true, availability: 'available' }], conflicts: [] },
+        ],
+        participants: [{ pluginId: 'core.ui.navigation' }],
+        compatibilityShims: [],
+        expectedCompatibilityShims: [],
+    };
+    const uiNavigationSnapshot = {
+        schema: 'slopsmith.ui_navigation.diagnostics.v1',
+        currentScreen: { activeScreenId: 'plugin-demo', ownerId: 'demo', previousScreenId: 'home', fallbackScreenId: 'home', lifecycleState: 'visible' },
+        navigationEntries: [{ pluginId: 'demo', entryId: 'main', targetScreenId: 'plugin-demo', status: 'registered', compatibilityMode: 'native' }],
+        pluginScreens: [{ pluginId: 'demo', screenId: 'plugin-demo', lifecycleState: 'visible', availability: 'available', compatibilityMode: 'native' }],
+        recentTransitions: [{ fromScreenId: 'home', toScreenId: 'plugin-demo', resolvedScreenId: 'plugin-demo', status: 'completed' }],
+        compatibilityBridges: [{ bridgeId: 'ui.navigation.legacy-manifest-nav', status: 'used', hitCount: 2, supersededBy: 'demo:main' }],
+        migrationGates: [{ surface: 'navigation', status: 'blocked', nativeCoverage: 'partial', unexpectedHits: 2 }],
+        recentOutcomes: [{ operation: 'navigate', status: 'completed' }, { operation: 'record-bridge-hit', status: 'used' }],
+        snapshotBytes: 2048,
+        notes: [],
+    };
+    const { elements } = loadInspector(snapshot, { uiNavigationSnapshot });
+    const content = elements.get('capability-inspector-content').innerHTML;
+
+    assert.match(content, /data-ui-navigation-support/);
+    assert.match(content, /Current: plugin-demo:demo:visible/);
+    assert.match(content, /Entries: demo:main:plugin-demo:registered:native/);
+    assert.match(content, /Screens: demo:plugin-demo:visible:available:native/);
+    assert.match(content, /Transitions: home>plugin-demo:completed/);
+    assert.match(content, /ui\.navigation\.legacy-manifest-nav:used:2:superseded-by-demo:main/);
+    assert.match(content, /Migration gates: navigation:blocked:partial:2/);
+    assert.match(content, /Outcomes: navigate:completed, record-bridge-hit:used/);
 });
 
 test('capability inspector renders note-detection providers session consumers calibration bridges and safe outcomes', () => {

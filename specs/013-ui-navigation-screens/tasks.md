@@ -17,11 +17,11 @@
 
 **Purpose**: Establish the source files, script load path, and baseline documentation hooks needed by all stories.
 
-- [ ] T001 [P] Create UI navigation VM test harness scaffold in tests/js/ui_navigation_test_harness.js
-- [ ] T002 Add ui-navigation script tag after ui-contributions in static/index.html
-- [ ] T003 Add active `ui.navigation` and `ui.plugin-screens` review metadata and needed terminal outcomes in static/capabilities.js
-- [ ] T004 [P] Add UI navigation/screen roadmap placeholder updates in docs/capability-domains.md
-- [ ] T005 [P] Add UI navigation/screen safety matrix row updates in docs/capability-safety-matrix.md
+- [X] T001 [P] Create UI navigation VM test harness scaffold in tests/js/ui_navigation_test_harness.js
+- [X] T002 Add ui-navigation script tag after ui-contributions in static/index.html
+- [X] T003 Add active `ui.navigation` and `ui.plugin-screens` review metadata and needed terminal outcomes in static/capabilities.js
+- [X] T004 [P] Add UI navigation/screen roadmap placeholder updates in docs/capability-domains.md
+- [X] T005 [P] Add UI navigation/screen safety matrix row updates in docs/capability-safety-matrix.md
 
 ---
 
@@ -31,12 +31,12 @@
 
 **CRITICAL**: No user story work can begin until this phase is complete.
 
-- [ ] T006 Create core host skeleton for `ui.navigation` and `ui.plugin-screens` in static/capabilities/ui-navigation.js
-- [ ] T007 Define navigation entry, plugin screen, screen target, lifecycle, bridge, migration gate, and diagnostic constants in static/capabilities/ui-navigation.js
-- [ ] T008 Implement safe id, safe text, safe value, redaction, bounded history, timestamp, and storage fallback helpers in static/capabilities/ui-navigation.js
-- [ ] T009 Register capability owners, command table, event names, and diagnostics contribution shell in static/capabilities/ui-navigation.js
-- [ ] T010 Implement adapter helpers that safely call `window.slopsmith.uiContributions` for navigation and plugin-screen placement records in static/capabilities/ui-navigation.js
-- [ ] T011 Add app integration helpers for current screen notification, host lookup, and safe unavailable-screen rendering in static/app.js
+- [X] T006 Create core host skeleton for `ui.navigation` and `ui.plugin-screens` in static/capabilities/ui-navigation.js
+- [X] T007 Define navigation entry, plugin screen, screen target, lifecycle, bridge, migration gate, and diagnostic constants in static/capabilities/ui-navigation.js
+- [X] T008 Implement safe id, safe text, safe value, redaction, bounded history, timestamp, and storage fallback helpers in static/capabilities/ui-navigation.js
+- [X] T009 Register capability owners, command table, event names, and diagnostics contribution shell in static/capabilities/ui-navigation.js
+- [X] T010 Implement adapter helpers that safely call `window.slopsmith.uiContributions` for navigation and plugin-screen placement records in static/capabilities/ui-navigation.js
+- [X] T011 Add app integration helpers for current screen notification, host lookup, and safe unavailable-screen rendering in static/app.js
 
 **Checkpoint**: Host skeleton loads, registers both domains, and can contribute an empty diagnostics snapshot without changing screens.
 
@@ -50,18 +50,18 @@
 
 ### Tests for User Story 1
 
-- [ ] T012 [P] [US1] Add owner registration and empty-state list/inspect tests in tests/js/ui_navigation_domain.test.js
-- [ ] T013 [P] [US1] Add navigation entry and plugin screen validation tests in tests/js/ui_navigation_validation.test.js
-- [ ] T014 [US1] Add ui-contributions delegation tests and 250 ms normal plugin-count list/inspect timing fixture in tests/js/ui_navigation_domain.test.js
+- [X] T012 [P] [US1] Add owner registration and empty-state list/inspect tests in tests/js/ui_navigation_domain.test.js
+- [X] T013 [P] [US1] Add navigation entry and plugin screen validation tests in tests/js/ui_navigation_validation.test.js
+- [X] T014 [US1] Add ui-contributions delegation tests and 250 ms normal plugin-count list/inspect timing fixture in tests/js/ui_navigation_domain.test.js
 
 ### Implementation for User Story 1
 
-- [ ] T015 [US1] Implement `register-entry`, `unregister-entry`, `list-entries`, and entry inspection in static/capabilities/ui-navigation.js
-- [ ] T016 [US1] Implement `register-screen`, `unregister-screen`, `list-screens`, and screen inspection in static/capabilities/ui-navigation.js
-- [ ] T017 [US1] Implement screen target registry for registered screens, known core screens, and compatibility-backed legacy screens in static/capabilities/ui-navigation.js
-- [ ] T018 [US1] Implement declaration validation, duplicate handling, degraded records, and safe reason summaries in static/capabilities/ui-navigation.js
-- [ ] T019 [US1] Wire plugin hydration to prefer native runtime navigation/screen declarations while keeping manifest nav/screen fields compatibility-backed in static/app.js
-- [ ] T020 [US1] Expose prompt-free UI navigation list/inspect support in plugins/capability_inspector/screen.js
+- [X] T015 [US1] Implement `register-entry`, `unregister-entry`, `list-entries`, and entry inspection in static/capabilities/ui-navigation.js
+- [X] T016 [US1] Implement `register-screen`, `unregister-screen`, `list-screens`, and screen inspection in static/capabilities/ui-navigation.js
+- [X] T017 [US1] Implement screen target registry for registered screens, known core screens, and compatibility-backed legacy screens in static/capabilities/ui-navigation.js
+- [X] T018 [US1] Implement declaration validation, duplicate handling, degraded records, and safe reason summaries in static/capabilities/ui-navigation.js
+- [X] T019 [US1] Wire plugin hydration to prefer native runtime navigation/screen declarations while keeping manifest nav/screen fields compatibility-backed in static/app.js
+- [X] T020 [US1] Expose prompt-free UI navigation list/inspect support in plugins/capability_inspector/screen.js
 
 **Checkpoint**: User Story 1 is independently functional: inventory and inspection work without navigation side effects.
 
@@ -75,19 +75,19 @@
 
 ### Tests for User Story 2
 
-- [ ] T021 [P] [US2] Add navigation command and current-screen lifecycle tests in tests/js/ui_navigation_lifecycle.test.js
-- [ ] T022 [P] [US2] Add restore fallback and unavailable prior-screen tests in tests/js/ui_navigation_restore.test.js
-- [ ] T023 [US2] Add repeated plugin hydration and duplicate lifecycle tests in tests/js/ui_navigation_lifecycle.test.js
+- [X] T021 [P] [US2] Add navigation command and current-screen lifecycle tests in tests/js/ui_navigation_lifecycle.test.js
+- [X] T022 [P] [US2] Add restore fallback and unavailable prior-screen tests in tests/js/ui_navigation_restore.test.js
+- [X] T023 [US2] Add repeated plugin hydration and duplicate lifecycle tests in tests/js/ui_navigation_lifecycle.test.js
 
 ### Implementation for User Story 2
 
-- [ ] T024 [US2] Implement `navigate`, current-screen state, transition records, and safe target validation in static/capabilities/ui-navigation.js
-- [ ] T025 [US2] Implement `restore` with prior screen, plugin-declared fallback, and core library/home fallback in static/capabilities/ui-navigation.js
-- [ ] T026 [US2] Implement `record-lifecycle`, mounted-hidden default lifecycle policy, teardown-on-exit policy, and lifecycle idempotence in static/capabilities/ui-navigation.js
-- [ ] T027 [US2] Integrate showScreen entry/exit notifications and host lifecycle updates in static/app.js
-- [ ] T028 [US2] Route nav click handlers through the UI navigation host while preserving legacy direct `showScreen` behavior in static/app.js
-- [ ] T029 [US2] Render safe unavailable-target, disabled-screen, lifecycle-failure, and stale-restore user-facing states in static/app.js
-- [ ] T030 [US2] Display current screen, previous screen, fallback, and lifecycle state in plugins/capability_inspector/screen.js
+- [X] T024 [US2] Implement `navigate`, current-screen state, transition records, and safe target validation in static/capabilities/ui-navigation.js
+- [X] T025 [US2] Implement `restore` with prior screen, plugin-declared fallback, and core library/home fallback in static/capabilities/ui-navigation.js
+- [X] T026 [US2] Implement `record-lifecycle`, mounted-hidden default lifecycle policy, teardown-on-exit policy, and lifecycle idempotence in static/capabilities/ui-navigation.js
+- [X] T027 [US2] Integrate showScreen entry/exit notifications and host lifecycle updates in static/app.js
+- [X] T028 [US2] Route nav click handlers through the UI navigation host while preserving legacy direct `showScreen` behavior in static/app.js
+- [X] T029 [US2] Render safe unavailable-target, disabled-screen, lifecycle-failure, and stale-restore user-facing states in static/app.js
+- [X] T030 [US2] Display current screen, previous screen, fallback, and lifecycle state in plugins/capability_inspector/screen.js
 
 **Checkpoint**: User Story 2 is independently functional: navigation and restore flows work with one current-screen summary and no duplicate visible screen records.
 
@@ -101,18 +101,18 @@
 
 ### Tests for User Story 3
 
-- [ ] T031 [P] [US3] Add legacy manifest nav/screen bridge tests in tests/js/ui_navigation_compat.test.js
-- [ ] T032 [US3] Add native-over-legacy supersession and duplicate ownership tests in tests/js/ui_navigation_compat.test.js
-- [ ] T033 [US3] Add unsupported unknown target and migration gate tests in tests/js/ui_navigation_compat.test.js
+- [X] T031 [P] [US3] Add legacy manifest nav/screen bridge tests in tests/js/ui_navigation_compat.test.js
+- [X] T032 [US3] Add native-over-legacy supersession and duplicate ownership tests in tests/js/ui_navigation_compat.test.js
+- [X] T033 [US3] Add unsupported unknown target and migration gate tests in tests/js/ui_navigation_compat.test.js
 
 ### Implementation for User Story 3
 
-- [ ] T034 [US3] Implement `record-bridge-hit` for legacy manifest nav, manifest screen, showScreen wrappers, screen globals, and unsupported targets in static/capabilities/ui-navigation.js
-- [ ] T035 [US3] Implement native-over-legacy supersession by logical key for navigation entries and plugin screens in static/capabilities/ui-navigation.js
-- [ ] T036 [US3] Implement migration gate summaries for native coverage, unexpected hits, duplicate ownership risk, unsupported legacy, and blockers in static/capabilities/ui-navigation.js
-- [ ] T037 [US3] Update legacy plugin UI contribution translation to also register UI navigation bridge records in static/app.js
-- [ ] T038 [US3] Preserve known core and compatibility-backed legacy targets while blocking unknown unregistered targets in static/app.js
-- [ ] T039 [US3] Render bridge hits, superseded legacy records, unsupported targets, and migration gate status in plugins/capability_inspector/screen.js
+- [X] T034 [US3] Implement `record-bridge-hit` for legacy manifest nav, manifest screen, showScreen wrappers, screen globals, and unsupported targets in static/capabilities/ui-navigation.js
+- [X] T035 [US3] Implement native-over-legacy supersession by logical key for navigation entries and plugin screens in static/capabilities/ui-navigation.js
+- [X] T036 [US3] Implement migration gate summaries for native coverage, unexpected hits, duplicate ownership risk, unsupported legacy, and blockers in static/capabilities/ui-navigation.js
+- [X] T037 [US3] Update legacy plugin UI contribution translation to also register UI navigation bridge records in static/app.js
+- [X] T038 [US3] Preserve known core and compatibility-backed legacy targets while blocking unknown unregistered targets in static/app.js
+- [X] T039 [US3] Render bridge hits, superseded legacy records, unsupported targets, and migration gate status in plugins/capability_inspector/screen.js
 
 **Checkpoint**: User Story 3 is independently functional: covered legacy navigation still works during migration and unsupported unknown targets are blocked safely.
 
@@ -126,17 +126,17 @@
 
 ### Tests for User Story 4
 
-- [ ] T040 [P] [US4] Add diagnostics schema, size trimming, and critical retention tests in tests/js/ui_navigation_diagnostics.test.js
-- [ ] T041 [US4] Add diagnostics contribution/export inclusion and redaction tests for selectors, callbacks, handles, paths, user text, URLs, and plugin payloads in tests/js/ui_navigation_diagnostics.test.js
-- [ ] T042 [P] [US4] Add Capability Inspector navigation panel rendering tests in tests/js/capability_inspector_render.test.js
+- [X] T040 [P] [US4] Add diagnostics schema, size trimming, and critical retention tests in tests/js/ui_navigation_diagnostics.test.js
+- [X] T041 [US4] Add diagnostics contribution/export inclusion and redaction tests for selectors, callbacks, handles, paths, user text, URLs, and plugin payloads in tests/js/ui_navigation_diagnostics.test.js
+- [X] T042 [P] [US4] Add Capability Inspector navigation panel rendering tests in tests/js/capability_inspector_render.test.js
 
 ### Implementation for User Story 4
 
-- [ ] T043 [US4] Implement diagnostics snapshot assembly for current screen, entries, screens, transitions, bridges, gates, outcomes, limits, and notes in static/capabilities/ui-navigation.js
-- [ ] T044 [US4] Implement diagnostics trimming that preserves active failures, active conflicts, active bridges, blocked gates, and five critical outcomes in static/capabilities/ui-navigation.js
-- [ ] T045 [US4] Implement diagnostics redaction for user-entered values, local paths, raw selectors, callback details, live handles, URLs, and plugin-private payloads in static/capabilities/ui-navigation.js
-- [ ] T046 [US4] Contribute `slopsmith.ui_navigation.diagnostics.v1` snapshots through the browser diagnostics namespace in static/capabilities/ui-navigation.js
-- [ ] T047 [US4] Render diagnostics size, notes, recent failures, redaction-safe reasons, and support summaries in plugins/capability_inspector/screen.js
+- [X] T043 [US4] Implement diagnostics snapshot assembly for current screen, entries, screens, transitions, bridges, gates, outcomes, limits, and notes in static/capabilities/ui-navigation.js
+- [X] T044 [US4] Implement diagnostics trimming that preserves active failures, active conflicts, active bridges, blocked gates, and five critical outcomes in static/capabilities/ui-navigation.js
+- [X] T045 [US4] Implement diagnostics redaction for user-entered values, local paths, raw selectors, callback details, live handles, URLs, and plugin-private payloads in static/capabilities/ui-navigation.js
+- [X] T046 [US4] Contribute `slopsmith.ui_navigation.diagnostics.v1` snapshots through the browser diagnostics namespace in static/capabilities/ui-navigation.js
+- [X] T047 [US4] Render diagnostics size, notes, recent failures, redaction-safe reasons, and support summaries in plugins/capability_inspector/screen.js
 
 **Checkpoint**: User Story 4 is independently functional: navigation/screen diagnostics are useful, bounded, and redaction-safe.
 
@@ -146,16 +146,16 @@
 
 **Purpose**: Documentation, smoke coverage, and final validation that cut across all stories.
 
-- [ ] T048 [P] Add UI navigation/screen plugin author recipe examples in docs/capability-recipes.md
-- [ ] T049 [P] Update roadmap status and removal-gate wording for UI navigation/screens in docs/capability-roadmap.md
-- [ ] T050 [P] Add browser smoke for UI navigation host load, plugin screen open/restore, diagnostics export, and inspector panel in tests/browser/check-errors.spec.ts
-- [ ] T051 [P] Update quickstart validation notes after implementation decisions in specs/013-ui-navigation-screens/quickstart.md
-- [ ] T052 [P] Update `[Unreleased]` changelog entry for UI navigation/screens in CHANGELOG.md
-- [ ] T053 Run focused JavaScript validation `node --test tests/js/ui_navigation_*.test.js` from specs/013-ui-navigation-screens/quickstart.md
-- [ ] T054 Run adjacent capability validation `node --test tests/js/ui_contributions_*.test.js tests/js/capabilities_*.test.js` from specs/013-ui-navigation-screens/quickstart.md
-- [ ] T055 Run browser smoke `npm test -- --project=chromium tests/browser/basic-load.spec.ts tests/browser/check-errors.spec.ts` from specs/013-ui-navigation-screens/quickstart.md
-- [ ] T056 Run focused backend validation `uv run pytest tests/test_plugins.py -q` only if plugin manifest inventory output changed in plugins/__init__.py
-- [ ] T057 Review docs and contracts for raw selectors, callback details, live handles, user-entered values, local paths, URLs, and plugin-private payloads in specs/013-ui-navigation-screens/contracts/ui-navigation.md
+- [X] T048 [P] Add UI navigation/screen plugin author recipe examples in docs/capability-recipes.md
+- [X] T049 [P] Update roadmap status and removal-gate wording for UI navigation/screens in docs/capability-roadmap.md
+- [X] T050 [P] Add browser smoke for UI navigation host load, plugin screen open/restore, diagnostics export, and inspector panel in tests/browser/check-errors.spec.ts
+- [X] T051 [P] Update quickstart validation notes after implementation decisions in specs/013-ui-navigation-screens/quickstart.md
+- [X] T052 [P] Update `[Unreleased]` changelog entry for UI navigation/screens in CHANGELOG.md
+- [X] T053 Run focused JavaScript validation `node --test tests/js/ui_navigation_*.test.js` from specs/013-ui-navigation-screens/quickstart.md
+- [X] T054 Run adjacent capability validation `node --test tests/js/ui_contributions_*.test.js tests/js/capabilities_*.test.js` from specs/013-ui-navigation-screens/quickstart.md
+- [X] T055 Run browser smoke `npm test -- --project=chromium tests/browser/basic-load.spec.ts tests/browser/check-errors.spec.ts` from specs/013-ui-navigation-screens/quickstart.md
+- [X] T056 Run focused backend validation `uv run pytest tests/test_plugins.py -q` only if plugin manifest inventory output changed in plugins/__init__.py
+- [X] T057 Review docs and contracts for raw selectors, callback details, live handles, user-entered values, local paths, URLs, and plugin-private payloads in specs/013-ui-navigation-screens/contracts/ui-navigation.md
 
 ---
 

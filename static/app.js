@@ -1041,11 +1041,43 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ── Screen Navigation ─────────────────────────────────────────────────────
+function _safeScreenId(id) {
+    return String(id || '').replace(/[^A-Za-z0-9_.:-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 96) || 'unknown';
+}
+
+function _unavailableScreen(requestedId, reason = 'Screen unavailable') {
+    let screen = document.getElementById('unavailable-screen');
+    if (!screen) {
+        screen = document.createElement('div');
+        screen.id = 'unavailable-screen';
+        screen.className = 'screen';
+        document.body.appendChild(screen);
+    }
+    const safeId = _safeScreenId(requestedId);
+    screen.innerHTML = `
+        <section class="max-w-3xl mx-auto px-6 pt-28 pb-16">
+            <div class="rounded-lg border border-amber-800/70 bg-amber-500/10 p-5">
+                <h2 class="text-xl font-semibold text-amber-200">Screen unavailable</h2>
+                <p class="mt-2 text-sm text-amber-100/80">${safeId}</p>
+                <p class="mt-1 text-xs text-amber-100/60">${String(reason || 'Screen unavailable').replace(/[<>&]/g, ch => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[ch]))}</p>
+            </div>
+        </section>`;
+    return screen;
+}
+
 async function showScreen(id) {
     // Capture the previous screen before changing active classes
     const prevScreenId = document.querySelector('.screen.active')?.id;
+    let targetScreen = document.getElementById(id);
+    if (!targetScreen) {
+        targetScreen = _unavailableScreen(id, 'Target was not registered or is no longer mounted');
+        try {
+            window.slopsmith?.uiNavigation?.recordBridgeHit?.({ bridgeId: 'ui.navigation.unsupported-target', pluginId: 'legacy-runtime', targetScreenId: id, legacySurface: 'showScreen', status: 'blocked', safeReason: 'showScreen target was unavailable' });
+        } catch (_) {}
+        id = targetScreen.id;
+    }
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
-    document.getElementById(id).classList.add('active');
+    targetScreen.classList.add('active');
     // Mark the next render as a screen-entry so it scrolls the
     // restored selection into view exactly once. Routine renders
     // (search / sort / filter typing) won't have this flag set and
@@ -1119,6 +1151,7 @@ async function showScreen(id) {
     }
     window.scrollTo(0, 0);
     _notifyUiContributionScreenVisibility(id);
+    _notifyUiNavigationScreenVisibility(id, prevScreenId);
     if (window.slopsmith) window.slopsmith.emit('screen:changed', { id });
 }
 
@@ -1141,6 +1174,31 @@ function _notifyUiContributionScreenVisibility(activeScreenId) {
     } catch (e) {
         console.warn('[ui-contributions] screen visibility sync failed:', e);
     }
+}
+
+function _notifyUiNavigationScreenVisibility(activeScreenId, previousScreenId = null) {
+    const host = window.slopsmith && window.slopsmith.uiNavigation;
+    if (!host || typeof host.recordAppScreenChange !== 'function') return;
+    try {
+        host.recordAppScreenChange({ screenId: activeScreenId, previousScreenId, reason: 'showScreen' });
+    } catch (e) {
+        console.warn('[ui-navigation] screen visibility sync failed:', e);
+    }
+}
+
+function _installUiNavigationAppAdapter() {
+    const host = window.slopsmith && window.slopsmith.uiNavigation;
+    if (!host || typeof host.configureApp !== 'function') return;
+    host.configureApp({
+        openScreen: async (screenId) => showScreen(screenId),
+        screenExists: (screenId) => !!document.getElementById(screenId),
+    });
+}
+
+if (window.slopsmith && window.slopsmith.uiNavigation) {
+    _installUiNavigationAppAdapter();
+} else if (window.addEventListener) {
+    window.addEventListener('slopsmith:ui-navigation:ready', _installUiNavigationAppAdapter, { once: true });
 }
 
 // ── Library ──────────────────────────────────────────────────────────────
@@ -7146,6 +7204,58 @@ async function _commandUiDomain(domain, command, plugin, payload) {
     }
 }
 
+function _registerLegacyPluginUiNavigation(plugin, nav) {
+    const host = window.slopsmith && window.slopsmith.uiNavigation;
+    if (!host || !plugin || !plugin.id) return;
+    const screenId = `plugin-${plugin.id}`;
+    try {
+        if (plugin.has_screen && typeof host.registerScreen === 'function') {
+            host.registerScreen({
+                pluginId: plugin.id,
+                screenId,
+                label: plugin.name || plugin.id,
+                availability: 'available',
+                lifecyclePolicy: 'mounted-hidden',
+                fallbackScreenId: 'home',
+                compatibilityMode: 'compatibility',
+                logicalKey: `${plugin.id}:screen:${screenId}`,
+                bridgeId: `ui.plugin-screens.legacy-manifest-screen:${plugin.id}`,
+                legacySurface: 'screen.html',
+            });
+            host.recordBridgeHit?.({ bridgeId: `ui.plugin-screens.legacy-manifest-screen:${plugin.id}`, pluginId: plugin.id, surface: 'plugin-screen', legacySurface: 'screen.html', targetScreenId: screenId, logicalKey: `${plugin.id}:screen:${screenId}`, status: 'used', safeReason: 'Legacy manifest screen translated during migration' });
+        }
+        if (nav && typeof host.registerEntry === 'function') {
+            const targetScreenId = nav.screen || screenId;
+            host.recordBridgeHit?.({ bridgeId: `ui.navigation.legacy-manifest-nav:${plugin.id}`, pluginId: plugin.id, surface: 'navigation', legacySurface: 'plugin.nav', targetScreenId, logicalKey: `${plugin.id}:navigation:${targetScreenId}`, status: 'used', safeReason: 'Legacy manifest nav translated during migration' });
+            host.registerEntry({
+                pluginId: plugin.id,
+                entryId: 'legacy-nav',
+                label: _navLabel(nav, plugin),
+                targetScreenId,
+                region: 'primary-nav.plugins',
+                lifecyclePolicy: 'mounted-hidden',
+                fallbackScreenId: 'home',
+                compatibilityMode: 'compatibility',
+                logicalKey: `${plugin.id}:navigation:${targetScreenId}`,
+                bridgeId: `ui.navigation.legacy-manifest-nav:${plugin.id}`,
+                legacySurface: 'plugin.nav',
+            });
+        }
+    } catch (e) {
+        console.warn(`[ui-navigation] legacy plugin registration failed for ${plugin.id}:`, e);
+    }
+}
+
+async function _openPluginScreenThroughUiNavigation(plugin, screenId, entryId = 'legacy-nav') {
+    const host = window.slopsmith && window.slopsmith.uiNavigation;
+    if (host && typeof host.navigate === 'function') {
+        const result = await host.navigate({ targetScreenId: screenId, requesterId: plugin && plugin.id || 'user', source: 'plugin-nav', entryId });
+        if (result && result.ok) return result;
+        console.warn(`[ui-navigation] plugin navigation blocked for ${screenId}:`, result && (result.reason || result.status));
+    }
+    return showScreen(screenId);
+}
+
 async function _registerLegacyPluginUiContributions(plugin) {
     const previous = _pluginUiContributions.get(plugin.id) || [];
     for (const contribution of previous) {
@@ -7165,6 +7275,7 @@ async function _registerLegacyPluginUiContributions(plugin) {
     if (plugin.type === 'visualization') {
         contributions.push({ id: 'legacy-visualization', contributionId: 'legacy-visualization', surface: 'player-overlay', region: 'player.overlays.highway', label: plugin.name || plugin.id, mounted: true, compatibilityMode: 'compatibility', bridgeId: `legacy-player-overlay:${plugin.id}:visualization`, logicalKey: `${plugin.id}:player-overlay:visualization`, metadata: { layer: 'visualization-picker', legacySurface: 'plugin.type.visualization' } });
     }
+    _registerLegacyPluginUiNavigation(plugin, nav);
     contributions.sort((a, b) => `${a.domain}:${a.id}`.localeCompare(`${b.domain}:${b.id}`));
     _pluginUiContributions.set(plugin.id, contributions);
     for (const contribution of contributions) {
@@ -7381,10 +7492,10 @@ async function loadPlugins() {
                 if (isReady) {
                     item.className = 'block px-4 py-2 text-sm text-gray-400 hover:text-white hover:bg-dark-700 transition';
                     item.textContent = label;
-                    item.onclick = (e) => { e.preventDefault(); ddMenu.classList.add('hidden'); showScreen(screenId); window.slopsmithDemoTrack?.('event/plugin-open/' + plugin.id); };
+                    item.onclick = (e) => { e.preventDefault(); ddMenu.classList.add('hidden'); _openPluginScreenThroughUiNavigation(plugin, screenId); window.slopsmithDemoTrack?.('event/plugin-open/' + plugin.id); };
                     ma.className = 'text-gray-400 hover:text-white pl-4 text-sm';
                     ma.textContent = label;
-                    ma.onclick = (e) => { e.preventDefault(); showScreen(screenId); ma.closest('#mobile-menu').classList.add('hidden'); window.slopsmithDemoTrack?.('event/plugin-open/' + plugin.id); };
+                    ma.onclick = (e) => { e.preventDefault(); _openPluginScreenThroughUiNavigation(plugin, screenId); ma.closest('#mobile-menu').classList.add('hidden'); window.slopsmithDemoTrack?.('event/plugin-open/' + plugin.id); };
                 } else {
                     const installing = status === 'installing';
                     const suffix = installing ? ' (installing…)' : ' (failed)';
