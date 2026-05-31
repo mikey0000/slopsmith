@@ -170,3 +170,21 @@ test('esc() actually HTML-escapes — Shepherd renders title via innerHTML', () 
     assert.match(SRC, /_ESC_MAP\s*=\s*\{[^}]*'&':\s*'&amp;'[^}]*'<':\s*'&lt;'[^}]*'>':\s*'&gt;'[^}]*'"':\s*'&quot;'[^}]*"'":\s*'&#39;'/,
         'must map all five HTML-significant characters');
 });
+
+test('tour contribution bridge records availability without auto-starting tours', () => {
+    const helper = extractBlock(SRC, 'function _recordTourContribution(pluginId, opts, status)');
+    assert.match(helper, /surface:\s*'tour'/, 'tour bridge must register the tour surface');
+    assert.match(helper, /requiresUserAction:\s*true/, 'tour contribution metadata must require explicit user action');
+    assert.match(helper, /status\s*===\s*'start'\s*\?\s*'window\.slopsmithTour\.start'/,
+        'bridge hit must distinguish explicit start from registration');
+
+    const registerFn = extractBlock(SRC, 'function register(pluginId, opts)');
+    assert.match(registerFn, /_recordTourContribution\(pluginId,\s*opts,\s*'register'\)/,
+        'register() should list tour availability only');
+    assert.doesNotMatch(registerFn, /start\(pluginId\)/,
+        'register() must not auto-start a tour');
+
+    const startFn = extractBlock(SRC, 'async function start(pluginId)');
+    assert.match(startFn, /_recordTourContribution\(pluginId,[\s\S]*'start'\)/,
+        'start() must record explicit user-action attribution');
+});

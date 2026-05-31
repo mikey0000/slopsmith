@@ -71,8 +71,7 @@ Note-detection bridge removal gates are: bundled and first-party detector provid
 
 The plugin inventory suggests this migration order after the audio graph/session, playback, jobs, and note-detection slices:
 
-1. UI contribution host: migrate navigation, plugin screens, player controls, player panels, overlays, shortcuts, and guided tours under placement/lifecycle policy.
-2. Backend and privileged capability cleanup: migrate routes, plugin lifecycle, media import/export, recording, external services, and subprocess-backed workflows with explicit user confirmation and diagnostics redaction.
+1. Backend and privileged capability cleanup: migrate routes, plugin lifecycle, media import/export, recording, external services, and subprocess-backed workflows with explicit user confirmation and diagnostics redaction.
 
 ## UI/UX Migration Path
 
@@ -91,9 +90,9 @@ This is the recommended order for UI/UX capability work only. It excludes audio 
 | 9 | Library and guided UX extensions | `ui.library-card-injection`, `tours` | Library card buttons, tour registration globals, target selectors | Contribution APIs for library card actions and guided-tour steps with applicability, target resolution, and action-result events | Library actions and tours can be inspected, disabled, and tested independently of plugin-private DOM injection. |
 | 10 | Theme and polish surfaces | `settings` or candidate `ui.theme` | Global theme settings, direct stylesheet/class mutation | Theme contribution metadata for tokens, selected theme, preview/apply/restore lifecycle, and diagnostics without user secrets | Themes are reversible and attributable, and visual changes do not depend on hidden global state. |
 
-The UI contribution substrate should land first because every later UI/UX slice needs the same basic primitives: contribution identity, stable regions, deterministic ordering, mount/unmount, visibility, focus, teardown, diagnostics, and compatibility shim hit accounting. Specialized UI domains should stay small and should only add behavior that the shared substrate cannot express cleanly.
+The UI contribution substrate is now active as `ui.contributions`. It provides contribution identity, stable regions, deterministic ordering, mount/unmount, visibility, focus, teardown, diagnostics, and compatibility bridge hit accounting for later specialized UI domains. Specialized UI domains should stay small and should only add behavior that the shared substrate cannot express cleanly.
 
-UI/UX migration should preserve current plugin fields during the transition. Core can translate manifest `nav`, `screen`, and `settings` into contribution records before plugin scripts hydrate, then let runtime plugins re-register richer metadata when their scripts load. The removal gate for each legacy UI API is not just a new command name; it is proof that repeated script hydration, screen switching, player navigation, and plugin disable/enable cycles do not duplicate DOM nodes, wrappers, listeners, shortcuts, canvases, or tours.
+UI/UX migration preserves current plugin fields during the transition. Core translates manifest `nav`, `screen`, settings panels, visualization entries, shortcuts, and guided tours into compatibility contribution records, then runtime plugins can re-register richer native metadata when their scripts load. The removal gate for each legacy UI API is not just a new command name; it is proof that repeated script hydration, screen switching, player navigation, and plugin disable/enable cycles do not duplicate DOM nodes, wrappers, listeners, shortcuts, canvases, or tours.
 
 ## Deferred Domains
 
@@ -101,6 +100,7 @@ These domains are planned but should stay out of the runtime graph until a host 
 
 | Domain | Expected Ownership | Expected Safety | Candidate Scope | Implementation Trigger |
 |--------|--------------------|-----------------|-----------------|------------------------|
+| `ui.contributions` | exclusive-owner | safe | Shared UI contribution registration, placement, lifecycle, bridge accounting, migration gates, and diagnostics. | Active substrate delivered by the UI contribution host slice. |
 | `stems` | coordinated plugin provider | safe | Stem mute/restore, ownership claims, manual override events, and requester/observer coordination. | Promoted by the audio graph/session slice as a coordinated provider domain. |
 | `ui.navigation` | exclusive-owner | safe | Navigation contributions and screen-change events. | A UI host PR that owns contribution placement and route/screen semantics. |
 | `ui.plugin-screens` | exclusive-owner | safe | Plugin screen registration and lifecycle. | A screen host PR with mount/unmount and visibility policy. |

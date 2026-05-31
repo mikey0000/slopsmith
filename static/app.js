@@ -1032,7 +1032,29 @@ async function showScreen(id) {
         setPlayButtonState(false);
     }
     window.scrollTo(0, 0);
+    _notifyUiContributionScreenVisibility(id);
     if (window.slopsmith) window.slopsmith.emit('screen:changed', { id });
+}
+
+function _notifyUiContributionScreenVisibility(activeScreenId) {
+    const host = window.slopsmith && window.slopsmith.uiContributions;
+    if (!host || typeof host.listContributions !== 'function') return;
+    try {
+        const list = host.listContributions().contributions || [];
+        for (const contribution of list) {
+            if (!['plugin-screen', 'settings-panel', 'player-panel', 'player-overlay', 'player-control'].includes(contribution.surface)) continue;
+            const targetScreen = contribution.surface === 'settings-panel'
+                ? 'settings'
+                : (contribution.surface === 'player-panel' || contribution.surface === 'player-overlay' || contribution.surface === 'player-control')
+                    ? 'player'
+                    : `plugin-${contribution.pluginId}`;
+            const payload = { pluginId: contribution.pluginId, contributionId: contribution.contributionId, reason: `screen:${activeScreenId}` };
+            if (targetScreen === activeScreenId) host.show(payload);
+            else host.hide(payload);
+        }
+    } catch (e) {
+        console.warn('[ui-contributions] screen visibility sync failed:', e);
+    }
 }
 
 // ── Library ──────────────────────────────────────────────────────────────
@@ -6099,6 +6121,45 @@ const _panels = new Map();
 let _activePanel = null;
 let _defaultPanel = null;
 
+function _shortcutContributionId(panelId, scope, key) {
+    return `shortcut-${String(panelId || 'default').replace(/[^A-Za-z0-9_.:-]+/g, '-')}-${String(scope || 'global').replace(/[^A-Za-z0-9_.:-]+/g, '-')}-${String(key || '').replace(/[^A-Za-z0-9_.:-]+/g, '-')}`;
+}
+
+function _recordLegacyShortcutContribution(options, panelId, removed) {
+    const host = window.slopsmith && window.slopsmith.uiContributions;
+    if (!host || !options || !options.key) return;
+    const pluginId = (window.slopsmith && window.slopsmith._loadingPluginId) || 'core';
+    const scope = options.scope || 'global';
+    const contributionId = _shortcutContributionId(panelId, scope, options.key);
+    try {
+        if (removed) {
+            host.unregisterContribution({ pluginId, contributionId, reason: 'legacy shortcut unregistered' });
+            return;
+        }
+        host.registerContribution({
+            pluginId,
+            contributionId,
+            surface: 'shortcut',
+            region: `shortcuts.${scope.startsWith('plugin-') ? 'plugin' : scope}`,
+            label: options.description || options.key,
+            compatibilityMode: 'compatibility',
+            logicalKey: `${pluginId}:shortcut:${panelId || 'default'}:${scope}:${options.key}`,
+            bridgeId: `legacy-shortcut:${pluginId}:${panelId || 'default'}:${scope}:${options.key}`,
+            metadata: {
+                key: options.key,
+                scope,
+                panelId: panelId || 'default',
+                description: options.description || '',
+                legacySurface: 'window.registerShortcut',
+            },
+        });
+        host.mount({ pluginId, contributionId, reason: 'legacy shortcut registered' });
+        host.recordBridgeHit({ bridgeId: `legacy-shortcut:${pluginId}:${panelId || 'default'}:${scope}:${options.key}`, pluginId, surface: 'shortcut', legacySurface: 'window.registerShortcut' });
+    } catch (e) {
+        console.warn('[ui-contributions] shortcut bridge failed:', e);
+    }
+}
+
 // Create default panel on init
 const defaultPanel = new ShortcutPanel('default');
 _panels.set('default', defaultPanel);
@@ -6148,6 +6209,7 @@ window.registerShortcut = (options) => {
     }
     
     panel.registerShortcut(options);
+    _recordLegacyShortcutContribution(options, panelId, false);
 };
 
 window.unregisterShortcut = (key, scope) => {
@@ -6158,11 +6220,13 @@ window.unregisterShortcut = (key, scope) => {
     const activePanelId = _activePanel || _defaultPanel || 'default';
     const activePanel = _panels.get(activePanelId);
     if (activePanel && activePanel.unregisterShortcut(key, resolvedScope)) {
+        _recordLegacyShortcutContribution({ key, scope: resolvedScope }, activePanelId, true);
         return true;
     }
     for (const [panelId, panel] of _panels) {
         if (panelId === activePanelId) continue;
         if (panel.unregisterShortcut(key, resolvedScope)) {
+            _recordLegacyShortcutContribution({ key, scope: resolvedScope }, panelId, true);
             return true;
         }
     }
@@ -6977,8 +7041,16 @@ function _pluginNav(plugin) {
 
 async function _commandUiDomain(domain, command, plugin, payload) {
     try {
+        const host = window.slopsmith && window.slopsmith.uiContributions;
+        if (host) {
+            const hostPayload = { ...payload, pluginId: plugin.id || payload.pluginId };
+            if (command === 'register-contribution') host.registerContribution(hostPayload);
+            else if (command === 'unregister-contribution' || command === 'unmount') host.unregisterContribution(hostPayload);
+            else if (command === 'mount') host.mount(hostPayload);
+            return;
+        }
         if (!window.slopsmith?.capabilities?.command) return;
-        await window.slopsmith.capabilities.command(domain, command, {
+        await window.slopsmith.capabilities.command('ui.contributions', command, {
             requester: plugin.id || 'plugin',
             target: { id: payload.id, pluginId: plugin.id, region: payload.region },
             payload: { ...payload, pluginId: plugin.id },
@@ -6996,22 +7068,25 @@ async function _registerLegacyPluginUiContributions(plugin) {
     const contributions = [];
     const nav = _pluginNav(plugin);
     if (nav) {
-        contributions.push({ domain: 'ui.navigation', id: `${plugin.id}:nav`, region: 'plugins', label: _navLabel(nav, plugin), mounted: true });
+        contributions.push({ id: 'legacy-nav', contributionId: 'legacy-nav', surface: 'navigation', region: 'primary-nav.plugins', label: _navLabel(nav, plugin), mounted: true, compatibilityMode: 'compatibility', bridgeId: `legacy-nav:${plugin.id}`, logicalKey: `${plugin.id}:navigation:${nav.screen || `plugin-${plugin.id}`}`, metadata: { screen: nav.screen || `plugin-${plugin.id}`, legacySurface: 'plugin.nav' } });
     }
     if (plugin.has_screen) {
-        contributions.push({ domain: 'ui.plugin-screens', id: `${plugin.id}:screen`, region: 'plugin-screens', label: plugin.name || plugin.id, mounted: true });
+        contributions.push({ id: 'legacy-screen', contributionId: 'legacy-screen', surface: 'plugin-screen', region: 'screens.plugins', label: plugin.name || plugin.id, mounted: true, compatibilityMode: 'compatibility', bridgeId: `legacy-plugin-screen:${plugin.id}`, logicalKey: `${plugin.id}:plugin-screen`, metadata: { screenId: `plugin-${plugin.id}`, legacySurface: 'screen.html' } });
     }
     if (plugin.has_settings) {
-        contributions.push({ domain: 'settings', id: `${plugin.id}:settings`, region: 'plugin-settings', label: plugin.name || plugin.id, mounted: true });
+        contributions.push({ id: 'legacy-settings', contributionId: 'legacy-settings', surface: 'settings-panel', region: 'settings.plugins', label: plugin.name || plugin.id, mounted: true, compatibilityMode: 'compatibility', bridgeId: `legacy-settings-panel:${plugin.id}`, logicalKey: `${plugin.id}:settings-panel`, metadata: { panelId: `plugin-settings-${plugin.id}`, legacySurface: 'settings.html' } });
     }
     if (plugin.type === 'visualization') {
-        contributions.push({ domain: 'ui.player-overlays', id: `${plugin.id}:visualization`, region: 'visualization-picker', label: plugin.name || plugin.id, mounted: true });
+        contributions.push({ id: 'legacy-visualization', contributionId: 'legacy-visualization', surface: 'player-overlay', region: 'player.overlays.highway', label: plugin.name || plugin.id, mounted: true, compatibilityMode: 'compatibility', bridgeId: `legacy-player-overlay:${plugin.id}:visualization`, logicalKey: `${plugin.id}:player-overlay:visualization`, metadata: { layer: 'visualization-picker', legacySurface: 'plugin.type.visualization' } });
     }
     contributions.sort((a, b) => `${a.domain}:${a.id}`.localeCompare(`${b.domain}:${b.id}`));
     _pluginUiContributions.set(plugin.id, contributions);
     for (const contribution of contributions) {
-        await _commandUiDomain(contribution.domain, 'register-contribution', plugin, contribution);
+        await _commandUiDomain('ui.contributions', 'register-contribution', plugin, { ...contribution, pluginId: plugin.id });
         await _commandUiDomain(contribution.domain, 'mount', plugin, contribution);
+        try {
+            window.slopsmith?.uiContributions?.recordBridgeHit?.({ bridgeId: contribution.bridgeId, pluginId: plugin.id, surface: contribution.surface, legacySurface: contribution.metadata && contribution.metadata.legacySurface });
+        } catch (_) {}
     }
 }
 

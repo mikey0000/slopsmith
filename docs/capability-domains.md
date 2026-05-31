@@ -16,19 +16,25 @@ Only declare `plugin-runtime-idempotent.v1` when repeated script hydration canno
 
 ## UI Contributions
 
-Legacy `nav`, `screen`, and `settings` fields still work through the existing plugin loader. PR1 keeps UI capability domains out of the runtime graph, so migrated plugins should not treat `ui.navigation`, `ui.plugin-screens`, or `settings` as active capability contracts yet. Their candidate manifest shape is reserved for a future UI-host PR:
+`ui.contributions` is the active core-owned host for plugin UI placement, lifecycle, compatibility bridge accounting, migration gates, and redaction-safe diagnostics. Legacy `nav`, `screen`, `settings`, visualization picker entries, shortcuts, overlays, player panels, and guided tours continue to work, but core records them as compatibility contributions while native plugin metadata moves toward this single host instead of separate UI domains.
+
+The public command surface is `register-contribution`, `unregister-contribution`, `list-contributions`, `inspect`, `set-contribution-enabled`, and `record-bridge-hit`. The supported surfaces are `navigation`, `plugin-screen`, `settings-panel`, `player-control`, `player-panel`, `player-overlay`, `shortcut`, and `tour`. Contribution ids must be unique per plugin across all surfaces.
+
+Native declarations should use one contribution list with explicit surface and region metadata:
 
 ```json
 {
-  "ui": {
-    "ui.navigation": [{ "id": "my-plugin-nav", "region": "plugins", "label": "My Plugin" }],
-    "ui.plugin-screens": [{ "id": "my-plugin-screen", "region": "plugin-screens", "label": "My Plugin" }],
-    "settings": [{ "id": "my-plugin-settings", "region": "plugin-settings", "label": "My Plugin" }]
-  }
+  "ui": [
+    { "id": "my-plugin-nav", "surface": "navigation", "region": "primary-nav.plugins", "label": "My Plugin" },
+    { "id": "my-plugin-screen", "surface": "plugin-screen", "region": "screens.plugins", "label": "My Plugin" },
+    { "id": "my-plugin-settings", "surface": "settings-panel", "region": "settings.plugins", "label": "My Plugin" }
+  ]
 }
 ```
 
-Core continues to load legacy UI fields normally. It does not emit PR1 compatibility shim entries for UI placement or visualization `type`; the PR that promotes those domains will own their shim accounting and tests.
+Core continues to load legacy UI fields normally. Bridge hits such as `legacy-nav`, `legacy-plugin-screen`, `legacy-settings-panel`, `legacy-shortcut`, and `legacy-tour` are diagnostics-only attribution and never grant placement privileges by themselves. Removal gates require native coverage, no unexpected bridge hits, no duplicate mounts after repeated hydration, and no user-visible degradation.
+
+Diagnostics use schema `slopsmith.ui_contributions.diagnostics.v1` and are capped at 64 KB. Snapshots include surface/region summaries, contribution summaries, conflicts, compatibility bridges, migration gates, and recent outcomes. They deliberately exclude settings values, secrets, local paths, raw selectors beyond safe identifiers, DOM handles, callbacks, function bodies, and plugin-private payloads. Maintainers should use the Capability Inspector for local debugging and support bundles for redacted sharing.
 
 ## Runtime Domains
 

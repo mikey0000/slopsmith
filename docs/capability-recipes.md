@@ -120,6 +120,53 @@ A route-only wrapper that uses the library capability without registering a brow
 }
 ```
 
+## UI Contributions
+
+Plugins that add visible UI should register through the `ui.contributions` host instead of mutating shared app regions directly. Legacy `nav`, `screen`, `settings`, shortcut, overlay, panel, and tour entry points still work; core records them as compatibility contributions while plugins migrate to native calls.
+
+```js
+window.slopsmith.uiContributions.registerContribution({
+  pluginId: 'my_plugin',
+  contributionId: 'main-nav',
+  surface: 'navigation',
+  region: 'primary-nav.plugins',
+  label: 'My Plugin',
+  metadata: { screen: 'plugin-my_plugin' }
+});
+
+window.slopsmith.uiContributions.registerContribution({
+  pluginId: 'my_plugin',
+  contributionId: 'screen',
+  surface: 'plugin-screen',
+  region: 'screens.plugins',
+  label: 'My Plugin',
+  metadata: { screenId: 'plugin-my_plugin' }
+});
+
+window.slopsmith.uiContributions.registerContribution({
+  pluginId: 'my_plugin',
+  contributionId: 'settings',
+  surface: 'settings-panel',
+  region: 'settings.plugins',
+  label: 'My Plugin',
+  metadata: { panelId: 'plugin-settings-my_plugin' }
+});
+```
+
+Player and guided UX surfaces use the same command shape with surface-specific metadata:
+
+```js
+const ui = window.slopsmith.uiContributions;
+
+ui.registerContribution({ pluginId: 'my_plugin', contributionId: 'control-loop', surface: 'player-control', region: 'player-controls.secondary', label: 'Loop tool' });
+ui.registerContribution({ pluginId: 'my_plugin', contributionId: 'practice-panel', surface: 'player-panel', region: 'player.panels.right', label: 'Practice Panel', metadata: { panelId: 'practice-panel' } });
+ui.registerContribution({ pluginId: 'my_plugin', contributionId: 'fret-overlay', surface: 'player-overlay', region: 'player.overlays.highway', label: 'Fret Overlay', metadata: { layer: 'feedback', supportsCustomRenderer: true } });
+ui.registerContribution({ pluginId: 'my_plugin', contributionId: 'shortcut-toggle', surface: 'shortcut', region: 'shortcuts.player', label: 'Toggle My View', metadata: { key: 'm', scope: 'player', panelId: 'default' } });
+ui.registerContribution({ pluginId: 'my_plugin', contributionId: 'tour', surface: 'tour', region: 'tours.menu', label: 'My Plugin Tour', metadata: { tourId: 'my_plugin', requiresUserAction: true, screens: ['plugin-my_plugin'] } });
+```
+
+Contribution ids are unique per plugin across all surfaces. Host `inspect` and `listContributions` are prompt-free. Diagnostics redact settings values, selectors, DOM handles, local paths, callbacks, and plugin-private payloads.
+
 ## Jobs Provider And Requester
 
 Plugins that run long-lived work should register as `jobs` providers and keep actual work private. The jobs host only stores safe summaries, provider ids, selected-provider choices, progress, terminal outcomes, and provider-declared recovery references.

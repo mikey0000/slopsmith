@@ -114,6 +114,7 @@
         playback: Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Core-coordinated song transport, timing, loop, route, requester, bridge, and diagnostics surface.' }),
         pipeline: Object.freeze({ lifecycle: 'diagnostic', label: 'Graph controls', tone: 'info', summary: 'Capability graph operations: resolve, inspect, validate, and enable or disable participants.' }),
         stems: Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Exclusive-owner stem automation, restore, manual override, and compatibility bridge surface.' }),
+        'ui.contributions': Object.freeze({ lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Core-coordinated UI placement, lifecycle, compatibility bridge, migration-gate, and redaction-safe diagnostics surface.' }),
     });
     const EXPECTED_COMPATIBILITY_SHIMS = Object.freeze({});
 

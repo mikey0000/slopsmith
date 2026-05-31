@@ -311,6 +311,31 @@
         });
     }
 
+    function _recordTourContribution(pluginId, opts, status) {
+        const host = window.slopsmith && window.slopsmith.uiContributions;
+        if (!host || !pluginId) return;
+        const screens = Array.isArray(opts && opts.screens) ? opts.screens : null;
+        const bridgeId = 'legacy-tour:' + pluginId;
+        try {
+            host.registerContribution({
+                pluginId,
+                contributionId: 'legacy-tour',
+                surface: 'tour',
+                region: 'tours.menu',
+                label: (_tourPlugins[pluginId] && _tourPlugins[pluginId].name) || pluginId,
+                compatibilityMode: 'compatibility',
+                bridgeId,
+                logicalKey: pluginId + ':tour',
+                metadata: { tourId: pluginId, screens: screens || [], requiresUserAction: true, legacySurface: 'window.slopsmithTour.register' },
+            });
+            if (status === 'start') host.show({ pluginId, contributionId: 'legacy-tour', reason: 'explicit tour start' });
+            else host.mount({ pluginId, contributionId: 'legacy-tour', reason: 'legacy tour registered' });
+            host.recordBridgeHit({ bridgeId, pluginId, surface: 'tour', legacySurface: status === 'start' ? 'window.slopsmithTour.start' : 'window.slopsmithTour.register' });
+        } catch (e) {
+            console.warn('[slopsmithTour] UI contribution bridge failed:', e);
+        }
+    }
+
     function _maybeShowToast() {
         if (_activeToastPluginId) return; // already prompting
         // Don't pop a toast on top of an active tour either — song:ready
@@ -513,6 +538,7 @@
     }
 
     async function start(pluginId) {
+        _recordTourContribution(pluginId, _registry[pluginId] || {}, 'start');
         if (typeof window.Shepherd === 'undefined' || !window.Shepherd.Tour) {
             console.error('[slopsmithTour] Shepherd.js not loaded — cannot start tour for', pluginId);
             return false;
@@ -616,6 +642,7 @@
             onComplete: opts.onComplete || null,
             screens: Array.isArray(opts.screens) ? opts.screens.slice() : null,
         };
+        _recordTourContribution(pluginId, opts, 'register');
         // If the override changes the relevance for the current screen, refresh.
         _updateMenuVisibility();
     }

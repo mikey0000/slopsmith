@@ -19,7 +19,7 @@
             id: 'app-library',
             label: 'Application and Library',
             summary: 'Navigation, plugin screens, settings, library sources, and long-running jobs.',
-            domains: Object.freeze(['ui.navigation', 'ui.plugin-screens', 'settings', 'library', 'jobs']),
+            domains: Object.freeze(['ui.contributions', 'ui.navigation', 'ui.plugin-screens', 'settings', 'library', 'jobs']),
         }),
         Object.freeze({
             id: 'player-audio',
@@ -48,6 +48,7 @@
         'audio-monitoring': 'headphones',
         stems: 'sliders',
         'note-detection': 'activity',
+        'ui.contributions': 'puzzle',
         diagnostics: 'fileSearch',
         pipeline: 'activity',
         'ui.navigation': 'list',
@@ -1486,6 +1487,52 @@
         catch (_) { return null; }
     }
 
+    function uiContributionsSnapshot() {
+        const api = window.slopsmith && window.slopsmith.uiContributions;
+        if (!api) return null;
+        try {
+            if (typeof api.snapshotDiagnostics === 'function') return api.snapshotDiagnostics({ exportMode: 'local-inspector' });
+            if (typeof api.getDiagnostics === 'function') return api.getDiagnostics({ exportMode: 'local-inspector' });
+        } catch (_) { return null; }
+        return null;
+    }
+
+    function uiContributionsSupportPanel(uiData) {
+        if (!uiData || uiData.schema !== 'slopsmith.ui_contributions.diagnostics.v1') return '';
+        const contributions = Array.isArray(uiData.contributions) ? uiData.contributions : [];
+        const surfaces = Array.isArray(uiData.surfaces) ? uiData.surfaces : [];
+        const conflicts = Array.isArray(uiData.conflicts) ? uiData.conflicts : [];
+        const bridges = Array.isArray(uiData.bridges) ? uiData.bridges : [];
+        const gates = Array.isArray(uiData.migrationGates) ? uiData.migrationGates : [];
+        const outcomes = Array.isArray(uiData.recentOutcomes) ? uiData.recentOutcomes.slice(-6) : [];
+        const disabled = contributions.filter(item => item.status === 'disabled').length;
+        const degraded = contributions.filter(item => ['degraded', 'failed', 'stale', 'unsupported', 'duplicate', 'conflict'].includes(item.status)).length;
+        const bridgeHits = bridges.reduce((sum, bridge) => sum + Number(bridge.hitCount || 0), 0);
+        return `<section class="mb-4 rounded-lg border border-gray-800 bg-dark-900/40 p-4" data-ui-contributions-support>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h3 class="text-sm font-semibold text-white">UI contributions</h3>
+                    <p class="mt-1 text-xs text-gray-500">Placement, lifecycle, conflicts, compatibility bridges, migration gates, and safe outcomes from the UI contribution host.</p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    ${pill(`${contributions.length} contribution${contributions.length === 1 ? '' : 's'}`, contributions.length ? 'info' : 'muted')}
+                    ${pill(`${conflicts.length} conflict${conflicts.length === 1 ? '' : 's'}`, conflicts.length ? 'warning' : 'muted')}
+                    ${pill(`${bridgeHits} bridge hit${bridgeHits === 1 ? '' : 's'}`, bridgeHits ? 'used' : 'muted')}
+                    ${pill(`${disabled} disabled`, disabled ? 'muted' : 'clean')}
+                    ${pill(`${degraded} issue${degraded === 1 ? '' : 's'}`, degraded ? 'warning' : 'clean')}
+                </div>
+            </div>
+            <div class="mt-3 grid gap-2 text-xs text-gray-400 md:grid-cols-2">
+                <div data-ui-contributions-counts>Contributions: ${contributions.map(item => `${text(item.pluginId)}:${text(item.contributionId)}:${text(item.surface)}:${text(item.status)}`).join(', ') || 'none'}</div>
+                <div data-ui-contributions-surfaces>Surfaces: ${surfaces.map(surface => `${text(surface.surface)}:${text(surface.contributionCount || 0)}`).join(', ') || 'none'}</div>
+                <div data-ui-contributions-conflicts>Conflicts: ${conflicts.map(item => `${text(item.pluginId)}:${text(item.contributionId)}:${text(item.diagnosticReason || item.status)}`).join(', ') || 'none'}</div>
+                <div data-ui-contributions-bridges>Bridges: ${bridges.map(bridge => `${text(bridge.bridgeId || bridge.legacySurface)}:${text(bridge.status)}:${text(bridge.hitCount || 0)}${bridge.supersededBy ? `:superseded-by-${text(bridge.supersededBy)}` : ''}`).join(', ') || 'none'}</div>
+                <div data-ui-contributions-gates>Migration gates: ${gates.map(gate => `${text(gate.surface)}:${gate.readyForRemoval ? 'ready' : 'blocked'}:${text(gate.unexpectedBridgeHits || 0)}`).join(', ') || 'none'}</div>
+                <div data-ui-contributions-outcomes>Outcomes: ${outcomes.map(outcome => `${text(outcome.operation)}:${text(outcome.status)}`).join(', ') || 'none'}</div>
+            </div>
+        </section>`;
+    }
+
     function noteDetectionSupportPanel(noteData) {
         if (!noteData || noteData.schema !== 'slopsmith.note_detection.diagnostics.v1') return '';
         const providers = Array.isArray(noteData.providers) ? noteData.providers : [];
@@ -1736,7 +1783,8 @@
         const playbackPanel = playbackSupportPanel(playbackSnapshot());
         const audioPanel = audioDomainSupportPanel(audioSessionSnapshot());
         const noteDetectionPanel = noteDetectionSupportPanel(noteDetectionSnapshot());
-        content.innerHTML = jobsPanel + playbackPanel + audioPanel + noteDetectionPanel + (selected
+        const uiContributionsPanel = uiContributionsSupportPanel(uiContributionsSnapshot());
+        content.innerHTML = jobsPanel + playbackPanel + audioPanel + noteDetectionPanel + uiContributionsPanel + (selected
             ? visible.map(pipeline => domainGraphView(pipeline, shimsByCapability.get(pipeline.name) || [], expectedShimsByCapability.get(pipeline.name) || [])).join('')
             : groupedPipelines(visible).map(entry => pipelineGroupSection(entry, shimsByCapability, expectedShimsByCapability, { defaultExpanded: false })).join(''))
             || '<div class="text-gray-500 text-sm">No capability domains registered.</div>';

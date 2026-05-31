@@ -68,6 +68,9 @@ function loadInspector(snapshot, options = {}) {
             jobs: options.jobsSnapshot ? {
                 snapshot: () => options.jobsSnapshot,
             } : undefined,
+            uiContributions: options.uiContributionsSnapshot ? {
+                snapshotDiagnostics: () => options.uiContributionsSnapshot,
+            } : undefined,
             noteDetection: options.noteDetectionSnapshot ? {
                 snapshot: () => options.noteDetectionSnapshot,
             } : undefined,
@@ -118,6 +121,37 @@ test('capability inspector renders playback session route loop bridges and outco
     assert.match(content, /Route: browser-media \(active\)/);
     assert.match(content, /playback\.window-play-song:2/);
     assert.match(content, /seek:completed/);
+});
+
+test('capability inspector renders ui contribution state bridges conflicts and migration gates', () => {
+    const snapshot = {
+        pipelines: [{ name: 'ui.contributions', review: { lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'UI contribution host.' }, participants: [{ pluginId: 'core.ui.contributions', roles: ['owner'], commands: ['register-contribution'], events: ['ui-contributions:registered'], runtime: true, availability: 'available' }], conflicts: [] }],
+        participants: [{ pluginId: 'core.ui.contributions' }],
+        compatibilityShims: [],
+        expectedCompatibilityShims: [],
+    };
+    const uiContributionsSnapshot = {
+        schema: 'slopsmith.ui_contributions.diagnostics.v1',
+        surfaces: [{ surface: 'navigation', contributionCount: 2 }, { surface: 'tour', contributionCount: 1 }],
+        contributions: [
+            { pluginId: 'alpha', contributionId: 'nav', surface: 'navigation', status: 'registered' },
+            { pluginId: 'beta', contributionId: 'nav', surface: 'navigation', status: 'degraded', diagnosticReason: 'Conflicts with higher-priority contribution alpha:nav' },
+        ],
+        conflicts: [{ pluginId: 'beta', contributionId: 'nav', diagnosticReason: 'Conflicts with higher-priority contribution alpha:nav' }],
+        bridges: [{ bridgeId: 'legacy-nav:beta', status: 'used', hitCount: 2, supersededBy: 'alpha:nav' }],
+        migrationGates: [{ surface: 'navigation', readyForRemoval: false, unexpectedBridgeHits: 2 }],
+        recentOutcomes: [{ operation: 'register', status: 'handled' }, { operation: 'conflict', status: 'conflict' }],
+    };
+    const { elements } = loadInspector(snapshot, { uiContributionsSnapshot });
+    const content = elements.get('capability-inspector-content').innerHTML;
+
+    assert.match(content, /data-ui-contributions-support/);
+    assert.match(content, /Contributions: alpha:nav:navigation:registered, beta:nav:navigation:degraded/);
+    assert.match(content, /Surfaces: navigation:2, tour:1/);
+    assert.match(content, /Conflicts: beta:nav:Conflicts with higher-priority contribution alpha:nav/);
+    assert.match(content, /Bridges: legacy-nav:beta:used:2:superseded-by-alpha:nav/);
+    assert.match(content, /Migration gates: navigation:blocked:2/);
+    assert.match(content, /Outcomes: register:handled, conflict:conflict/);
 });
 
 test('capability inspector renders note-detection providers session consumers calibration bridges and safe outcomes', () => {

@@ -13,6 +13,42 @@ html { scroll-behavior: smooth; }
 .screen { display: none; }
 .screen.active { display: block; }
 
+.ui-contribution-disabled {
+    opacity: 0.5;
+    pointer-events: none;
+    filter: grayscale(0.35);
+}
+
+.ui-contribution-degraded,
+.ui-contribution-unavailable,
+.ui-contribution-failed {
+    position: relative;
+}
+
+.ui-contribution-degraded {
+    outline: 1px solid rgba(232, 192, 64, 0.35);
+    outline-offset: 2px;
+}
+
+.ui-contribution-unavailable,
+.ui-contribution-failed {
+    outline: 1px solid rgba(248, 113, 113, 0.42);
+    outline-offset: 2px;
+}
+
+.ui-contribution-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    border-radius: 999px;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    padding: 0.125rem 0.375rem;
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    color: rgb(209, 213, 219);
+    background: rgba(15, 23, 42, 0.75);
+}
+
 /* Player is special — needs flex column for canvas + controls */
 #player.active {
     display: flex;

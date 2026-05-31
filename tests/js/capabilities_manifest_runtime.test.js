@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { loadCapabilities, ROOT } = require('./capabilities_test_harness');
+const { loadUiContributions } = require('./ui_contributions_test_harness');
 
 const FIXTURE_DIR = path.join(ROOT, 'tests', 'fixtures', 'plugin_capabilities');
 
@@ -209,4 +210,11 @@ test('runtime domain library declarations appear as library participants', () =>
     assert.ok(participant.operations.includes('query-page'));
     assert.equal(participant.description, 'Adds a remote source to the library provider list.');
     assert.equal(participant.ownership, 'exclusive-owner');
+});
+
+test('ui.contributions is an active runtime owner domain', () => {
+    const { capabilities } = loadUiContributions();
+    const inspected = capabilities.inspect('ui.contributions');
+    assert.equal(inspected.review.lifecycle, 'active');
+    assert.ok(inspected.participants.some(participant => participant.pluginId === 'core.ui.contributions' && participant.runtime));
 });
