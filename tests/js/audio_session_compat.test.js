@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadAudioSession, runBrowserScript, makeInputProvider } = require('./audio_session_test_harness');
+const { loadAudioSession, runBrowserScript, makeInputProvider, makeMonitoringProvider } = require('./audio_session_test_harness');
 
 function installMixerDom(window) {
     const elements = new Map();
@@ -151,6 +151,39 @@ test('audio-input native source wins over compatibility-backed duplicate', async
     assert.equal(listed.payload.sources[0].providerId, 'native_input');
     assert.equal(snapshot.sources.some(source => source.providerId === 'legacy_input' && source.supersededBy), true);
     assert.equal(snapshot.bridges.some(bridge => bridge.bridgeId === 'audio-input.legacy-source' && bridge.status === 'overshadowed'), true);
+});
+
+test('audio-monitoring native provider wins over legacy compatibility provider and records bridge hits', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+    const legacy = makeMonitoringProvider({
+        providerId: 'legacy_monitor',
+        logicalMonitoringKey: 'shared:monitor:primary',
+        sourceMode: 'compatibility',
+        compatibilitySource: 'audio-monitoring.audio-barrier',
+    });
+    const native = makeMonitoringProvider({
+        providerId: 'native_monitor',
+        logicalMonitoringKey: 'shared:monitor:primary',
+        sourceMode: 'native',
+    });
+
+    await api.dispatch({ capability: 'audio-monitoring', command: 'register-provider', source: 'legacy_monitor', payload: legacy.provider });
+    await api.dispatch({ capability: 'audio-monitoring', command: 'register-provider', source: 'native_monitor', payload: native.provider });
+    window.slopsmith.audioSession.recordBridgeHit({ domain: 'audio-monitoring', bridgeId: 'audio-monitoring.legacy-start', legacySurface: 'legacy startMonitoring()', participantId: 'legacy_monitor', outcome: 'overridden', status: 'overshadowed', reason: 'native provider owns logical monitor' });
+    window.slopsmith.audioSession.recordBridgeHit({ domain: 'audio-monitoring', bridgeId: 'audio-monitoring.legacy-stop', legacySurface: 'legacy stopMonitoring()', participantId: 'legacy_monitor', outcome: 'overridden', status: 'overshadowed', reason: 'native provider owns logical monitor' });
+    window.slopsmith.audioSession.recordBridgeHit({ domain: 'audio-monitoring', bridgeId: 'audio-monitoring.legacy-direct-monitor', legacySurface: 'legacy direct monitor toggle', participantId: 'legacy_monitor', outcome: 'overridden', status: 'overshadowed', reason: 'native provider owns logical monitor' });
+
+    const listed = await api.dispatch({ capability: 'audio-monitoring', command: 'list-providers', source: 'test' });
+    const snapshot = window.slopsmith.audioSession.snapshot().domains['audio-monitoring'];
+
+    assert.equal(listed.payload.providers.length, 1);
+    assert.equal(listed.payload.providers[0].providerId, 'native_monitor');
+    assert.equal(snapshot.providers.some(provider => provider.providerId === 'legacy_monitor' && provider.supersededBy), true);
+    assert.equal(snapshot.bridges.some(bridge => bridge.bridgeId === 'audio-monitoring.audio-barrier' && bridge.status === 'overshadowed'), true);
+    assert.equal(snapshot.bridges.some(bridge => bridge.bridgeId === 'audio-monitoring.legacy-start' && bridge.status === 'overshadowed'), true);
+    assert.equal(snapshot.bridges.some(bridge => bridge.bridgeId === 'audio-monitoring.legacy-stop' && bridge.status === 'overshadowed'), true);
+    assert.equal(snapshot.bridges.some(bridge => bridge.bridgeId === 'audio-monitoring.legacy-direct-monitor' && bridge.status === 'overshadowed'), true);
 });
 
 test('legacy registerFader callbacks are usable through audio-mix get and set operations', async () => {

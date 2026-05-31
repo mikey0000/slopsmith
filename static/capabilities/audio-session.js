@@ -13,7 +13,10 @@
     const MAX_DOMAIN_ITEMS = 50;
     const FADER_OPERATION_TIMEOUT_MS = 2000;
     const INPUT_OPERATION_TIMEOUT_MS = 2000;
+    const MONITORING_OPERATION_TIMEOUT_MS = 2000;
     const SELECTED_INPUT_STORAGE_KEY = 'slopsmith.audioInput.selectedLogicalSourceKey';
+    const SELECTED_MONITORING_PROVIDER_STORAGE_KEY = 'slopsmith.audioMonitoring.selectedLogicalMonitoringKey';
+    const DIRECT_MONITOR_STORAGE_KEY = 'slopsmith.audioMonitoring.directMonitorPreference';
     const OWNER_ID = 'core.audio.session';
     const REQUIRED_MIX_KINDS = Object.freeze(['song', 'plugin', 'stem', 'monitoring', 'preview']);
     const MIX_KINDS = new Set([...REQUIRED_MIX_KINDS, 'analyser', 'other']);
@@ -21,12 +24,18 @@
     const SOURCE_MODES = new Set(['native', 'compatibility', 'core']);
     const INPUT_KINDS = new Set(['instrument', 'microphone', 'desktop', 'plugin', 'virtual', 'unknown']);
     const CHANNEL_SHAPES = new Set(['mono', 'stereo', 'multi', 'unknown']);
+    const MONITORING_STATES = new Set(['active', 'degraded', 'stopped', 'unavailable', 'denied', 'failed', 'orphaned', 'unknown']);
+    const MONITORING_OUTCOMES = new Set(['handled', 'denied', 'degraded', 'failed', 'no-owner', 'no-handler', 'unsupported-command', 'incompatible', 'incompatible-version', 'unavailable', 'provider-selection-required', 'user-action-required', 'stopped', 'overridden']);
+    const AUTHORIZATION_MODES = new Set(['user-action', 'attach-existing', 'background']);
+    const DIRECT_MONITOR_STATES = new Set(['muted', 'unmuted', 'unsupported', 'unavailable', 'unknown']);
+    const DIRECT_MONITOR_CONTROLS = new Set(['supported', 'unsupported', 'unavailable', 'unknown']);
     const LIVE_HANDLE_KEYS = /(^|_)(stream|mediaStream|audioNode|node|nativeHandle|handle|buffer|buffers|sample|samples|waveform|rawLabel|deviceId|hardwareId|path|secret|token|password|apiKey)(_|$)/i;
 
     let sequence = 0;
     const knownMixParticipants = new Map();
     const knownInputSources = new Map();
     const knownInputProviders = new Map();
+    const knownMonitoringProviders = new Map();
     let currentSession = _newSession({});
 
     function _now() { return new Date().toISOString(); }
@@ -92,6 +101,7 @@
         return _string(value)
             .replace(/\/Users\/[^\s/]+(?:\/[^\s]*)?/g, '[path]')
             .replace(/[A-Za-z]:\\[^\s]+/g, '[path]')
+            .replace(/\b(raw[-_ ]?audio|audio[-_ ]?buffer|sample[s]?|waveform[s]?|recording[s]?)\b/gi, '[audio-data]')
             .replace(/\b(token|secret|password|api[_-]?key)=([^\s&]+)/gi, '$1=[redacted]');
     }
 
@@ -109,23 +119,48 @@
         }
     }
 
-    function _readSelectedLogicalSourceKey() {
+    function _readStorage(key) {
         try {
             if (!window.localStorage || typeof window.localStorage.getItem !== 'function') return '';
-            return _string(window.localStorage.getItem(SELECTED_INPUT_STORAGE_KEY));
+            return _string(window.localStorage.getItem(key));
         } catch (_) {
             return '';
         }
     }
 
-    function _writeSelectedLogicalSourceKey(logicalSourceKey) {
+    function _writeStorage(key, value) {
         try {
             if (!window.localStorage || typeof window.localStorage.setItem !== 'function') return 'unavailable';
-            window.localStorage.setItem(SELECTED_INPUT_STORAGE_KEY, _string(logicalSourceKey));
+            window.localStorage.setItem(key, _string(value));
             return 'available';
         } catch (_) {
             return 'failed';
         }
+    }
+
+    function _readSelectedLogicalSourceKey() {
+        return _readStorage(SELECTED_INPUT_STORAGE_KEY);
+    }
+
+    function _writeSelectedLogicalSourceKey(logicalSourceKey) {
+        return _writeStorage(SELECTED_INPUT_STORAGE_KEY, logicalSourceKey);
+    }
+
+    function _readSelectedLogicalMonitoringKey() {
+        return _readStorage(SELECTED_MONITORING_PROVIDER_STORAGE_KEY);
+    }
+
+    function _writeSelectedLogicalMonitoringKey(logicalMonitoringKey) {
+        return _writeStorage(SELECTED_MONITORING_PROVIDER_STORAGE_KEY, logicalMonitoringKey);
+    }
+
+    function _readDirectMonitorPreference() {
+        const stored = _readStorage(DIRECT_MONITOR_STORAGE_KEY);
+        return stored === 'muted' || stored === 'unmuted' ? stored : 'muted';
+    }
+
+    function _writeDirectMonitorPreference(state) {
+        return _writeStorage(DIRECT_MONITOR_STORAGE_KEY, state === 'unmuted' ? 'unmuted' : 'muted');
     }
 
     function _storedSelectedInput() {
@@ -141,6 +176,33 @@
             selectedAt: '',
             lastSelectedAt: '',
             lastRestoredAt: _now(),
+        };
+    }
+
+    function _storedSelectedMonitoringProvider() {
+        const logicalMonitoringKey = _readSelectedLogicalMonitoringKey();
+        if (!logicalMonitoringKey) return null;
+        return {
+            providerId: '',
+            logicalMonitoringKey,
+            availability: 'unavailable',
+            restored: true,
+            restoreStatus: 'missing-provider',
+            selectedAt: '',
+            lastSelectedAt: '',
+            lastRestoredAt: _now(),
+            requesterId: 'storage',
+        };
+    }
+
+    function _storedDirectMonitorPreference() {
+        return {
+            state: _readDirectMonitorPreference(),
+            control: 'unknown',
+            preference: _readDirectMonitorPreference(),
+            applied: false,
+            reason: '',
+            lastChangedAt: '',
         };
     }
 
@@ -191,6 +253,9 @@
             selectedInput: _storedSelectedInput(),
             openInputSessions: new Map(),
             storageStatus: _storageStatus(),
+            monitoringProviders: new Map(),
+            selectedMonitoringProvider: _storedSelectedMonitoringProvider(),
+            directMonitor: _storedDirectMonitorPreference(),
             monitoringSessions: new Map(),
             stemOwner: null,
             stemClaims: new Map(),
@@ -480,6 +545,316 @@
         }
     }
 
+    function _monitoringState(value, fallback = 'unknown') {
+        const normalized = _string(value, fallback);
+        return MONITORING_STATES.has(normalized) ? normalized : fallback;
+    }
+
+    function _monitoringOutcome(value, fallback = 'handled') {
+        const normalized = _string(value, fallback);
+        return MONITORING_OUTCOMES.has(normalized) ? normalized : fallback;
+    }
+
+    function _authorizationMode(value) {
+        const normalized = _string(value, 'background');
+        return AUTHORIZATION_MODES.has(normalized) ? normalized : 'background';
+    }
+
+    function _directMonitorState(value, fallback = 'unknown') {
+        const normalized = _string(value, fallback);
+        return DIRECT_MONITOR_STATES.has(normalized) ? normalized : fallback;
+    }
+
+    function _directMonitorControl(value, fallback = 'unknown') {
+        const normalized = _string(value, fallback);
+        return DIRECT_MONITOR_CONTROLS.has(normalized) ? normalized : fallback;
+    }
+
+    function _normalizeDirectMonitor(value = {}) {
+        const source = _plainObject(value);
+        const preference = source.preference === 'muted' || source.preference === 'unmuted' ? source.preference : _readDirectMonitorPreference();
+        return {
+            state: _directMonitorState(source.state, preference || 'unknown'),
+            control: _directMonitorControl(source.control, source.supported === false ? 'unsupported' : 'unknown'),
+            preference,
+            applied: source.applied === true,
+            reason: _boundedReason(source.reason),
+            lastChangedAt: _string(source.lastChangedAt, source.changedAt || ''),
+        };
+    }
+
+    function _normalizeLatencySummary(value = {}) {
+        const source = _plainObject(value);
+        if (!Object.keys(source).length) return null;
+        return {
+            bucket: _string(source.bucket || source.level, ''),
+            ms: _number(source.ms ?? source.latencyMs, null),
+            reason: _boundedReason(source.reason),
+        };
+    }
+
+    function _logicalMonitoringKey(provider, source) {
+        const explicit = source.logicalMonitoringKey || source.logicalKey || source.monitoringKey;
+        if (explicit) return _string(explicit);
+        return `${provider.sourceMode}:${provider.providerId}`;
+    }
+
+    function _normalizeMonitoringProvider(spec) {
+        const source = _plainObject(spec);
+        const providerId = _string(source.providerId || source.participantId || source.id);
+        if (!providerId) return null;
+        const existing = currentSession.monitoringProviders.get(providerId) || knownMonitoringProviders.get(providerId) || {};
+        const compatibilitySource = _string(source.compatibilitySource || source.legacySurface || existing.compatibilitySource, '');
+        const sourceMode = _sourceMode(source.sourceMode, compatibilitySource ? 'compatibility' : (source.ownerPluginId === 'core' || source.pluginId === 'core' || source.source === 'core' ? 'core' : 'native'));
+        const operationHandlers = { ...(existing.operationHandlers || {}), ..._normalizeOperationHandlers(source) };
+        const operations = Array.from(new Set([...(existing.operations || []), ..._strings(source.operations || source.providerOperations), ...Object.keys(operationHandlers)]));
+        const provider = {
+            providerId,
+            ownerPluginId: _string(source.ownerPluginId || source.pluginId || existing.ownerPluginId || providerId, providerId),
+            label: _safeInputLabel(source, _string(existing.label || providerId, providerId)),
+            sourceMode,
+            compatibilitySource,
+            logicalMonitoringKey: _string(source.logicalMonitoringKey || source.logicalKey || source.monitoringKey || existing.logicalMonitoringKey, ''),
+            availability: _availability(source.providerAvailability || source.availability || existing.availability, source.disabled ? 'disabled' : 'available'),
+            operations,
+            operationHandlers,
+            version: _number(source.version || existing.version, 1),
+            directMonitor: _normalizeDirectMonitor(source.directMonitor || existing.directMonitor || {}),
+            latencySummary: _normalizeLatencySummary(source.latencySummary || existing.latencySummary || {}),
+            reason: _boundedReason(source.reason || source.failureReason || source.unavailableReason || existing.reason),
+            supersededBy: _string(source.supersededBy || existing.supersededBy, ''),
+            registeredAt: existing.registeredAt || _string(source.registeredAt, _now()),
+            lastSeenAt: _now(),
+            lastChangedAt: _string(source.lastChangedAt || existing.lastChangedAt, _now()),
+        };
+        provider.logicalMonitoringKey = _logicalMonitoringKey(provider, source);
+        return provider;
+    }
+
+    function _monitoringProviderPriority(provider) {
+        if (provider.sourceMode === 'core') return 0;
+        if (provider.sourceMode === 'native') return 1;
+        return 2;
+    }
+
+    function _findMonitoringProvider(query = {}) {
+        const source = _plainObject(query);
+        const providerId = _string(source.providerId || source.participantId || source.id);
+        const logicalMonitoringKey = _string(source.logicalMonitoringKey || source.logicalKey || source.monitoringKey);
+        if (providerId && currentSession.monitoringProviders.has(providerId)) return currentSession.monitoringProviders.get(providerId);
+        const matches = Array.from(currentSession.monitoringProviders.values()).filter(item => item.logicalMonitoringKey === logicalMonitoringKey);
+        if (!matches.length) return null;
+        matches.sort((a, b) => _monitoringProviderPriority(a) - _monitoringProviderPriority(b) || _inputSourceAvailabilityRank(a) - _inputSourceAvailabilityRank(b) || a.providerId.localeCompare(b.providerId));
+        return matches[0];
+    }
+
+    function _refreshMonitoringDuplicateSuppression() {
+        const groups = new Map();
+        for (const provider of currentSession.monitoringProviders.values()) {
+            provider.supersededBy = '';
+            const list = groups.get(provider.logicalMonitoringKey) || [];
+            list.push(provider);
+            groups.set(provider.logicalMonitoringKey, list);
+        }
+        for (const list of groups.values()) {
+            if (list.length < 2) continue;
+            list.sort((a, b) => _monitoringProviderPriority(a) - _monitoringProviderPriority(b) || _inputSourceAvailabilityRank(a) - _inputSourceAvailabilityRank(b) || a.providerId.localeCompare(b.providerId));
+            const winner = list[0];
+            for (const loser of list.slice(1)) loser.supersededBy = winner.providerId;
+        }
+        _syncSelectedMonitoringProvider();
+    }
+
+    function _recordMonitoringDuplicateSuppression() {
+        for (const provider of currentSession.monitoringProviders.values()) {
+            if (!provider.supersededBy || provider.sourceMode !== 'compatibility') continue;
+            recordBridgeHit({
+                domain: 'audio-monitoring',
+                bridgeId: provider.compatibilitySource || 'audio-monitoring.legacy-provider',
+                legacySurface: provider.compatibilitySource || 'plugin/browser monitoring handoff',
+                participantId: provider.providerId,
+                outcome: 'overridden',
+                status: 'overshadowed',
+                reason: `Native monitoring provider ${provider.supersededBy} owns logical path ${provider.logicalMonitoringKey}`,
+            });
+        }
+    }
+
+    function _visibleMonitoringProviders() {
+        _refreshMonitoringDuplicateSuppression();
+        return Array.from(currentSession.monitoringProviders.values())
+            .filter(provider => !provider.supersededBy)
+            .sort((a, b) => _monitoringProviderPriority(a) - _monitoringProviderPriority(b) || a.label.localeCompare(b.label) || a.providerId.localeCompare(b.providerId));
+    }
+
+    function _syncSelectedMonitoringProvider() {
+        const selected = currentSession.selectedMonitoringProvider;
+        if (!selected || !selected.logicalMonitoringKey) return null;
+        const provider = _findMonitoringProvider({ logicalMonitoringKey: selected.logicalMonitoringKey });
+        if (provider && !provider.supersededBy) {
+            selected.providerId = provider.providerId;
+            selected.availability = provider.availability;
+            selected.restoreStatus = provider.availability === 'available' ? (selected.restored ? 'restored' : 'available') : provider.availability;
+            if (selected.restored && !selected.lastRestoredAt) selected.lastRestoredAt = _now();
+        } else {
+            selected.providerId = '';
+            selected.availability = 'unavailable';
+            selected.restoreStatus = selected.restored ? 'missing-provider' : 'unavailable';
+        }
+        return selected;
+    }
+
+    function _makeSelectedMonitoringProvider(provider, requester) {
+        const now = _now();
+        return {
+            providerId: provider.providerId,
+            logicalMonitoringKey: provider.logicalMonitoringKey,
+            availability: provider.availability,
+            restored: false,
+            restoreStatus: provider.availability === 'available' ? 'available' : provider.availability,
+            selectedAt: now,
+            lastSelectedAt: now,
+            lastRestoredAt: '',
+            requesterId: _requesterId(requester),
+        };
+    }
+
+    function _summaryMonitoringProvider(provider) {
+        if (!provider) return null;
+        return {
+            providerId: provider.providerId,
+            ownerPluginId: provider.ownerPluginId,
+            label: provider.label,
+            sourceMode: provider.sourceMode,
+            compatibilitySource: provider.compatibilitySource || '',
+            logicalMonitoringKey: provider.logicalMonitoringKey,
+            availability: provider.availability,
+            operations: _strings(provider.operations),
+            directMonitor: _clone(provider.directMonitor),
+            latencySummary: _clone(provider.latencySummary),
+            reason: provider.reason || '',
+            supersededBy: provider.supersededBy || '',
+            registeredAt: provider.registeredAt || '',
+            lastSeenAt: provider.lastSeenAt || '',
+            lastChangedAt: provider.lastChangedAt || '',
+        };
+    }
+
+    function _summarySelectedMonitoringProvider(selected) {
+        if (!selected) return null;
+        return {
+            providerId: selected.providerId || '',
+            logicalMonitoringKey: selected.logicalMonitoringKey || '',
+            availability: selected.availability || 'unavailable',
+            restored: !!selected.restored,
+            restoreStatus: selected.restoreStatus || 'not-selected',
+            selectedAt: selected.selectedAt || selected.lastSelectedAt || '',
+            lastSelectedAt: selected.lastSelectedAt || '',
+            lastRestoredAt: selected.lastRestoredAt || '',
+            requesterId: selected.requesterId || '',
+        };
+    }
+
+    function _monitoringSourceRef(openResult, fallback = {}) {
+        const payload = _plainObject(openResult && openResult.payload ? openResult.payload : openResult);
+        const source = _plainObject(fallback);
+        return {
+            logicalSourceKey: _string(payload.logicalSourceKey || source.logicalSourceKey, ''),
+            sourceId: _string(payload.sourceId || source.sourceId, ''),
+            providerId: _string(payload.providerId || source.providerId, ''),
+            availability: _string(payload.state || payload.availability || source.availability, ''),
+            channelShape: _channelShape(payload.channelShape || source.channelShape, 'unknown'),
+            openSessionId: _string(payload.openSessionId || payload.openInputSessionId || source.openSessionId, ''),
+        };
+    }
+
+    function _monitoringSessionKey(provider, sourceRef, requiredChannelShape, directMonitorPolicy) {
+        return [
+            provider && provider.logicalMonitoringKey,
+            sourceRef && sourceRef.logicalSourceKey,
+            _channelShape(requiredChannelShape, 'unknown'),
+            directMonitorPolicy || 'default',
+        ].map(item => _string(item, 'unknown')).join('::');
+    }
+
+    function _findCompatibleMonitoringSession(provider, sourceRef, requiredChannelShape, directMonitorPolicy) {
+        const key = _monitoringSessionKey(provider, sourceRef, requiredChannelShape, directMonitorPolicy);
+        for (const session of currentSession.monitoringSessions.values()) {
+            if (session.sessionKey === key && (session.state === 'active' || session.state === 'degraded')) return session;
+        }
+        return null;
+    }
+
+    function _monitoringRequesterRef(source = {}) {
+        return {
+            requesterId: _requesterId(source.requesterId || source.requester || source.source, 'unknown'),
+            purpose: _boundedReason(source.purpose).slice(0, 80),
+            requiredChannelShape: _channelShape(source.requiredChannelShape, 'unknown'),
+            directMonitorRequirement: _directMonitorState(source.directMonitorRequirement, source.directMonitorRequirement ? 'unknown' : 'unknown'),
+            status: _string(source.status, ''),
+            reason: _boundedReason(source.reason),
+            attachedAt: _string(source.attachedAt, _now()),
+        };
+    }
+
+    function _withMonitoringTimeout(promise, operation) {
+        let timer = null;
+        const timeout = new Promise((_, reject) => {
+            timer = setTimeout(() => {
+                const err = new Error(`${operation} timed out after ${MONITORING_OPERATION_TIMEOUT_MS}ms`);
+                err.timedOut = true;
+                reject(err);
+            }, MONITORING_OPERATION_TIMEOUT_MS);
+        });
+        return Promise.race([Promise.resolve(promise), timeout]).finally(() => { if (timer !== null) clearTimeout(timer); });
+    }
+
+    function _monitoringProviderOutcome(raw, fallbackPayload = {}) {
+        const source = _plainObject(raw);
+        const outcome = _monitoringOutcome(source.outcome, 'handled');
+        const payload = _safeInputValue(source.payload || source.session || source.summary || source, 0) || fallbackPayload;
+        return {
+            outcome,
+            status: _monitoringState(source.status || source.state, outcome === 'handled' ? 'active' : outcome),
+            reason: _boundedReason(source.reason || source.error || source.message),
+            payload,
+        };
+    }
+
+    function _monitoringEventFor(outcome, state) {
+        if (outcome === 'handled' && state === 'active') return 'monitoring-started';
+        if (outcome === 'degraded' || state === 'degraded') return 'monitoring-degraded';
+        if (outcome === 'denied' || state === 'denied') return 'monitoring-denied';
+        if (outcome === 'failed' || state === 'failed' || outcome === 'incompatible' || outcome === 'incompatible-version') return 'monitoring-failed';
+        if (outcome === 'stopped' || state === 'stopped') return 'monitoring-stopped';
+        if (outcome === 'provider-selection-required') return 'provider-selection-required';
+        return 'monitoring-unavailable';
+    }
+
+    function _emitMonitoringOutcome(outcome, session, extra = {}) {
+        const payload = { ..._clone(session), ...extra };
+        const event = _monitoringEventFor(outcome, session && session.state);
+        capabilities.emitEvent('audio-monitoring', event, payload);
+        if (outcome === 'denied' || (session && session.state === 'denied')) capabilities.emitEvent('audio-monitoring', 'permission-denied', payload);
+    }
+
+    function _monitoringResultFor(outcome, reason, payload) {
+        if (outcome === 'handled') return _handled(payload);
+        if (outcome === 'denied') return _denied(reason, payload);
+        if (outcome === 'degraded') return _degraded(reason, payload);
+        if (outcome === 'failed') return _failed(reason, payload);
+        if (outcome === 'no-owner') return _noOwner(reason, payload);
+        if (outcome === 'no-handler') return _noHandler(reason, payload);
+        if (outcome === 'unsupported-command') return _unsupportedCommand(reason, payload);
+        if (outcome === 'incompatible') return _incompatible(reason, payload);
+        if (outcome === 'incompatible-version') return _incompatibleVersion(reason, payload);
+        if (outcome === 'provider-selection-required') return _providerSelectionRequired(reason, payload);
+        if (outcome === 'user-action-required') return _userActionRequired(reason, payload);
+        if (outcome === 'stopped') return _stopped(reason, payload);
+        if (outcome === 'unavailable') return _unavailable(reason, payload);
+        return _degraded(reason, payload);
+    }
+
     function _syncSelectedInput() {
         const selected = currentSession.selectedInput;
         if (!selected || !selected.logicalSourceKey) {
@@ -562,7 +937,7 @@
         const outcome = _string(source.outcome, 'handled');
         const payload = _safeInputValue(source.payload || source.session || source.summary || source, 0) || fallbackPayload;
         return {
-            outcome: ['handled', 'denied', 'degraded', 'failed', 'no-owner', 'no-handler', 'unsupported-command', 'incompatible-version', 'overridden'].includes(outcome) ? outcome : 'handled',
+            outcome: MONITORING_OUTCOMES.has(outcome) ? outcome : 'handled',
             status: _string(source.status || source.state, ''),
             reason: _boundedReason(source.reason || source.error || source.message),
             payload,
@@ -577,6 +952,7 @@
             operation: _string(source.operation || source.command || source.event, 'inspect'),
             participantId: _string(source.participantId || source.ownerId || source.requester, ''),
             providerId: _string(source.providerId, ''),
+            monitoringId: _string(source.monitoringId, ''),
             sourceId: _string(source.sourceId, ''),
             logicalSourceKey: _string(source.logicalSourceKey, ''),
             requesterId: _string(source.requesterId, ''),
@@ -596,10 +972,11 @@
 
     function _redactedOutcome(outcome, pseudonymize) {
         const clone = _clone(outcome) || {};
-        if (clone.domain === 'audio-input') {
+        if (clone.domain === 'audio-input' || clone.domain === 'audio-monitoring') {
             if (clone.sourceId) clone.sourceId = pseudonymize(clone.sourceId, 'source');
             if (clone.openSessionId) clone.openSessionId = pseudonymize(clone.openSessionId, 'input-open');
         }
+        if (clone.domain === 'audio-monitoring' && clone.monitoringId) clone.monitoringId = pseudonymize(clone.monitoringId, 'monitoring');
         if (clone.reason) clone.reason = _boundedReason(clone.reason);
         return clone;
     }
@@ -609,7 +986,12 @@
     function _failed(reason, payload) { return { outcome: 'failed', reason, payload }; }
     function _noHandler(reason, payload) { return { outcome: 'no-handler', reason, payload }; }
     function _noOwner(reason, payload) { return { outcome: 'no-owner', reason, payload }; }
-    function _incompatible(reason, payload) { return { outcome: 'incompatible-version', reason, payload }; }
+    function _incompatible(reason, payload) { return { outcome: 'incompatible', reason, payload }; }
+    function _incompatibleVersion(reason, payload) { return { outcome: 'incompatible-version', reason, payload }; }
+    function _unavailable(reason, payload) { return { outcome: 'unavailable', reason, payload }; }
+    function _providerSelectionRequired(reason, payload) { return { outcome: 'provider-selection-required', reason, payload }; }
+    function _userActionRequired(reason, payload) { return { outcome: 'user-action-required', reason, payload }; }
+    function _stopped(reason, payload) { return { outcome: 'stopped', reason, payload }; }
 
     function _denied(reason, payload) { return { outcome: 'denied', reason, payload }; }
 
@@ -797,9 +1179,14 @@
 
     function startSession(options = {}) {
         const previousSelectedInput = currentSession && currentSession.selectedInput ? _clone(currentSession.selectedInput) : null;
+        const previousSelectedMonitoringProvider = currentSession && currentSession.selectedMonitoringProvider ? _clone(currentSession.selectedMonitoringProvider) : null;
+        const previousDirectMonitor = currentSession && currentSession.directMonitor ? _clone(currentSession.directMonitor) : null;
+        const previousMonitoringSessions = currentSession ? Array.from(currentSession.monitoringSessions.values()).map(_clone) : [];
         const previousStorageStatus = currentSession && currentSession.storageStatus;
         currentSession = _newSession({ ...options, state: 'active' });
         if (!currentSession.selectedInput && previousSelectedInput) currentSession.selectedInput = previousSelectedInput;
+        if (!currentSession.selectedMonitoringProvider && previousSelectedMonitoringProvider) currentSession.selectedMonitoringProvider = previousSelectedMonitoringProvider;
+        if (previousDirectMonitor) currentSession.directMonitor = previousDirectMonitor;
         if (previousStorageStatus === 'failed') currentSession.storageStatus = 'failed';
         for (const participant of knownMixParticipants.values()) {
             const attached = { ...participant, lastSeenAt: _now() };
@@ -813,10 +1200,18 @@
         for (const source of knownInputSources.values()) {
             currentSession.inputSources.set(source.sourceId, { ...source, lastSeenAt: _now(), selected: false });
         }
+        for (const provider of knownMonitoringProviders.values()) {
+            currentSession.monitoringProviders.set(provider.providerId, { ...provider, lastSeenAt: _now() });
+        }
+        for (const session of previousMonitoringSessions) {
+            if (session && (session.state === 'active' || session.state === 'degraded')) currentSession.monitoringSessions.set(session.monitoringId, { ...session, updatedAt: _now() });
+        }
         _refreshDuplicateSuppression();
         _refreshInputDuplicateSuppression();
+        _refreshMonitoringDuplicateSuppression();
         _recordOutcome({ domain: 'audio-mix', operation: 'session.start', participantId: OWNER_ID, outcome: 'handled' });
         _recordOutcome({ domain: 'audio-input', operation: 'session.start', participantId: OWNER_ID, outcome: 'handled', status: currentSession.selectedInput ? currentSession.selectedInput.restoreStatus : 'not-selected' });
+        _recordOutcome({ domain: 'audio-monitoring', operation: 'session.start', participantId: OWNER_ID, outcome: 'handled', status: currentSession.monitoringSessions.size ? 'active' : 'stopped' });
         _touch();
         return snapshot();
     }
@@ -825,6 +1220,7 @@
         currentSession.state = 'stopped';
         currentSession.routeState = _normalizeRoute({ routeKind: 'unknown', availability: 'unavailable', reason });
         _recordOutcome({ domain: 'audio-mix', operation: 'session.stop', participantId: OWNER_ID, outcome: 'handled', reason });
+        _recordOutcome({ domain: 'audio-monitoring', operation: 'session.stop', participantId: OWNER_ID, outcome: 'handled', status: currentSession.monitoringSessions.size ? 'active' : 'stopped', reason: 'Playback stopped; live monitoring remains requester-owned' });
         _touch();
         return snapshot();
     }
@@ -857,7 +1253,7 @@
     function registerMixParticipant(spec) {
         const source = _plainObject(spec);
         if (source.incompatible || (source.version && Number(source.version) !== 1)) {
-            const result = _incompatible('Mix participant requires audio-session contract version 1');
+            const result = _incompatibleVersion('Mix participant requires audio-session contract version 1');
             _recordOutcome({ domain: 'audio-mix', operation: 'register-participant', participantId: source.participantId || source.id, outcome: result.outcome, reason: result.reason });
             return result;
         }
@@ -895,7 +1291,7 @@
     function registerInputSource(spec) {
         const source = _plainObject(spec);
         if (source.incompatible || (source.version && Number(source.version) !== 1)) {
-            const result = _incompatible('Input source requires audio-session contract version 1');
+            const result = _incompatibleVersion('Input source requires audio-session contract version 1');
             _recordOutcome({ domain: 'audio-input', operation: 'register-source', participantId: source.providerId, providerId: source.providerId, outcome: result.outcome, reason: result.reason });
             return result;
         }
@@ -1068,7 +1464,7 @@
             return result;
         }
         if (provider.version !== 1) {
-            const result = _incompatible('Input provider requires audio-session contract version 1');
+            const result = _incompatibleVersion('Input provider requires audio-session contract version 1');
             _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, providerId: provider.providerId, sourceId: selected.sourceId, logicalSourceKey: selected.logicalSourceKey, outcome: result.outcome, status: 'incompatible-version', reason: result.reason });
             return result;
         }
@@ -1191,45 +1587,384 @@
         }
     }
 
-    function startMonitoring(spec = {}) {
+    function registerMonitoringProvider(spec) {
         const source = _plainObject(spec);
-        const monitoringId = _string(source.monitoringId || source.id, _id('monitoring'));
-        const sourceId = _string(source.sourceId, '');
-        const knownSource = sourceId ? currentSession.inputSources.get(sourceId) : null;
-        const requestedState = _string(source.state, knownSource || !sourceId ? 'active' : 'unavailable');
-        const session = {
-            monitoringId,
-            participantId: _string(source.participantId || source.providerId || source.requester, 'core.audio.monitoring'),
-            sourceId,
-            state: requestedState,
-            startedAt: requestedState === 'active' ? _now() : null,
-            stoppedAt: null,
-            failureReason: _boundedReason(source.failureReason || source.reason),
-        };
-        currentSession.monitoringSessions.set(monitoringId, session);
-        const outcome = requestedState === 'active' ? 'handled' : (requestedState === 'denied' ? 'denied' : 'degraded');
-        _recordOutcome({ domain: 'audio-monitoring', operation: 'start', participantId: session.participantId, outcome, status: session.state, reason: session.failureReason });
-        capabilities.emitEvent('audio-monitoring', requestedState === 'active' ? 'monitoring-started' : 'monitoring-unavailable', _clone(session));
-        _touch();
-        if (outcome === 'handled') return _handled(_clone(session));
-        if (outcome === 'denied') return { outcome: 'denied', reason: session.failureReason || `Monitoring state: ${session.state}`, payload: _clone(session) };
-        return _degraded(session.failureReason || `Monitoring state: ${session.state}`, _clone(session));
-    }
-
-    function stopMonitoring(monitoringId, requester = 'unknown') {
-        const id = _string(monitoringId);
-        const session = currentSession.monitoringSessions.get(id);
-        if (!session) {
-            const result = _noHandler(`Unknown monitoring session: ${id}`, { monitoringId: id });
-            _recordOutcome({ domain: 'audio-monitoring', operation: 'stop', participantId: requester, outcome: result.outcome, reason: result.reason });
+        if (source.incompatible || (source.version && Number(source.version) !== 1)) {
+            const result = _incompatibleVersion('Monitoring provider requires audio-session contract version 1');
+            _recordOutcome({ domain: 'audio-monitoring', operation: 'register-provider', participantId: source.providerId || source.id, providerId: source.providerId || source.id, outcome: result.outcome, reason: result.reason });
             return result;
         }
-        session.state = 'stopped';
-        session.stoppedAt = _now();
-        _recordOutcome({ domain: 'audio-monitoring', operation: 'stop', participantId: requester, outcome: 'handled', status: 'stopped' });
-        capabilities.emitEvent('audio-monitoring', 'monitoring-stopped', _clone(session));
+        const provider = _normalizeMonitoringProvider(source);
+        if (!provider) {
+            const result = _failed('Monitoring provider registration requires providerId');
+            _recordOutcome({ domain: 'audio-monitoring', operation: 'register-provider', outcome: result.outcome, reason: result.reason });
+            return result;
+        }
+        const existingByKey = Array.from(currentSession.monitoringProviders.values()).find(item => item.logicalMonitoringKey === provider.logicalMonitoringKey && item.sourceMode === provider.sourceMode && item.providerId === provider.providerId);
+        const existing = currentSession.monitoringProviders.get(provider.providerId) || existingByKey || null;
+        const previousAvailability = existing && existing.availability;
+        if (existing) provider.registeredAt = existing.registeredAt;
+        currentSession.monitoringProviders.set(provider.providerId, provider);
+        knownMonitoringProviders.set(provider.providerId, provider);
+        _refreshMonitoringDuplicateSuppression();
+        _recordMonitoringDuplicateSuppression();
+        const summary = _summaryMonitoringProvider(provider);
+        _recordOutcome({ domain: 'audio-monitoring', operation: 'register-provider', participantId: provider.providerId, providerId: provider.providerId, outcome: 'handled', status: provider.availability });
+        capabilities.emitEvent('audio-monitoring', 'provider-registered', summary);
+        if (previousAvailability && previousAvailability !== provider.availability) capabilities.emitEvent('audio-monitoring', 'provider-availability-changed', summary);
         _touch();
-        return _handled(_clone(session));
+        return _handled(summary);
+    }
+
+    function unregisterMonitoringProvider(query) {
+        const payload = typeof query === 'string' ? { providerId: query } : _plainObject(query);
+        const provider = _findMonitoringProvider(payload);
+        const id = provider ? provider.providerId : _string(payload.providerId || payload.id || payload.logicalMonitoringKey);
+        const removed = provider ? currentSession.monitoringProviders.delete(provider.providerId) : false;
+        if (provider) knownMonitoringProviders.delete(provider.providerId);
+        if (removed) {
+            for (const session of currentSession.monitoringSessions.values()) {
+                if (session.providerId !== provider.providerId || (session.state !== 'active' && session.state !== 'degraded')) continue;
+                session.state = 'orphaned';
+                session.reason = 'Monitoring provider disappeared';
+                session.updatedAt = _now();
+                capabilities.emitEvent('audio-monitoring', 'monitoring-orphaned', _clone(session));
+            }
+        }
+        _refreshMonitoringDuplicateSuppression();
+        const outcome = removed ? 'handled' : 'no-handler';
+        _recordOutcome({ domain: 'audio-monitoring', operation: 'unregister-provider', participantId: id, providerId: id, outcome });
+        if (removed) capabilities.emitEvent('audio-monitoring', 'provider-removed', { providerId: id, logicalMonitoringKey: provider.logicalMonitoringKey, removed: true });
+        _touch();
+        return removed ? _handled({ providerId: id, logicalMonitoringKey: provider.logicalMonitoringKey, removed: true }) : _noHandler(`Unknown monitoring provider: ${id}`, { providerId: id, removed: false });
+    }
+
+    function selectMonitoringProvider(query, requester = 'unknown') {
+        const payload = typeof query === 'string' ? { providerId: query } : _plainObject(query);
+        const provider = _findMonitoringProvider(payload);
+        const requestedKey = _string(payload.logicalMonitoringKey || payload.logicalKey || payload.monitoringKey || payload.providerId || payload.id);
+        if (!provider || provider.supersededBy) {
+            const result = _unavailable(`Monitoring provider is unavailable: ${requestedKey}`, { logicalMonitoringKey: requestedKey, availability: 'unavailable' });
+            _recordOutcome({ domain: 'audio-monitoring', operation: 'select-provider', participantId: requester, requesterId: requester, logicalSourceKey: requestedKey, outcome: result.outcome, status: 'unavailable', reason: result.reason });
+            return result;
+        }
+        currentSession.selectedMonitoringProvider = _makeSelectedMonitoringProvider(provider, requester);
+        currentSession.storageStatus = _writeSelectedLogicalMonitoringKey(provider.logicalMonitoringKey);
+        _syncSelectedMonitoringProvider();
+        const summary = _summarySelectedMonitoringProvider(currentSession.selectedMonitoringProvider);
+        _recordOutcome({ domain: 'audio-monitoring', operation: 'select-provider', participantId: requester, requesterId: requester, providerId: provider.providerId, outcome: 'handled', status: provider.availability });
+        capabilities.emitEvent('audio-monitoring', 'provider-selected', summary);
+        _touch();
+        return _handled(summary);
+    }
+
+    function listMonitoringProviders(payload = {}) {
+        const includeUnavailable = payload.includeUnavailable !== false;
+        const providers = _visibleMonitoringProviders()
+            .filter(provider => includeUnavailable || provider.availability === 'available')
+            .map(_summaryMonitoringProvider);
+        _recordOutcome({ domain: 'audio-monitoring', operation: 'list-providers', participantId: OWNER_ID, outcome: 'handled', status: `${providers.length}` });
+        return _handled({ providers, selectedProvider: _summarySelectedMonitoringProvider(_syncSelectedMonitoringProvider()), timeoutMs: MONITORING_OPERATION_TIMEOUT_MS });
+    }
+
+    function _resolveMonitoringProvider(payload = {}) {
+        _refreshMonitoringDuplicateSuppression();
+        const explicit = _findMonitoringProvider(payload);
+        if (explicit && !explicit.supersededBy) return { outcome: 'handled', provider: explicit };
+        const selected = _syncSelectedMonitoringProvider();
+        if (selected && selected.providerId) {
+            const selectedProvider = currentSession.monitoringProviders.get(selected.providerId);
+            if (selectedProvider && !selectedProvider.supersededBy) return { outcome: 'handled', provider: selectedProvider };
+        }
+        const compatible = _visibleMonitoringProviders().filter(provider => provider.availability === 'available' || provider.availability === 'pending');
+        if (compatible.length === 1) return { outcome: 'handled', provider: compatible[0] };
+        if (compatible.length > 1) return { outcome: 'provider-selection-required', reason: 'Multiple compatible monitoring providers require an explicit provider choice', providers: compatible.map(_summaryMonitoringProvider) };
+        return { outcome: 'no-owner', reason: 'No monitoring provider is available', providers: [] };
+    }
+
+    async function _refreshMonitoringStatuses(payload = {}) {
+        const providers = _visibleMonitoringProviders().filter(provider => !payload.providerId || provider.providerId === payload.providerId);
+        for (const provider of providers) {
+            if (provider.version !== 1) continue;
+            const handler = provider.operationHandlers && provider.operationHandlers['monitoring.status'];
+            if (!provider.operations.includes('monitoring.status') || typeof handler !== 'function') continue;
+            try {
+                const raw = await _withMonitoringTimeout(handler({ providerId: provider.providerId, sourceRef: _monitoringSourceRef(currentSession.selectedInput || {}) }), 'monitoring.status');
+                const result = _monitoringProviderOutcome(raw);
+                if (result.payload && typeof result.payload === 'object') {
+                    provider.availability = _availability(result.payload.availability || result.status || provider.availability, provider.availability);
+                    provider.directMonitor = _normalizeDirectMonitor(result.payload.directMonitor || provider.directMonitor || {});
+                    provider.latencySummary = _normalizeLatencySummary(result.payload.latencySummary || provider.latencySummary || {});
+                }
+                provider.reason = result.reason || provider.reason;
+                provider.lastChangedAt = _now();
+                _recordOutcome({ domain: 'audio-monitoring', operation: 'status', participantId: provider.providerId, providerId: provider.providerId, outcome: result.outcome, status: result.status, reason: result.reason });
+            } catch (err) {
+                provider.availability = 'failed';
+                provider.reason = err && err.timedOut ? 'Monitoring status timed out' : _boundedReason(err && err.message ? err.message : String(err));
+                _recordOutcome({ domain: 'audio-monitoring', operation: 'status', participantId: provider.providerId, providerId: provider.providerId, outcome: 'failed', status: err && err.timedOut ? 'timeout' : 'failed', reason: provider.reason });
+            }
+        }
+        _syncSelectedMonitoringProvider();
+    }
+
+    async function inspectMonitoring(payload = {}) {
+        if (payload.refreshStatus === true || payload.includeStatus === true) await _refreshMonitoringStatuses(payload);
+        const snapshotData = snapshot().domains['audio-monitoring'];
+        if (payload.providerId || payload.logicalMonitoringKey) {
+            const match = snapshotData.providers.find(provider => (payload.providerId && provider.providerId === payload.providerId) || (payload.logicalMonitoringKey && provider.logicalMonitoringKey === payload.logicalMonitoringKey));
+            return _handled({ ...snapshotData, provider: match || null });
+        }
+        return _handled(snapshotData);
+    }
+
+    async function _ensureMonitoringInput(payload, requesterId) {
+        const requiredChannelShape = _channelShape(payload.requiredChannelShape || payload.channelShape, 'unknown');
+        if (payload.sourceRef && payload.sourceRef.openSessionId) return _handled(_monitoringSourceRef(payload.sourceRef));
+        return openInputSource({ ...(payload.sourceRef || {}), logicalSourceKey: payload.logicalSourceKey || payload.sourceRef?.logicalSourceKey, sourceId: payload.sourceId || payload.sourceRef?.sourceId, requesterId, purpose: payload.purpose, requiredChannelShape }, requesterId);
+    }
+
+    function _blockingInputOutcome(openResult) {
+        if (openResult.outcome === 'handled') return null;
+        const payload = _plainObject(openResult.payload);
+        const status = _string(payload.state || openResult.status, openResult.outcome);
+        if (openResult.outcome === 'denied') return { outcome: 'denied', state: 'denied', reason: openResult.reason || 'Input permission denied' };
+        if (status === 'incompatible') return { outcome: 'incompatible', state: 'failed', reason: openResult.reason || 'Selected source cannot satisfy requested channel shape' };
+        if (openResult.outcome === 'no-owner') return { outcome: 'no-owner', state: 'unavailable', reason: openResult.reason || 'No selected input source is available' };
+        if (openResult.outcome === 'failed') return { outcome: 'failed', state: 'failed', reason: openResult.reason || 'Input source failed to open' };
+        return { outcome: 'unavailable', state: 'unavailable', reason: openResult.reason || 'Input source is unavailable' };
+    }
+
+    async function startMonitoring(spec = {}) {
+        const payload = _plainObject(spec);
+        const requesterId = _requesterId(payload.requesterId || payload.requester || payload.source, 'unknown');
+        const requiredChannelShape = _channelShape(payload.requiredChannelShape || payload.channelShape, 'unknown');
+        const directMonitorPreference = payload.directMonitorPreference === 'muted' || payload.directMonitorPreference === 'unmuted' ? payload.directMonitorPreference : _readDirectMonitorPreference();
+        const authorization = _authorizationMode(payload.authorization || payload.mode);
+        capabilities.emitEvent('audio-monitoring', 'monitoring-start-requested', { requesterId, authorization, requiredChannelShape });
+
+        const resolved = _resolveMonitoringProvider(payload);
+        if (resolved.outcome !== 'handled') {
+            const result = _monitoringResultFor(resolved.outcome, resolved.reason, { providers: resolved.providers || [] });
+            _recordOutcome({ domain: 'audio-monitoring', operation: 'start', participantId: requesterId, requesterId, outcome: result.outcome, status: resolved.outcome, reason: result.reason });
+            if (result.outcome === 'provider-selection-required') capabilities.emitEvent('audio-monitoring', 'provider-selection-required', result.payload);
+            return result;
+        }
+        const provider = resolved.provider;
+        const selectedRef = _monitoringSourceRef(payload.sourceRef || currentSession.selectedInput || {});
+        const existing = _findCompatibleMonitoringSession(provider, selectedRef, requiredChannelShape, directMonitorPreference);
+        if (existing) {
+            if (!existing.requesters.some(item => item.requesterId === requesterId)) existing.requesters.push(_monitoringRequesterRef({ ...payload, requesterId, requiredChannelShape }));
+            existing.lastUsedAt = _now();
+            _recordOutcome({ domain: 'audio-monitoring', operation: 'start', participantId: requesterId, requesterId, providerId: provider.providerId, monitoringId: existing.monitoringId, outcome: 'handled', status: existing.state });
+            _touch();
+            return _handled(_clone(existing));
+        }
+        if (authorization !== 'user-action') {
+            const result = _userActionRequired('Fresh monitoring start requires explicit user action', { requesterId, providerId: provider.providerId });
+            _recordOutcome({ domain: 'audio-monitoring', operation: 'start', participantId: requesterId, requesterId, providerId: provider.providerId, outcome: result.outcome, status: 'user-action-required', reason: result.reason });
+            capabilities.emitEvent('audio-monitoring', 'monitoring-denied', result.payload);
+            return result;
+        }
+        if (provider.availability !== 'available' && provider.availability !== 'pending') {
+            const result = _unavailable(provider.reason || `Monitoring provider is ${provider.availability}`, _summaryMonitoringProvider(provider));
+            _recordOutcome({ domain: 'audio-monitoring', operation: 'start', participantId: requesterId, requesterId, providerId: provider.providerId, outcome: result.outcome, status: provider.availability, reason: result.reason });
+            capabilities.emitEvent('audio-monitoring', 'monitoring-unavailable', result.payload);
+            return result;
+        }
+        if (provider.version !== 1) {
+            const result = _incompatibleVersion('Monitoring provider requires audio-session contract version 1', _summaryMonitoringProvider(provider));
+            _recordOutcome({ domain: 'audio-monitoring', operation: 'start', participantId: requesterId, requesterId, providerId: provider.providerId, outcome: result.outcome, status: 'incompatible-version', reason: result.reason });
+            return result;
+        }
+        const openResult = await _ensureMonitoringInput(payload, requesterId);
+        const blockingInput = _blockingInputOutcome(openResult);
+        const sourceRef = _monitoringSourceRef(openResult.payload || payload.sourceRef || currentSession.selectedInput || {});
+        if (blockingInput) {
+            const session = {
+                monitoringId: _string(payload.monitoringId || payload.id, _id('monitoring')),
+                sessionKey: _monitoringSessionKey(provider, sourceRef, requiredChannelShape, directMonitorPreference),
+                providerId: provider.providerId,
+                logicalMonitoringKey: provider.logicalMonitoringKey,
+                sourceRef,
+                openInputSessionId: sourceRef.openSessionId || '',
+                state: blockingInput.state,
+                requesters: [_monitoringRequesterRef({ ...payload, requesterId, requiredChannelShape, status: blockingInput.outcome, reason: blockingInput.reason })],
+                directMonitor: _normalizeDirectMonitor({ ...provider.directMonitor, preference: directMonitorPreference }),
+                latencySummary: _clone(provider.latencySummary),
+                reason: blockingInput.reason,
+                startedAt: '',
+                lastUsedAt: _now(),
+                stoppedAt: '',
+                updatedAt: _now(),
+            };
+            currentSession.monitoringSessions.set(session.monitoringId, session);
+            _recordOutcome({ domain: 'audio-monitoring', operation: 'start', participantId: requesterId, requesterId, providerId: provider.providerId, monitoringId: session.monitoringId, logicalSourceKey: sourceRef.logicalSourceKey, sourceId: sourceRef.sourceId, openSessionId: sourceRef.openSessionId, outcome: blockingInput.outcome, status: session.state, reason: blockingInput.reason });
+            _emitMonitoringOutcome(blockingInput.outcome, session);
+            _touch();
+            return _monitoringResultFor(blockingInput.outcome, blockingInput.reason, _clone(session));
+        }
+        if (!provider.operations.includes('monitoring.start')) {
+            const result = _unsupportedCommand('Monitoring provider does not support monitoring.start', _summaryMonitoringProvider(provider));
+            _recordOutcome({ domain: 'audio-monitoring', operation: 'start', participantId: requesterId, requesterId, providerId: provider.providerId, outcome: result.outcome, status: 'unsupported-command', reason: result.reason });
+            return result;
+        }
+        const handler = provider.operationHandlers && provider.operationHandlers['monitoring.start'];
+        if (typeof handler !== 'function') {
+            const result = _noHandler('Monitoring provider has no monitoring.start handler', _summaryMonitoringProvider(provider));
+            _recordOutcome({ domain: 'audio-monitoring', operation: 'start', participantId: requesterId, requesterId, providerId: provider.providerId, outcome: result.outcome, status: 'no-handler', reason: result.reason });
+            return result;
+        }
+        const monitoringId = _string(payload.monitoringId || payload.id, _id('monitoring'));
+        const directMonitorRequirement = _directMonitorState(payload.directMonitorRequirement, payload.directMonitorRequirement ? 'unknown' : 'unknown');
+        const conflict = (directMonitorRequirement === 'muted' || directMonitorRequirement === 'unmuted') && directMonitorRequirement !== directMonitorPreference;
+        try {
+            const raw = await _withMonitoringTimeout(handler({ monitoringId, providerId: provider.providerId, requesterId, sourceRef, requiredChannelShape, directMonitorPreference, directMonitorRequirement }), 'monitoring.start');
+            const providerResult = _monitoringProviderOutcome(raw);
+            const baseState = providerResult.outcome === 'handled' ? (providerResult.status === 'degraded' ? 'degraded' : 'active') : _monitoringState(providerResult.status, providerResult.outcome === 'degraded' ? 'degraded' : providerResult.outcome);
+            const resultOutcome = conflict && (providerResult.outcome === 'handled' || providerResult.outcome === 'degraded') ? (payload.directMonitorStrict === true ? 'unsupported-command' : 'degraded') : providerResult.outcome;
+            const sessionState = conflict && baseState === 'active' ? 'degraded' : baseState;
+            const session = {
+                monitoringId,
+                sessionKey: _monitoringSessionKey(provider, sourceRef, requiredChannelShape, directMonitorPreference),
+                providerId: provider.providerId,
+                logicalMonitoringKey: provider.logicalMonitoringKey,
+                sourceRef,
+                openInputSessionId: sourceRef.openSessionId || '',
+                state: sessionState,
+                requesters: [_monitoringRequesterRef({ ...payload, requesterId, requiredChannelShape, directMonitorRequirement, status: conflict ? resultOutcome : '', reason: conflict ? 'Direct-monitor requirement conflicts with user/default setting' : '' })],
+                directMonitor: _normalizeDirectMonitor({ ...((providerResult.payload && providerResult.payload.directMonitor) || provider.directMonitor || {}), preference: directMonitorPreference }),
+                latencySummary: _normalizeLatencySummary((providerResult.payload && providerResult.payload.latencySummary) || provider.latencySummary || {}),
+                reason: conflict ? 'Direct-monitor requirement conflicts with user/default setting' : providerResult.reason,
+                startedAt: sessionState === 'active' || sessionState === 'degraded' ? _now() : '',
+                lastUsedAt: _now(),
+                stoppedAt: '',
+                updatedAt: _now(),
+            };
+            currentSession.monitoringSessions.set(monitoringId, session);
+            provider.directMonitor = _normalizeDirectMonitor({ ...provider.directMonitor, ...session.directMonitor, preference: directMonitorPreference });
+            provider.latencySummary = session.latencySummary;
+            _recordOutcome({ domain: 'audio-monitoring', operation: 'start', participantId: requesterId, requesterId, providerId: provider.providerId, monitoringId, logicalSourceKey: sourceRef.logicalSourceKey, sourceId: sourceRef.sourceId, openSessionId: sourceRef.openSessionId, outcome: resultOutcome, status: session.state, reason: session.reason || providerResult.reason });
+            _emitMonitoringOutcome(resultOutcome, session);
+            _touch();
+            return _monitoringResultFor(resultOutcome, session.reason || providerResult.reason || `Monitoring returned ${resultOutcome}`, _clone(session));
+        } catch (err) {
+            const reason = err && err.timedOut ? 'Monitoring start timed out' : _boundedReason(err && err.message ? err.message : String(err));
+            const session = { monitoringId, sessionKey: _monitoringSessionKey(provider, sourceRef, requiredChannelShape, directMonitorPreference), providerId: provider.providerId, logicalMonitoringKey: provider.logicalMonitoringKey, sourceRef, openInputSessionId: sourceRef.openSessionId || '', state: 'failed', requesters: [_monitoringRequesterRef({ ...payload, requesterId, requiredChannelShape, status: 'failed', reason })], directMonitor: _normalizeDirectMonitor({ ...provider.directMonitor, preference: directMonitorPreference }), latencySummary: _clone(provider.latencySummary), reason, startedAt: '', lastUsedAt: _now(), stoppedAt: '', updatedAt: _now() };
+            currentSession.monitoringSessions.set(monitoringId, session);
+            _recordOutcome({ domain: 'audio-monitoring', operation: 'start', participantId: requesterId, requesterId, providerId: provider.providerId, monitoringId, outcome: 'failed', status: err && err.timedOut ? 'timeout' : 'failed', reason });
+            _emitMonitoringOutcome('failed', session);
+            _touch();
+            return _failed(reason, { ..._clone(session), timedOut: !!(err && err.timedOut) });
+        }
+    }
+
+    async function stopMonitoring(target, requester = 'unknown') {
+        const payload = typeof target === 'object' ? _plainObject(target) : { monitoringId: target };
+        const requesterId = _requesterId(payload.requesterId || requester, requester);
+        const id = _string(payload.monitoringId || payload.id);
+        const sessions = payload.stopAll ? Array.from(currentSession.monitoringSessions.values()).filter(session => session.state === 'active' || session.state === 'degraded') : [currentSession.monitoringSessions.get(id)].filter(Boolean);
+        if (!sessions.length) {
+            const result = _noHandler(`Unknown monitoring session: ${id || 'active session'}`, { monitoringId: id });
+            _recordOutcome({ domain: 'audio-monitoring', operation: 'stop', participantId: requesterId, requesterId, monitoringId: id, outcome: result.outcome, reason: result.reason });
+            return result;
+        }
+        let lastResult = null;
+        for (const session of sessions) {
+            const beforeCount = session.requesters.length;
+            if (!payload.stopAll) session.requesters = session.requesters.filter(item => item.requesterId !== requesterId);
+            if (!payload.stopAll && beforeCount > 1 && session.requesters.length > 0) {
+                session.lastUsedAt = _now();
+                _recordOutcome({ domain: 'audio-monitoring', operation: 'stop', participantId: requesterId, requesterId, providerId: session.providerId, monitoringId: session.monitoringId, outcome: 'handled', status: session.state });
+                lastResult = _handled(_clone(session));
+                continue;
+            }
+            const provider = currentSession.monitoringProviders.get(session.providerId) || knownMonitoringProviders.get(session.providerId);
+            const handler = provider && provider.operationHandlers && provider.operationHandlers['monitoring.stop'];
+            try {
+                if (provider && provider.operations.includes('monitoring.stop') && typeof handler === 'function') {
+                    const raw = await _withMonitoringTimeout(handler({ monitoringId: session.monitoringId, providerId: session.providerId, requesterIds: session.requesters.map(item => item.requesterId).concat(requesterId), reason: payload.stopAll ? 'user-stop-all' : 'final-requester-released' }), 'monitoring.stop');
+                    const providerResult = _monitoringProviderOutcome(raw, _clone(session));
+                    if (providerResult.outcome !== 'handled' && providerResult.outcome !== 'stopped') {
+                        session.state = providerResult.outcome === 'failed' ? 'failed' : _monitoringState(providerResult.status, providerResult.outcome);
+                        session.reason = providerResult.reason;
+                        session.updatedAt = _now();
+                        _recordOutcome({ domain: 'audio-monitoring', operation: 'stop', participantId: requesterId, requesterId, providerId: session.providerId, monitoringId: session.monitoringId, outcome: providerResult.outcome, status: session.state, reason: providerResult.reason });
+                        _emitMonitoringOutcome(providerResult.outcome, session);
+                        lastResult = _monitoringResultFor(providerResult.outcome, providerResult.reason || `Monitoring stop returned ${providerResult.outcome}`, _clone(session));
+                        continue;
+                    }
+                } else if (provider && provider.operations.includes('monitoring.stop')) {
+                    session.state = 'failed';
+                    session.reason = 'Monitoring provider has no monitoring.stop handler';
+                    _recordOutcome({ domain: 'audio-monitoring', operation: 'stop', participantId: requesterId, requesterId, providerId: session.providerId, monitoringId: session.monitoringId, outcome: 'no-handler', status: 'no-handler', reason: session.reason });
+                    lastResult = _noHandler(session.reason, _clone(session));
+                    continue;
+                }
+                session.state = 'stopped';
+                session.stoppedAt = _now();
+                session.updatedAt = _now();
+                session.requesters = [];
+                _recordOutcome({ domain: 'audio-monitoring', operation: 'stop', participantId: requesterId, requesterId, providerId: session.providerId, monitoringId: session.monitoringId, outcome: 'stopped', status: 'stopped' });
+                capabilities.emitEvent('audio-monitoring', 'monitoring-stopped', _clone(session));
+                lastResult = _stopped('Monitoring stopped', _clone(session));
+            } catch (err) {
+                session.state = 'failed';
+                session.reason = err && err.timedOut ? 'Monitoring stop timed out' : _boundedReason(err && err.message ? err.message : String(err));
+                session.updatedAt = _now();
+                _recordOutcome({ domain: 'audio-monitoring', operation: 'stop', participantId: requesterId, requesterId, providerId: session.providerId, monitoringId: session.monitoringId, outcome: 'failed', status: err && err.timedOut ? 'timeout' : 'failed', reason: session.reason });
+                _emitMonitoringOutcome('failed', session);
+                lastResult = _failed(session.reason, { ..._clone(session), timedOut: !!(err && err.timedOut) });
+            }
+        }
+        _touch();
+        return lastResult || _stopped('Monitoring stopped', {});
+    }
+
+    async function setDirectMonitoringState(payload = {}, requester = 'unknown') {
+        const source = typeof payload === 'string' ? { state: payload } : _plainObject(payload);
+        const state = _directMonitorState(source.state, 'unknown');
+        const requesterId = _requesterId(source.requesterId || requester, requester);
+        if (state !== 'muted' && state !== 'unmuted') {
+            const result = _denied('Direct-monitor preference must be muted or unmuted', { state });
+            _recordOutcome({ domain: 'audio-monitoring', operation: 'set-direct-monitor', participantId: requesterId, requesterId, outcome: result.outcome, status: 'invalid-state', reason: result.reason });
+            return result;
+        }
+        currentSession.directMonitor = _normalizeDirectMonitor({ ...currentSession.directMonitor, state, preference: state, applied: false, lastChangedAt: _now() });
+        currentSession.storageStatus = _writeDirectMonitorPreference(state);
+        const activeSessions = Array.from(currentSession.monitoringSessions.values()).filter(session => session.state === 'active' || session.state === 'degraded');
+        let outcome = 'handled';
+        let reason = '';
+        for (const session of activeSessions) {
+            const provider = currentSession.monitoringProviders.get(session.providerId);
+            const handler = provider && provider.operationHandlers && (provider.operationHandlers['monitoring.set-direct-monitor'] || provider.operationHandlers['direct-monitor.set']);
+            const supports = provider && (provider.operations.includes('monitoring.set-direct-monitor') || provider.operations.includes('direct-monitor.set'));
+            if (supports && typeof handler === 'function') {
+                try {
+                    const raw = await _withMonitoringTimeout(handler({ monitoringId: session.monitoringId, providerId: session.providerId, state, requesterId }), 'set-direct-monitor');
+                    const result = _monitoringProviderOutcome(raw, session.directMonitor);
+                    if (result.outcome !== 'handled' && result.outcome !== 'degraded') {
+                        outcome = result.outcome;
+                        reason = result.reason || reason;
+                    }
+                    session.directMonitor = _normalizeDirectMonitor((result.payload && result.payload.directMonitor) || { state, control: 'supported', preference: state, applied: result.outcome === 'handled', reason: result.reason, lastChangedAt: _now() });
+                } catch (err) {
+                    outcome = 'failed';
+                    reason = err && err.timedOut ? 'Direct-monitor apply timed out' : _boundedReason(err && err.message ? err.message : String(err));
+                    session.directMonitor = _normalizeDirectMonitor({ state, control: 'unknown', preference: state, applied: false, reason, lastChangedAt: _now() });
+                }
+            } else {
+                outcome = outcome === 'handled' ? 'unsupported-command' : outcome;
+                reason = reason || 'Monitoring provider does not support direct-monitor control';
+                session.directMonitor = _normalizeDirectMonitor({ state, control: 'unsupported', preference: state, applied: false, reason, lastChangedAt: _now() });
+            }
+            session.updatedAt = _now();
+        }
+        const summary = { directMonitor: _clone(currentSession.directMonitor), sessions: activeSessions.map(_clone) };
+        _recordOutcome({ domain: 'audio-monitoring', operation: 'set-direct-monitor', participantId: requesterId, requesterId, outcome, status: state, reason });
+        capabilities.emitEvent('audio-monitoring', 'direct-monitor-changed', summary);
+        _touch();
+        return _monitoringResultFor(outcome, reason || 'Direct-monitor preference updated', summary);
     }
 
     function registerStemOwner(owner) {
@@ -1447,6 +2182,41 @@
         };
     }
 
+    function _redactedMonitoringProvider(provider, pseudonymize) {
+        const summary = _summaryMonitoringProvider(provider) || {};
+        if (summary.supersededBy) summary.supersededBy = pseudonymize(summary.supersededBy, 'monitoring-provider');
+        return summary;
+    }
+
+    function _redactedMonitoringSession(session, pseudonymize) {
+        if (!session) return null;
+        const sourceRef = _plainObject(session.sourceRef);
+        return {
+            monitoringId: session.monitoringId ? pseudonymize(session.monitoringId, 'monitoring') : '',
+            sessionKey: session.sessionKey ? pseudonymize(session.sessionKey, 'monitoring-session') : '',
+            providerId: session.providerId || '',
+            logicalMonitoringKey: session.logicalMonitoringKey || '',
+            sourceRef: {
+                logicalSourceKey: sourceRef.logicalSourceKey || '',
+                sourceId: sourceRef.sourceId ? pseudonymize(sourceRef.sourceId, 'source') : '',
+                providerId: sourceRef.providerId || '',
+                availability: sourceRef.availability || '',
+                channelShape: sourceRef.channelShape || '',
+                openSessionId: sourceRef.openSessionId ? pseudonymize(sourceRef.openSessionId, 'input-open') : '',
+            },
+            openInputSessionId: session.openInputSessionId ? pseudonymize(session.openInputSessionId, 'input-open') : '',
+            state: session.state || 'unknown',
+            requesters: Array.isArray(session.requesters) ? session.requesters.map(requester => ({ requesterId: requester.requesterId, purpose: requester.purpose || '', requiredChannelShape: requester.requiredChannelShape || 'unknown', directMonitorRequirement: requester.directMonitorRequirement || 'unknown', status: requester.status || '', reason: requester.reason || '' })) : [],
+            directMonitor: _clone(session.directMonitor),
+            latencySummary: _clone(session.latencySummary),
+            reason: _boundedReason(session.reason),
+            startedAt: session.startedAt || '',
+            lastUsedAt: session.lastUsedAt || '',
+            stoppedAt: session.stoppedAt || '',
+            updatedAt: session.updatedAt || '',
+        };
+    }
+
     function _redactedRoute(route, pseudonymize) {
         return {
             ...route,
@@ -1461,8 +2231,10 @@
     function snapshot() {
         const pseudonymize = _newPseudonymizer();
         _refreshInputDuplicateSuppression();
+        _refreshMonitoringDuplicateSuppression();
         const inputSources = Array.from(currentSession.inputSources.values()).slice(-MAX_DOMAIN_ITEMS);
         const openInputSessions = Array.from(currentSession.openInputSessions.values()).slice(-MAX_DOMAIN_ITEMS);
+        const monitoringProviders = Array.from(currentSession.monitoringProviders.values()).slice(-MAX_DOMAIN_ITEMS);
         const monitoringSessions = Array.from(currentSession.monitoringSessions.values()).slice(-MAX_DOMAIN_ITEMS);
         return {
             schema: SCHEMA,
@@ -1497,8 +2269,12 @@
                     bridges: _domainBridges('audio-input'),
                 },
                 'audio-monitoring': {
-                    sessions: monitoringSessions.map(_clone),
+                    providers: monitoringProviders.map(provider => _redactedMonitoringProvider(provider, pseudonymize)),
+                    selectedProvider: _summarySelectedMonitoringProvider(_syncSelectedMonitoringProvider()),
+                    sessions: monitoringSessions.map(session => _redactedMonitoringSession(session, pseudonymize)),
+                    totalProviders: currentSession.monitoringProviders.size,
                     totalSessions: currentSession.monitoringSessions.size,
+                    directMonitor: _clone(currentSession.directMonitor),
                     bridges: _domainBridges('audio-monitoring'),
                 },
                 stems: {
@@ -1547,9 +2323,14 @@
 
     function _audioMonitoringCommand(commandName, ctx = {}) {
         const payload = _target(ctx);
-        if (commandName === 'inspect') return _handled(snapshot().domains['audio-monitoring']);
+        if (commandName === 'inspect') return inspectMonitoring(payload);
+        if (commandName === 'list-providers') return listMonitoringProviders(payload);
+        if (commandName === 'register-provider') return registerMonitoringProvider(payload);
+        if (commandName === 'unregister-provider') return unregisterMonitoringProvider(payload);
+        if (commandName === 'select-provider') return selectMonitoringProvider(payload, ctx.requester);
         if (commandName === 'start') return startMonitoring({ ...payload, requester: ctx.requester });
-        if (commandName === 'stop') return stopMonitoring(payload.monitoringId || payload.id, ctx.requester);
+        if (commandName === 'stop') return stopMonitoring({ ...payload, requesterId: payload.requesterId || ctx.requester }, ctx.requester);
+        if (commandName === 'set-direct-monitor') return setDirectMonitoringState(payload, ctx.requester);
         return _degraded(`Unsupported audio-monitoring command: ${commandName}`);
     }
 
@@ -1605,15 +2386,20 @@
         capabilities.registerOwner('audio-monitoring', {
             pluginId: OWNER_ID,
             kind: 'provider-coordinator',
-            commands: ['inspect', 'start', 'stop'],
-            operations: ['monitoring.start', 'monitoring.stop', 'monitoring.status'],
-            events: ['monitoring-start-requested', 'monitoring-started', 'monitoring-stopped', 'monitoring-failed', 'monitoring-unavailable', 'permission-denied', 'bridge-hit'],
+            commands: ['inspect', 'list-providers', 'register-provider', 'unregister-provider', 'select-provider', 'start', 'stop', 'set-direct-monitor'],
+            operations: ['monitoring.start', 'monitoring.stop', 'monitoring.status', 'monitoring.set-direct-monitor'],
+            events: ['provider-registered', 'provider-removed', 'provider-availability-changed', 'provider-selected', 'provider-selection-required', 'monitoring-start-requested', 'monitoring-started', 'monitoring-degraded', 'monitoring-unavailable', 'monitoring-failed', 'monitoring-denied', 'monitoring-stopped', 'monitoring-orphaned', 'direct-monitor-changed', 'permission-denied', 'bridge-hit'],
             safety: 'sensitive',
-            description: 'Coordinates monitoring lifecycle, consent/availability state, and monitoring compatibility bridge diagnostics.',
+            description: 'Coordinates monitoring provider selection, live monitoring lifecycle, direct-monitor state, consent/availability state, and monitoring compatibility bridge diagnostics.',
             handlers: {
                 inspect: ctx => _audioMonitoringCommand('inspect', ctx),
+                'list-providers': ctx => _audioMonitoringCommand('list-providers', ctx),
+                'register-provider': ctx => _audioMonitoringCommand('register-provider', ctx),
+                'unregister-provider': ctx => _audioMonitoringCommand('unregister-provider', ctx),
+                'select-provider': ctx => _audioMonitoringCommand('select-provider', ctx),
                 start: ctx => _audioMonitoringCommand('start', ctx),
                 stop: ctx => _audioMonitoringCommand('stop', ctx),
+                'set-direct-monitor': ctx => _audioMonitoringCommand('set-direct-monitor', ctx),
             },
         });
         capabilities.registerParticipant(OWNER_ID, {
@@ -1679,8 +2465,14 @@
         enumerateInputSources,
         openInputSource,
         closeInputSource,
+        registerMonitoringProvider,
+        unregisterMonitoringProvider,
+        selectMonitoringProvider,
+        listMonitoringProviders,
+        inspectMonitoring,
         startMonitoring,
         stopMonitoring,
+        setDirectMonitoringState,
         registerStemOwner,
         muteStems,
         restoreStems,

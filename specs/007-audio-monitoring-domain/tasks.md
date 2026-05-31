@@ -19,11 +19,11 @@
 
 **Purpose**: Align shared docs, command inventory, and test scaffolding before runtime implementation starts.
 
-- [ ] T001 [P] Update the audio-monitoring migration status and active-slice notes in docs/capability-roadmap.md
-- [ ] T002 [P] Update stable audio-monitoring commands, provider operations, safety notes, and outcome list in docs/capability-safety-matrix.md
-- [ ] T003 [P] Update monitoring provider/requester manifest and runtime examples in docs/capability-recipes.md
-- [ ] T004 [P] Update audio-monitoring provider/requester lifecycle guidance and user-action boundary notes in docs/capability-domains.md
-- [ ] T005 [P] Add monitoring provider factory helpers, provider call capture, and direct-monitor summary fixtures in tests/js/audio_session_test_harness.js
+- [X] T001 [P] Update the audio-monitoring migration status and active-slice notes in docs/capability-roadmap.md
+- [X] T002 [P] Update stable audio-monitoring commands, provider operations, safety notes, and outcome list in docs/capability-safety-matrix.md
+- [X] T003 [P] Update monitoring provider/requester manifest and runtime examples in docs/capability-recipes.md
+- [X] T004 [P] Update audio-monitoring provider/requester lifecycle guidance and user-action boundary notes in docs/capability-domains.md
+- [X] T005 [P] Add monitoring provider factory helpers, provider call capture, and direct-monitor summary fixtures in tests/js/audio_session_test_harness.js
 
 ---
 
@@ -33,11 +33,11 @@
 
 **Critical**: No user story work should begin until this phase is complete.
 
-- [ ] T006 Add audio-monitoring constants for states, outcomes, operation names, authorization modes, direct-monitor states, and selected-provider storage key in static/capabilities/audio-session.js
-- [ ] T007 Add monitoring normalization helpers for provider ids, logicalMonitoringKey, requester refs, sourceRef summaries, authorization payloads, directMonitor summaries, latency summaries, and bounded safe reasons in static/capabilities/audio-session.js
-- [ ] T008 Add canonical monitoring state containers for monitoringProviders, selectedMonitoringProvider, monitoringSessions, requester references, and monitoring bridge hits in static/capabilities/audio-session.js
-- [ ] T009 Add monitoring safe-summary and live-handle stripping helpers that reject raw audio buffers, MediaStream handles, AudioNode handles, native handles, raw device labels, local paths, and secrets in static/capabilities/audio-session.js
-- [ ] T010 Extend audio-monitoring owner metadata with stable select-provider and set-direct-monitor commands, provider registration, provider selection, direct-monitor events, degraded/failed/denied/incompatible/user-action-required outcomes, and monitoring.status operation descriptions in static/capabilities/audio-session.js
+- [X] T006 Add audio-monitoring constants for states, outcomes, operation names, authorization modes, direct-monitor states, and selected-provider storage key in static/capabilities/audio-session.js
+- [X] T007 Add monitoring normalization helpers for provider ids, logicalMonitoringKey, requester refs, sourceRef summaries, authorization payloads, directMonitor summaries, latency summaries, and bounded safe reasons in static/capabilities/audio-session.js
+- [X] T008 Add canonical monitoring state containers for monitoringProviders, selectedMonitoringProvider, monitoringSessions, requester references, and monitoring bridge hits in static/capabilities/audio-session.js
+- [X] T009 Add monitoring safe-summary and live-handle stripping helpers that reject raw audio buffers, MediaStream handles, AudioNode handles, native handles, raw device labels, local paths, and secrets in static/capabilities/audio-session.js
+- [X] T010 Extend audio-monitoring owner metadata with stable select-provider and set-direct-monitor commands, provider registration, provider selection, direct-monitor events, degraded/failed/denied/incompatible/user-action-required outcomes, and monitoring.status operation descriptions in static/capabilities/audio-session.js
 
 **Checkpoint**: The audio-monitoring host can represent providers, sessions, requesters, direct-monitor summaries, and safe outcomes, even before individual story behavior is complete.
 
@@ -51,20 +51,20 @@
 
 ### Tests for User Story 1
 
-- [ ] T011 [US1] Add user-authorized start, provider start dispatch, active session payload, monitoring-started event, and selected source reference tests in tests/js/audio_session_monitoring.test.js
-- [ ] T012 [US1] Add stop, monitoring-stopped event, no provider, unavailable provider, active degraded start with monitoring-degraded event, denied/unavailable/failed start events, background user-action-required, song switch persistence, and reload no-auto-resume tests in tests/js/audio_session_monitoring.test.js
+- [X] T011 [US1] Add user-authorized start, provider start dispatch, active session payload, monitoring-started event, and selected source reference tests in tests/js/audio_session_monitoring.test.js
+- [X] T012 [US1] Add stop, monitoring-stopped event, no provider, unavailable provider, active degraded start with monitoring-degraded event, denied/unavailable/failed start events, background user-action-required, song switch persistence, and reload no-auto-resume tests in tests/js/audio_session_monitoring.test.js
 
 ### Implementation for User Story 1
 
-- [ ] T013 [US1] Implement registerMonitoringProvider, unregisterMonitoringProvider, listMonitoringProviders, and inspectMonitoring for a single available provider in static/capabilities/audio-session.js
-- [ ] T014 [US1] Implement selected/default provider resolution for no provider, one provider, explicit providerId, and selected logicalMonitoringKey in static/capabilities/audio-session.js
-- [ ] T015 [US1] Implement monitoring start authorization so fresh background/plugin starts return user-action-required while user-action starts proceed in static/capabilities/audio-session.js
-- [ ] T016 [US1] Integrate monitoring start with audio-input selected source and open-session readiness summaries without changing source ownership in static/capabilities/audio-session.js
-- [ ] T017 [US1] Implement provider monitoring.start dispatch with active, denied, unavailable, failed, and active degraded outcome normalization in static/capabilities/audio-session.js
-- [ ] T018 [US1] Implement provider monitoring.stop dispatch for user stop and stopped/no-handler/failed stop outcomes in static/capabilities/audio-session.js
-- [ ] T019 [US1] Preserve active monitoring sessions across startSession, stopSession, song switches, and playback stops in static/capabilities/audio-session.js
-- [ ] T020 [US1] Restore selected monitoring provider preference after reload while leaving live monitoring stopped until explicit start in static/capabilities/audio-session.js
-- [ ] T021 [US1] Validate the MVP start/stop/user-action/reload scenarios from specs/007-audio-monitoring-domain/quickstart.md using tests/js/audio_session_monitoring.test.js
+- [X] T013 [US1] Implement registerMonitoringProvider, unregisterMonitoringProvider, listMonitoringProviders, and inspectMonitoring for a single available provider in static/capabilities/audio-session.js
+- [X] T014 [US1] Implement selected/default provider resolution for no provider, one provider, explicit providerId, and selected logicalMonitoringKey in static/capabilities/audio-session.js
+- [X] T015 [US1] Implement monitoring start authorization so fresh background/plugin starts return user-action-required while user-action starts proceed in static/capabilities/audio-session.js
+- [X] T016 [US1] Integrate monitoring start with audio-input selected source and open-session readiness summaries without changing source ownership in static/capabilities/audio-session.js
+- [X] T017 [US1] Implement provider monitoring.start dispatch with active, denied, unavailable, failed, and active degraded outcome normalization in static/capabilities/audio-session.js
+- [X] T018 [US1] Implement provider monitoring.stop dispatch for user stop and stopped/no-handler/failed stop outcomes in static/capabilities/audio-session.js
+- [X] T019 [US1] Preserve active monitoring sessions across startSession, stopSession, song switches, and playback stops in static/capabilities/audio-session.js
+- [X] T020 [US1] Restore selected monitoring provider preference after reload while leaving live monitoring stopped until explicit start in static/capabilities/audio-session.js
+- [X] T021 [US1] Validate the MVP start/stop/user-action/reload scenarios from specs/007-audio-monitoring-domain/quickstart.md using tests/js/audio_session_monitoring.test.js
 
 **Checkpoint**: User Story 1 is independently functional; the player can start/stop monitoring through the domain and background requesters cannot silently start live audio.
 
@@ -78,20 +78,20 @@
 
 ### Tests for User Story 2
 
-- [ ] T022 [US2] Add idempotent provider registration, provider availability update, native-over-compatibility duplicate suppression, and provider-selection-required tests in tests/js/audio_session_monitoring.test.js
-- [ ] T023 [US2] Add shared session attach, compatible background requester attach, requester reference counting, final-requester provider stop, and provider disappearance/orphaning tests in tests/js/audio_session_monitoring.test.js
-- [ ] T024 [P] [US2] Add monitoring bridge-hit and native-over-legacy diagnostics tests for audio-monitoring.audio-barrier and legacy start/stop/direct-monitor surfaces in tests/js/audio_session_compat.test.js
+- [X] T022 [US2] Add idempotent provider registration, provider availability update, native-over-compatibility duplicate suppression, and provider-selection-required tests in tests/js/audio_session_monitoring.test.js
+- [X] T023 [US2] Add shared session attach, compatible background requester attach, requester reference counting, final-requester provider stop, and provider disappearance/orphaning tests in tests/js/audio_session_monitoring.test.js
+- [X] T024 [P] [US2] Add monitoring bridge-hit and native-over-legacy diagnostics tests for audio-monitoring.audio-barrier and legacy start/stop/direct-monitor surfaces in tests/js/audio_session_compat.test.js
 
 ### Implementation for User Story 2
 
-- [ ] T025 [US2] Implement logicalMonitoringKey duplicate suppression with native providers superseding compatibility-backed providers in static/capabilities/audio-session.js
-- [ ] T026 [US2] Implement provider selection persistence and provider-selection-required outcomes when multiple compatible providers exist with no explicit or selected provider in static/capabilities/audio-session.js
-- [ ] T027 [US2] Implement deterministic monitoring session keys by provider, selected source, requiredChannelShape, and direct-monitor policy in static/capabilities/audio-session.js
-- [ ] T028 [US2] Implement compatible requester attach so background requesters can attach to active sessions without re-calling monitoring.start in static/capabilities/audio-session.js
-- [ ] T029 [US2] Implement requester reference tracking and final-requester monitoring.stop behavior in static/capabilities/audio-session.js
-- [ ] T030 [US2] Implement provider disappearance, disablement, unregister, and incompatible-version handling that marks active sessions unavailable, degraded, or orphaned with safe reasons in static/capabilities/audio-session.js
-- [ ] T031 [US2] Implement monitoring-specific bridge-hit recording for legacy readiness, start, stop, and direct-monitor toggle paths through recordBridgeHit in static/capabilities/audio-session.js
-- [ ] T032 [US2] Validate provider coordination, requester sharing, provider-selection-required, compatibility bridge, and orphaning scenarios from specs/007-audio-monitoring-domain/quickstart.md using tests/js/audio_session_monitoring.test.js and tests/js/audio_session_compat.test.js
+- [X] T025 [US2] Implement logicalMonitoringKey duplicate suppression with native providers superseding compatibility-backed providers in static/capabilities/audio-session.js
+- [X] T026 [US2] Implement provider selection persistence and provider-selection-required outcomes when multiple compatible providers exist with no explicit or selected provider in static/capabilities/audio-session.js
+- [X] T027 [US2] Implement deterministic monitoring session keys by provider, selected source, requiredChannelShape, and direct-monitor policy in static/capabilities/audio-session.js
+- [X] T028 [US2] Implement compatible requester attach so background requesters can attach to active sessions without re-calling monitoring.start in static/capabilities/audio-session.js
+- [X] T029 [US2] Implement requester reference tracking and final-requester monitoring.stop behavior in static/capabilities/audio-session.js
+- [X] T030 [US2] Implement provider disappearance, disablement, unregister, and incompatible-version handling that marks active sessions unavailable, degraded, or orphaned with safe reasons in static/capabilities/audio-session.js
+- [X] T031 [US2] Implement monitoring-specific bridge-hit recording for legacy readiness, start, stop, and direct-monitor toggle paths through recordBridgeHit in static/capabilities/audio-session.js
+- [X] T032 [US2] Validate provider coordination, requester sharing, provider-selection-required, compatibility bridge, and orphaning scenarios from specs/007-audio-monitoring-domain/quickstart.md using tests/js/audio_session_monitoring.test.js and tests/js/audio_session_compat.test.js
 
 **Checkpoint**: User Story 2 is independently functional; migrated and legacy monitoring paths can coexist without duplicate user-visible providers or conflicting requester stops.
 
@@ -105,17 +105,17 @@
 
 ### Tests for User Story 3
 
-- [ ] T033 [US3] Add direct-monitor state normalization, user preference, provider apply, unsupported control, direct-monitor-changed event, and stopped-state preference tests in tests/js/audio_session_monitoring.test.js
-- [ ] T034 [US3] Add direct-monitor requester requirement conflict tests for muted/unmuted requirements, degraded requester status, unsupported requester status, and unchanged user/default preference in tests/js/audio_session_monitoring.test.js
+- [X] T033 [US3] Add direct-monitor state normalization, user preference, provider apply, unsupported control, direct-monitor-changed event, and stopped-state preference tests in tests/js/audio_session_monitoring.test.js
+- [X] T034 [US3] Add direct-monitor requester requirement conflict tests for muted/unmuted requirements, degraded requester status, unsupported requester status, and unchanged user/default preference in tests/js/audio_session_monitoring.test.js
 
 ### Implementation for User Story 3
 
-- [ ] T035 [US3] Implement direct-monitor preference storage, normalization, and status summaries for muted, unmuted, unsupported, unavailable, and unknown in static/capabilities/audio-session.js
-- [ ] T036 [US3] Implement stable set-direct-monitor command behavior plus a setDirectMonitoringState helper that updates user/default preference and applies provider control only when supported in static/capabilities/audio-session.js
-- [ ] T037 [US3] Include directMonitorPreference and directMonitorRequirement in monitoring.start provider requests without letting requester requirements mutate the user/default setting in static/capabilities/audio-session.js
-- [ ] T038 [US3] Implement direct-monitor conflict evaluation that returns degraded or unsupported requester status when the user/default setting cannot satisfy a requester requirement in static/capabilities/audio-session.js
-- [ ] T039 [US3] Emit direct-monitor-changed events and update active monitoring session summaries within 1 second for supporting providers in static/capabilities/audio-session.js
-- [ ] T040 [US3] Validate direct-monitor supported, unsupported, stopped-state, and requester-conflict scenarios from specs/007-audio-monitoring-domain/quickstart.md using tests/js/audio_session_monitoring.test.js
+- [X] T035 [US3] Implement direct-monitor preference storage, normalization, and status summaries for muted, unmuted, unsupported, unavailable, and unknown in static/capabilities/audio-session.js
+- [X] T036 [US3] Implement stable set-direct-monitor command behavior plus a setDirectMonitoringState helper that updates user/default preference and applies provider control only when supported in static/capabilities/audio-session.js
+- [X] T037 [US3] Include directMonitorPreference and directMonitorRequirement in monitoring.start provider requests without letting requester requirements mutate the user/default setting in static/capabilities/audio-session.js
+- [X] T038 [US3] Implement direct-monitor conflict evaluation that returns degraded or unsupported requester status when the user/default setting cannot satisfy a requester requirement in static/capabilities/audio-session.js
+- [X] T039 [US3] Emit direct-monitor-changed events and update active monitoring session summaries within 1 second for supporting providers in static/capabilities/audio-session.js
+- [X] T040 [US3] Validate direct-monitor supported, unsupported, stopped-state, and requester-conflict scenarios from specs/007-audio-monitoring-domain/quickstart.md using tests/js/audio_session_monitoring.test.js
 
 **Checkpoint**: User Story 3 is independently functional; direct-monitor state is user-authoritative, visible, and safe for support tooling.
 
@@ -129,18 +129,18 @@
 
 ### Tests for User Story 4
 
-- [ ] T041 [US4] Add monitoring outcome tests for denied, unavailable, failed, no-owner, no-handler, unsupported-command, incompatible channel/source requirements, incompatible-version, provider-selection-required, user-action-required, stopped, malformed provider data, provider timeout, prompt-free inspect/status with no provider start or audio-input open side effects, and matching failure/degraded event emissions in tests/js/audio_session_monitoring.test.js
-- [ ] T042 [P] [US4] Add monitoring diagnostics redaction tests for raw device labels, stable hardware ids, local paths, secrets, raw audio buffers, samples, waveform data, MediaStream handles, AudioNode handles, native handles, and provider-private payloads in tests/js/audio_session_host.test.js
-- [ ] T043 [P] [US4] Add Capability Inspector render tests for monitoring providers, selected provider, active sessions, requester refs, direct-monitor state, bridge hits, and recent failure outcomes in tests/js/capability_inspector_render.test.js
+- [X] T041 [US4] Add monitoring outcome tests for denied, unavailable, failed, no-owner, no-handler, unsupported-command, incompatible channel/source requirements, incompatible-version, provider-selection-required, user-action-required, stopped, malformed provider data, provider timeout, prompt-free inspect/status with no provider start or audio-input open side effects, and matching failure/degraded event emissions in tests/js/audio_session_monitoring.test.js
+- [X] T042 [P] [US4] Add monitoring diagnostics redaction tests for raw device labels, stable hardware ids, local paths, secrets, raw audio buffers, samples, waveform data, MediaStream handles, AudioNode handles, native handles, and provider-private payloads in tests/js/audio_session_host.test.js
+- [X] T043 [P] [US4] Add Capability Inspector render tests for monitoring providers, selected provider, active sessions, requester refs, direct-monitor state, bridge hits, and recent failure outcomes in tests/js/capability_inspector_render.test.js
 
 ### Implementation for User Story 4
 
-- [ ] T044 [US4] Implement monitoring.status provider operation dispatch with prompt-free inspection, malformed response handling, timeout handling, and bounded safe reasons in static/capabilities/audio-session.js
-- [ ] T045 [US4] Extend monitoring diagnostics snapshot with providers, selectedProvider, sessions, totalProviders, totalSessions, directMonitor summary, bridges, and recent outcomes in static/capabilities/audio-session.js
-- [ ] T046 [US4] Redact and pseudonymize monitoring provider, source, session, bridge, and outcome summaries to exclude raw labels, paths, hardware ids, handles, buffers, samples, waveforms, recordings, and secrets in static/capabilities/audio-session.js
-- [ ] T047 [US4] Record bounded monitoring outcomes with providerId, monitoringId, requesterId, logicalSourceKey, sourceId, openInputSessionId, bridgeId, status, and safe reason in static/capabilities/audio-session.js
-- [ ] T048 [US4] Render monitoring providers, selected provider, sessions, requester refs, direct-monitor state, bridge hits, and recent outcomes in plugins/capability_inspector/screen.js
-- [ ] T049 [US4] Validate failure distinction, diagnostics redaction, and Capability Inspector support scenarios from specs/007-audio-monitoring-domain/quickstart.md using tests/js/audio_session_monitoring.test.js, tests/js/audio_session_host.test.js, and tests/js/capability_inspector_render.test.js
+- [X] T044 [US4] Implement monitoring.status provider operation dispatch with prompt-free inspection, malformed response handling, timeout handling, and bounded safe reasons in static/capabilities/audio-session.js
+- [X] T045 [US4] Extend monitoring diagnostics snapshot with providers, selectedProvider, sessions, totalProviders, totalSessions, directMonitor summary, bridges, and recent outcomes in static/capabilities/audio-session.js
+- [X] T046 [US4] Redact and pseudonymize monitoring provider, source, session, bridge, and outcome summaries to exclude raw labels, paths, hardware ids, handles, buffers, samples, waveforms, recordings, and secrets in static/capabilities/audio-session.js
+- [X] T047 [US4] Record bounded monitoring outcomes with providerId, monitoringId, requesterId, logicalSourceKey, sourceId, openInputSessionId, bridgeId, status, and safe reason in static/capabilities/audio-session.js
+- [X] T048 [US4] Render monitoring providers, selected provider, sessions, requester refs, direct-monitor state, bridge hits, and recent outcomes in plugins/capability_inspector/screen.js
+- [X] T049 [US4] Validate failure distinction, diagnostics redaction, and Capability Inspector support scenarios from specs/007-audio-monitoring-domain/quickstart.md using tests/js/audio_session_monitoring.test.js, tests/js/audio_session_host.test.js, and tests/js/capability_inspector_render.test.js
 
 **Checkpoint**: User Story 4 is independently functional; monitoring failures are diagnosable without exposing raw audio or device identity.
 
@@ -150,15 +150,15 @@
 
 **Purpose**: Final documentation, validation, and cleanup across all stories.
 
-- [ ] T050 [P] Update implementation-specific validation commands and manual scenarios in specs/007-audio-monitoring-domain/quickstart.md
-- [ ] T051 [P] Update monitoring migration notes and removal gates after implementation in specs/007-audio-monitoring-domain/contracts/migration-notes.md
-- [ ] T052 [P] Add changelog entry for the audio-monitoring control-plane migration in CHANGELOG.md
-- [ ] T053 Run JavaScript syntax checks for static/capabilities/audio-session.js and plugins/capability_inspector/screen.js using specs/007-audio-monitoring-domain/quickstart.md
-- [ ] T054 Run focused Node tests for tests/js/audio_session_monitoring.test.js, tests/js/audio_session_input.test.js, tests/js/audio_session_compat.test.js, tests/js/audio_session_host.test.js, and tests/js/capability_inspector_render.test.js
-- [ ] T055 Run full JavaScript test suite with npm run test:js using package.json and tests/js/audio_session_monitoring.test.js
-- [ ] T056 Run browser smoke validation for tests/browser/check-errors.spec.ts when Capability Inspector or player-visible monitoring UI changes in plugins/capability_inspector/screen.js
-- [ ] T057 Run focused backend diagnostics validation with tests/test_diagnostics_bundle.py and tests/test_plugins.py if monitoring implementation changes diagnostics export/import or plugin metadata loading
-- [ ] T058 Verify implementation and documentation remain within the non-goals for effect-chain editing, note scoring, pitch detection, recording capture, playback transport, stem playback, and plugin scanning in specs/007-audio-monitoring-domain/spec.md and docs/capability-domains.md
+- [X] T050 [P] Update implementation-specific validation commands and manual scenarios in specs/007-audio-monitoring-domain/quickstart.md
+- [X] T051 [P] Update monitoring migration notes and removal gates after implementation in specs/007-audio-monitoring-domain/contracts/migration-notes.md
+- [X] T052 [P] Add changelog entry for the audio-monitoring control-plane migration in CHANGELOG.md
+- [X] T053 Run JavaScript syntax checks for static/capabilities/audio-session.js and plugins/capability_inspector/screen.js using specs/007-audio-monitoring-domain/quickstart.md
+- [X] T054 Run focused Node tests for tests/js/audio_session_monitoring.test.js, tests/js/audio_session_input.test.js, tests/js/audio_session_compat.test.js, tests/js/audio_session_host.test.js, and tests/js/capability_inspector_render.test.js
+- [X] T055 Run full JavaScript test suite with npm run test:js using package.json and tests/js/audio_session_monitoring.test.js
+- [X] T056 Run browser smoke validation for tests/browser/check-errors.spec.ts when Capability Inspector or player-visible monitoring UI changes in plugins/capability_inspector/screen.js
+- [X] T057 Run focused backend diagnostics validation with tests/test_diagnostics_bundle.py and tests/test_plugins.py if monitoring implementation changes diagnostics export/import or plugin metadata loading
+- [X] T058 Verify implementation and documentation remain within the non-goals for effect-chain editing, note scoring, pitch detection, recording capture, playback transport, stem playback, and plugin scanning in specs/007-audio-monitoring-domain/spec.md and docs/capability-domains.md
 
 ---
 

@@ -30,7 +30,7 @@ Move live monitoring lifecycle, direct-monitor status, and monitoring diagnostic
 1. Declare `audio-monitoring` provider/observer capability intent in `plugin.json`.
 2. Register a monitoring provider through the audio-session runtime when the plugin hydrates.
 3. Include `logicalMonitoringKey`, source mode, supported operations, availability, and direct-monitor capability summary.
-4. Implement `monitoring.start`, `monitoring.stop`, and `monitoring.status` handlers where supported.
+4. Implement `monitoring.start`, `monitoring.stop`, `monitoring.status`, and `monitoring.set-direct-monitor` handlers where supported.
 5. Return only normalized summaries; keep native handles, streams, nodes, and device ids private.
 6. Report unavailable/degraded/failed states with bounded safe reasons.
 7. Unregister or update provider availability on teardown/disablement where supported.
@@ -61,6 +61,7 @@ Legacy monitoring code paths can be removed only after focused validation proves
 - No duplicate user-visible providers appear after repeated plugin hydration.
 - The Capability Inspector and diagnostics show provider/source/requester/direct-monitor state for representative issues.
 - Unexpected compatibility bridge hits are absent in normal playback/monitoring flows.
+- Direct-monitor preference/status remains user-authoritative and visible in diagnostics.
 - NAM Tone, Audio Engine, Note Detect, and browser fallback requesters can either start via user action, attach to active sessions, or receive `user-action-required` cleanly.
 
 ## Documentation Updates Required During Implementation

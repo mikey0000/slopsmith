@@ -21,9 +21,9 @@ Confirm the implementation keeps these ownership lines:
 - `audio-mix` owns faders, route summaries, and analyser summaries.
 - Future `audio-effects` work owns chain editing, plugin loading, NAM/IR/model state, presets, bypass, and plugin editor windows.
 
-## 2. Inspect Current Runtime Baseline
+## 2. Inspect Current Runtime
 
-Before implementation, confirm the existing monitoring surface is still the lightweight baseline:
+Confirm the monitoring surface is available and syntactically valid:
 
 ```bash
 node --check static/capabilities/audio-session.js
@@ -33,8 +33,8 @@ node --test tests/js/audio_session_monitoring.test.js
 Expected baseline behavior:
 
 - `audio-monitoring` is registered as a sensitive provider-coordinator domain.
-- Existing tests cover ad hoc active/denied/unavailable/stopped session records.
-- Provider registration, selected provider, shared sessions, direct-monitor conflict rules, and user-action authorization are not yet fully implemented.
+- Runtime diagnostics include providers, selected provider, active/stopped sessions, direct-monitor state, bridge hits, and recent outcomes.
+- Provider registration, selected provider, shared sessions, direct-monitor conflict rules, and user-action authorization are covered by focused tests.
 
 ## 3. Implement Runtime Changes
 
@@ -100,6 +100,7 @@ Scenario checklist:
 Always run syntax checks after runtime/UI edits:
 
 ```bash
+node --check static/capabilities.js
 node --check static/capabilities/audio-session.js
 node --check plugins/capability_inspector/screen.js
 ```
