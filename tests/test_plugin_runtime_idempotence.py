@@ -96,8 +96,10 @@ def test_capability_runtime_overrides_do_not_mask_claims():
     assert "'audio-input'" not in reserved
     assert "'playback'" not in reserved
     assert "'jobs'" not in reserved
+    assert "'note-detection'" not in reserved
     assert "playback:" in source
     assert "jobs:" in source
+    assert "'note-detection':" in source
     assert "'backend.routes'" in reserved
     assert "'backend.routes':" not in source
 
@@ -107,10 +109,11 @@ def test_deferred_runtime_domains_remain_reserved_not_bridged():
     reserved = capability_source[capability_source.index("const RESERVED_FUTURE_DOMAINS"):capability_source.index("const RUNTIME_DOMAIN_DEFAULTS")]
     review = capability_source[capability_source.index("const CORE_DOMAIN_REVIEW"):capability_source.index("const EXPECTED_COMPATIBILITY_SHIMS")]
 
-    for token in ["'ui.navigation'", "'note-detection'", "'visualization'"]:
+    for token in ["'ui.navigation'", "'visualization'"]:
         assert token in reserved
         assert token not in review
     assert "playback:" in review
+    assert "'note-detection':" in review
     assert "chartT: _chartTime(audioT)" not in capability_source
     assert "loop: _loopSnapshot()" not in capability_source
 

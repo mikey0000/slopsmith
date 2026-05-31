@@ -95,6 +95,14 @@ Schema `note_detect.diagnostic.v1`. Identical output from live (Settings → Dow
 - `pitch_error_cents` — same shape as timing but for pitch.
 - `events[]` — per-judgment log (capped). Each entry: `{t, at, s, f, sus, hit, chord, ts, ps, te, pe, ex, dx, cnf, tf}`. The `cnf` field is the pitch-detection confidence at match time; `dx` is the detected MIDI; `ex` is the expected MIDI.
 
+## Capability diagnostics — support-safe summaries
+
+The native capability host also contributes `slopsmith.note_detection.diagnostics.v1` to Slopsmith diagnostics bundles. Treat this as a support and migration view, not a detector-debug event log: it contains provider summaries, selected provider, current session/consumer state, aggregate judgment counts, calibration status, recent safe outcomes, and compatibility bridge hits.
+
+Exported capability diagnostics are capped at 100 KB and must stay aggregate-only. They intentionally exclude per-note judgment lists, raw audio, recordings, samples, waveforms, device labels, stable hardware ids, local paths, raw song filenames, command lines, secrets, live handles, and provider-private payloads. Use the plugin's own `note_detect.diagnostic.v1` download or headless harness output when you need capped per-event scoring details for tuning.
+
+Calibration stability in the capability summary uses the provider-declared confidence threshold when available, otherwise the default threshold is `0.70`. A calibration result is considered stable only after at least 20 samples; lower counts report `insufficient-samples`, and confidence below threshold reports `low-confidence` so support can distinguish tuning uncertainty from detector failure.
+
 ## A/V auto-calibrate — the iterative pattern
 
 Settings → Note Detection → "A/V Sync — Auto-Calibrate" surfaces a button that reads `timing_error_ms_hits.median` and applies `setAvOffsetMs(currentOffset − median)`. Expected workflow:

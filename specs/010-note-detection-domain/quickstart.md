@@ -82,6 +82,17 @@ With a compatibility fixture or legacy plugin path:
 3. Confirm `note-detection.legacy-note-state-provider` or equivalent bridge hit appears in diagnostics.
 4. If a native provider represents the same logical session, confirm the native session owns visible state and the legacy bridge is diagnostics-only.
 
+## Implementation Verification Notes
+
+Verified on 2026-05-31 during implementation:
+
+- Static checks passed for `static/capabilities.js`, `static/capabilities/note-detection.js`, and `plugins/capability_inspector/screen.js`.
+- Focused JS checks passed for `tests/js/note_detection_*.test.js` and `tests/js/capability_inspector_render.test.js`.
+- Broader capability regression checks passed for capability runtime, audio-session, playback, and jobs JS tests.
+- Focused pytest checks passed through `uv run pytest` because `pytest` was not installed directly on PATH.
+- Browser smoke passed with `PYTHONPATH=lib:. uv run uvicorn server:app --host 127.0.0.1 --port 8000` and `npx playwright test tests/browser/check-errors.spec.ts`.
+- Environment deviation: the Playwright config's default Docker web server could not start because Docker was not available, so the app server was started directly with uvicorn for the same browser smoke scenario.
+
 ## Expected Follow-Up Command
 
 After this plan, generate implementation tasks with:

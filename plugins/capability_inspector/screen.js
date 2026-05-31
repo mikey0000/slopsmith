@@ -1479,6 +1479,56 @@
         catch (_) { return null; }
     }
 
+    function noteDetectionSnapshot() {
+        const api = window.slopsmith && window.slopsmith.noteDetection;
+        if (!api || typeof api.snapshot !== 'function') return null;
+        try { return api.snapshot({ exportMode: 'local-inspector' }); }
+        catch (_) { return null; }
+    }
+
+    function noteDetectionSupportPanel(noteData) {
+        if (!noteData || noteData.schema !== 'slopsmith.note_detection.diagnostics.v1') return '';
+        const providers = Array.isArray(noteData.providers) ? noteData.providers : [];
+        const consumers = Array.isArray(noteData.consumers) ? noteData.consumers : [];
+        const session = noteData.currentSession || null;
+        const calibration = noteData.calibration || null;
+        const bridges = Array.isArray(noteData.bridges) ? noteData.bridges : [];
+        const outcomes = Array.isArray(noteData.recentOutcomes) ? noteData.recentOutcomes.slice(-6) : [];
+        const aggregate = noteData.aggregateJudgments || null;
+        const selected = noteData.selectedProvider || 'none';
+        const unavailableProviders = providers.filter(provider => provider.availability && provider.availability !== 'available').length;
+        const bridgeHits = bridges.reduce((sum, bridge) => sum + Number(bridge.hitCount || 0), 0);
+        const failureCount = outcomes.filter(outcome => ['failed', 'denied', 'unavailable', 'provider-selection-required', 'user-action-required', 'timeout', 'stale'].includes(outcome.outcome || outcome.status)).length;
+        return `<section class="mb-4 rounded-lg border border-gray-800 bg-dark-900/40 p-4" data-note-detection-support>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h3 class="text-sm font-semibold text-white">Note detection</h3>
+                    <p class="mt-1 text-xs text-gray-500">Provider selection, active session, consumers, calibration, bridge hits, and safe outcomes from the note-detection host.</p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    ${pill(`${providers.length} provider${providers.length === 1 ? '' : 's'}`, providers.length ? 'info' : 'muted')}
+                    ${pill(`selected: ${selected}`, selected !== 'none' ? 'used' : 'muted')}
+                    ${pill(`session: ${session && session.state ? session.state : 'none'}`, session && (session.state === 'active' || session.state === 'degraded') ? 'clean' : (session && ['failed', 'denied', 'unavailable', 'stale'].includes(session.state) ? 'conflict' : 'muted'))}
+                    ${pill(`${consumers.length} consumer${consumers.length === 1 ? '' : 's'}`, consumers.length ? 'info' : 'muted')}
+                    ${pill(`calibration: ${calibration && calibration.status ? calibration.status : 'none'}`, calibration && calibration.stable ? 'clean' : (calibration ? 'warning' : 'muted'))}
+                    ${pill(`${bridgeHits} bridge hit${bridgeHits === 1 ? '' : 's'}`, bridgeHits ? 'used' : 'muted')}
+                    ${pill(`${failureCount} recent issue${failureCount === 1 ? '' : 's'}`, failureCount ? 'warning' : 'muted')}
+                    ${pill(`${unavailableProviders} unavailable provider${unavailableProviders === 1 ? '' : 's'}`, unavailableProviders ? 'warning' : 'muted')}
+                </div>
+            </div>
+            <div class="mt-3 grid gap-2 text-xs text-gray-400 md:grid-cols-2">
+                <div data-note-detection-providers>Providers: ${providers.map(provider => `${text(provider.label || provider.providerId)}:${text(provider.availability || 'unknown')}:${text((provider.supportedJudgmentTypes || []).join('+') || 'none')}`).join(', ') || 'none'}</div>
+                <div data-note-detection-selected>Selected: ${text(selected)}</div>
+                <div data-note-detection-session>Session: ${session ? `${text(session.sessionId)}:${text(session.providerId)}:${text(session.state)}:${text(session.inputBinding && session.inputBinding.availability || 'no-input')}` : 'none'}</div>
+                <div data-note-detection-consumers>Consumers: ${consumers.map(consumer => `${text(consumer.consumerId)}:${text(consumer.kind || 'unknown')}:${text(consumer.detailLevel || 'state-only')}`).join(', ') || 'none'}</div>
+                <div data-note-detection-calibration>Calibration: ${calibration ? `${text(calibration.status)}:${text(calibration.sampleCount)}:${text(calibration.confidenceThreshold)}` : 'none'}</div>
+                <div data-note-detection-judgments>Judgments: ${aggregate ? `hit:${text(aggregate.totals && aggregate.totals.hit || 0)}, active:${text(aggregate.totals && aggregate.totals.active || 0)}, miss:${text(aggregate.totals && aggregate.totals.miss || 0)}, stale:${text(aggregate.totals && aggregate.totals.stale || 0)}` : 'none'}</div>
+                <div data-note-detection-bridges>Bridges: ${bridges.map(bridge => `${text(bridge.bridgeId)}:${text(bridge.operation || 'observe')}:${text(bridge.hitCount || 0)}${bridge.supersededBy ? `:superseded-by-${text(bridge.supersededBy)}` : ''}`).join(', ') || 'none'}</div>
+                <div data-note-detection-outcomes>Outcomes: ${outcomes.map(outcome => `${text(outcome.operation)}:${text(outcome.outcome || outcome.status)}${outcome.category ? `:${text(outcome.category)}` : ''}`).join(', ') || 'none'}</div>
+            </div>
+        </section>`;
+    }
+
     function jobsSupportPanel(jobsData) {
         if (!jobsData || !jobsData.jobs) return '';
         const providers = Array.isArray(jobsData.providers) ? jobsData.providers : [];
@@ -1685,7 +1735,8 @@
         const jobsPanel = jobsSupportPanel(jobsSnapshot());
         const playbackPanel = playbackSupportPanel(playbackSnapshot());
         const audioPanel = audioDomainSupportPanel(audioSessionSnapshot());
-        content.innerHTML = jobsPanel + playbackPanel + audioPanel + (selected
+        const noteDetectionPanel = noteDetectionSupportPanel(noteDetectionSnapshot());
+        content.innerHTML = jobsPanel + playbackPanel + audioPanel + noteDetectionPanel + (selected
             ? visible.map(pipeline => domainGraphView(pipeline, shimsByCapability.get(pipeline.name) || [], expectedShimsByCapability.get(pipeline.name) || [])).join('')
             : groupedPipelines(visible).map(entry => pipelineGroupSection(entry, shimsByCapability, expectedShimsByCapability, { defaultExpanded: false })).join(''))
             || '<div class="text-gray-500 text-sm">No capability domains registered.</div>';

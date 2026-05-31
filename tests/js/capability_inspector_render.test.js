@@ -68,6 +68,9 @@ function loadInspector(snapshot, options = {}) {
             jobs: options.jobsSnapshot ? {
                 snapshot: () => options.jobsSnapshot,
             } : undefined,
+            noteDetection: options.noteDetectionSnapshot ? {
+                snapshot: () => options.noteDetectionSnapshot,
+            } : undefined,
         },
         navigator: { clipboard: { writeText: async () => {} } },
         document: {
@@ -115,6 +118,38 @@ test('capability inspector renders playback session route loop bridges and outco
     assert.match(content, /Route: browser-media \(active\)/);
     assert.match(content, /playback\.window-play-song:2/);
     assert.match(content, /seek:completed/);
+});
+
+test('capability inspector renders note-detection providers session consumers calibration bridges and safe outcomes', () => {
+    const snapshot = {
+        pipelines: [{ name: 'note-detection', review: { lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Note detection control plane.' }, participants: [{ pluginId: 'core.note-detection', kind: 'provider-coordinator', roles: ['owner'], commands: ['inspect', 'start'], operations: ['detection.start'], events: ['judgment'], runtime: true, availability: 'available', ownership: 'multi-provider', safety: 'sensitive' }], conflicts: [] }],
+        participants: [{ pluginId: 'core.note-detection' }],
+        compatibilityShims: [],
+        expectedCompatibilityShims: [],
+    };
+    const noteDetectionSnapshot = {
+        schema: 'slopsmith.note_detection.diagnostics.v1',
+        providers: [{ providerId: 'provider.native', label: 'Note Detect', availability: 'available', supportedJudgmentTypes: ['hit', 'active', 'miss'] }],
+        selectedProvider: 'provider.native',
+        currentSession: { sessionId: 'session-1', providerId: 'provider.native', state: 'active', inputBinding: { availability: 'available' } },
+        consumers: [{ consumerId: 'main-highway', kind: 'renderer', detailLevel: 'state-only' }],
+        aggregateJudgments: { totals: { hit: 4, active: 2, miss: 1, stale: 0 } },
+        calibration: { status: 'stable', stable: true, sampleCount: 24, confidenceThreshold: 0.7 },
+        bridges: [{ bridgeId: 'note-detection.legacy-note-state-provider', operation: 'register', hitCount: 2, supersededBy: 'session-1' }],
+        recentOutcomes: [{ operation: 'start', outcome: 'handled' }, { operation: 'record-judgment', outcome: 'stale', category: 'stale' }],
+    };
+    const { elements } = loadInspector(snapshot, { noteDetectionSnapshot });
+    const content = elements.get('capability-inspector-content').innerHTML;
+
+    assert.match(content, /data-note-detection-support/);
+    assert.match(content, /Providers: Note Detect:available:hit\+active\+miss/);
+    assert.match(content, /Selected: provider.native/);
+    assert.match(content, /Session: session-1:provider.native:active:available/);
+    assert.match(content, /Consumers: main-highway:renderer:state-only/);
+    assert.match(content, /Calibration: stable:24:0.7/);
+    assert.match(content, /Judgments: hit:4, active:2, miss:1, stale:0/);
+    assert.match(content, /note-detection\.legacy-note-state-provider:register:2:superseded-by-session-1/);
+    assert.match(content, /record-judgment:stale:stale/);
 });
 
 test('capability inspector renders jobs support state and active domain graph', () => {

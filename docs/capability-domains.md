@@ -119,6 +119,18 @@ Diagnostics live under `slopsmith.jobs.diagnostics.v1`. Snapshots include provid
 
 Compatibility bridge hits such as `jobs.legacy-plugin-queue`, `jobs.legacy-status-screen`, `jobs.legacy-backend-route`, `jobs.legacy-progress-poll`, and `jobs.legacy-update-flow` are diagnostics-only attribution. They never grant approval or execute queued work by themselves.
 
+## Note Detection Control Plane
+
+The note-detection slice promotes `note-detection` as an active sensitive provider-coordinator implemented by [static/capabilities/note-detection.js](../static/capabilities/note-detection.js). It coordinates detector provider metadata, selected provider preference, prompt-free inspection, explicit live starts, shared consumers, normalized live note judgments, aggregate calibration summaries, highway note-state adapter integration, compatibility bridge hits, and bounded diagnostics.
+
+The public command surface is `register-provider`, `unregister-provider`, `list-providers`, `select-provider`, `inspect`, `start`, `stop`, `attach-consumer`, `detach-consumer`, `record-judgment`, `update-calibration`, and `record-bridge-hit`. Provider operations are `detection.start`, `detection.stop`, `detection.status`, `detection.attach-consumer`, `detection.detach-consumer`, and `detection.get-calibration`. `inspect`, `list-providers`, and `select-provider` are prompt-free and must not start providers, open audio input, enumerate devices, write files, or call external services.
+
+Fresh live detection is a user-action boundary. A `start` that opens instrument input through `audio-input` must carry `authorization: "user-action"` in the same command. Background requesters may attach only to an already-active compatible detection/input session; otherwise they receive `user-action-required` or `unavailable` with a safe reason. Multiple consumers share one compatible active session, unsupported detail requests degrade with a safe reason, and detaching the final consumer stops provider work and releases the audio-input requester reference.
+
+Live judgments normalize to safe chart-note references, state (`hit`, `active`, `miss`, or `stale`), confidence, timing error, sustain state, freshness, and chart-relative time. Renderers can keep using the existing `highway.setNoteStateProvider` contract while native providers migrate; the domain installs an adapter for native sessions and records legacy `highway.setNoteStateProvider`, start/stop/status/calibration, and hit/miss event use as diagnostics-only bridge hits. Bridge hits never authorize input access and never start detection.
+
+Diagnostics live under `slopsmith.note_detection.diagnostics.v1`. Snapshots include provider summaries, selected provider, current session, consumers, aggregate judgment totals, calibration summary, recent outcomes, bridge hits, and limits. The contribution is capped at 100 KB uncompressed and must not include raw audio, recordings, samples, waveforms, device labels, stable hardware ids, local paths, raw song filenames, command lines, secrets, provider-private payloads, live handles, or per-note judgment lists.
+
 ## Capability Roles
 
 Use capability declarations for provider/requester/observer relationships:
@@ -146,7 +158,7 @@ Core domains include review metadata in diagnostics:
 - `active`: wired to current Slopsmith behavior and expected to work as an integration point.
 - `diagnostic`: support/inspection-only runtime surfaces.
 
-PR1 includes only the delivered domains listed in [capability-roadmap.md](capability-roadmap.md): `pipeline`, `diagnostics`, and `library`. The follow-up audio graph/session slice promotes `audio-mix`, `audio-input`, `audio-monitoring`, and a coordinated `stems` surface. The playback slice promotes `playback` as an active transport control plane. The jobs slice promotes `jobs` as a privileged provider-coordinator for long-running work. Backend routes, app UI, settings, visualization, note-detection, and other hardware-facing domains remain documented in the roadmap and safety matrix until their own host workflow/provider slice exists.
+PR1 includes only the delivered domains listed in [capability-roadmap.md](capability-roadmap.md): `pipeline`, `diagnostics`, and `library`. The follow-up audio graph/session slice promotes `audio-mix`, `audio-input`, `audio-monitoring`, and a coordinated `stems` surface. The playback slice promotes `playback` as an active transport control plane. The jobs slice promotes `jobs` as a privileged provider-coordinator for long-running work. The note-detection slice promotes `note-detection` as a sensitive provider-coordinator for live judgments and calibration. Backend routes, app UI, settings, visualization, and other hardware-facing domains remain documented in the roadmap and safety matrix until their own host workflow/provider slice exists.
 
 Capability metadata is versioned by the `capability-pipelines.v1` standard. Invalid roles, commands, operations, requests, observes, emits, events, owner kinds, compatibility modes, ownership policies, safety classes, or version fields are excluded from the capability graph and surfaced through `capability_validation_warnings`; legacy plugin fields continue to load through their existing app paths. Plugins that declare a future `capability-pipelines` version are reported through `capability_unsupported_versions` and their runtime handlers are marked incompatible.
 
@@ -198,7 +210,7 @@ Dispatch results use explicit outcomes: `handled`, `transformed`, `denied`, `fai
 
 ## Deferred Core Adapters
 
-UI placement, settings contributions, visualization, and note-detection are real Slopsmith surfaces, but they are not PR1 capability contracts. Audio mixer/session domains are active as of the audio graph/session slice, playback is active as of the playback control-plane slice, and jobs are active as of the jobs control-plane slice; plugins should keep using current documented APIs for remaining areas until the corresponding domain PR ships the host workflow, command/event contract, compatibility shims, diagnostics fields, and tests.
+UI placement, settings contributions, and visualization are real Slopsmith surfaces, but they are not PR1 capability contracts. Audio mixer/session domains are active as of the audio graph/session slice, playback is active as of the playback control-plane slice, jobs are active as of the jobs control-plane slice, and note-detection is active as of the note-detection control-plane slice; plugins should keep using current documented APIs for remaining areas until the corresponding domain PR ships the host workflow, command/event contract, compatibility shims, diagnostics fields, and tests.
 
 The library provider workflow is the PR1 core adapter and is implemented natively as the `library` capability module. Provider refresh, selection, and sync run through `library` owner commands; backend provider registration remains the way providers enter the library registry, and the browser module turns that registry into provider participants. The app event bus continues to dispatch local `window.slopsmith` events for legacy listeners; playback now mirrors song transport, route, seek, and loop lifecycle into `playback`, while navigation, note, visualization, route-only, and highway rendering surfaces remain outside capability domains until their own slices land.
 

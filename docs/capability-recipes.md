@@ -288,6 +288,88 @@ await api.dispatch({
 });
 ```
 
+## Note Detection Provider And Consumer
+
+Detector plugins should declare `note-detection` provider intent and keep raw audio, model handles, recordings, buffers, and per-frame detector state private. Core coordinates the safe control plane; the provider owns the detector implementation.
+
+```json
+{
+  "id": "note_detect",
+  "name": "Note Detect",
+  "standards": ["capability-pipelines.v1", "plugin-runtime-idempotent.v1"],
+  "capabilities": {
+    "note-detection": {
+      "roles": ["provider", "observer"],
+      "operations": ["detection.start", "detection.stop", "detection.status", "detection.attach-consumer", "detection.detach-consumer", "detection.get-calibration"],
+      "events": ["provider-registered", "session-started", "session-degraded", "session-stopped", "judgment", "calibration-updated"],
+      "mode": "active",
+      "compatibility": "shim-allowed",
+      "ownership": "multi-provider",
+      "safety": "sensitive",
+      "version": 1
+    }
+  }
+}
+```
+
+Runtime registration supplies a redaction-safe provider summary and operation handlers. `inputRequirements` tells core when a fresh start must bind through `audio-input`; the provider receives only safe source/session references and must keep live handles private.
+
+```js
+window.slopsmith.noteDetection.registerProvider({
+  providerId: 'note_detect.native',
+  pluginId: 'note_detect',
+  label: 'Note Detect',
+  availability: 'available',
+  inputRequirements: { requiredChannelShape: 'mono', purpose: 'note-detection' },
+  calibration: { confidenceThreshold: 0.75 },
+  operationHandlers: {
+    'detection.start': ({ session, input }) => startDetector(session, input),
+    'detection.stop': ({ session }) => stopDetector(session.sessionId),
+    'detection.status': () => detectorStatus(),
+    'detection.get-calibration': () => calibrationSummary(),
+  },
+});
+```
+
+Requesters and renderers should inspect first, then start only from a visible user action. Fresh live starts that need audio input must pass `authorization: "user-action"` on the same `note-detection.start` command. Background consumers may attach only to an already-active compatible session.
+
+```js
+const api = window.slopsmith.capabilities;
+
+const started = await api.dispatch({
+  capability: 'note-detection',
+  command: 'start',
+  source: 'practice_hud',
+  payload: {
+    requesterId: 'practice_hud',
+    consumerId: 'practice_hud.main',
+    authorization: 'user-action',
+    requiredChannelShape: 'mono',
+    detailLevel: 'aggregate-and-live-state',
+  },
+});
+
+if (started.outcome === 'user-action-required') {
+  // Show a button or menu item; do not open audio input from background code.
+}
+
+const attached = await api.dispatch({
+  capability: 'note-detection',
+  command: 'attach-consumer',
+  source: 'practice_hud',
+  payload: { requesterId: 'practice_hud', consumerId: 'practice_hud.sidebar' },
+});
+
+await api.dispatch({
+  capability: 'note-detection',
+  command: 'detach-consumer',
+  source: 'practice_hud',
+  payload: { consumerId: 'practice_hud.sidebar', sessionId: attached.payload && attached.payload.sessionId },
+});
+```
+
+Providers publish live scoring through `record-judgment` with safe chart-note references. Diagnostics export only aggregate judgment/calibration/outcome summaries under `slopsmith.note_detection.diagnostics.v1`, capped at 100 KB; do not export per-note judgment lists, raw audio, device labels, file paths, live handles, secrets, or provider-private payloads.
+
 ## Audio Input Provider
 
 Native input providers register redaction-safe source summaries with stable logical keys. Use `source.enumerate` only for an explicit user/provider discovery action; normal list/inspect/select flows should use already-registered summaries.
