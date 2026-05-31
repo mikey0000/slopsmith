@@ -77,6 +77,9 @@ function loadInspector(snapshot, options = {}) {
             uiSpecializedHosts: options.specializedUiSnapshot ? {
                 snapshotDiagnostics: () => options.specializedUiSnapshot,
             } : undefined,
+            candidateDomains: options.candidateDomainsSnapshot ? {
+                snapshotDiagnostics: () => options.candidateDomainsSnapshot,
+            } : undefined,
             noteDetection: options.noteDetectionSnapshot ? {
                 snapshot: () => options.noteDetectionSnapshot,
             } : undefined,
@@ -127,6 +130,51 @@ test('capability inspector renders playback session route loop bridges and outco
     assert.match(content, /Route: browser-media \(active\)/);
     assert.match(content, /playback\.window-play-song:2/);
     assert.match(content, /seek:completed/);
+});
+
+test('capability inspector renders promoted candidate-domain support panel', () => {
+    const snapshot = {
+        pipelines: [
+            { name: 'practice-session', review: { lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Practice.' }, participants: [{ pluginId: 'core.candidate-domains', roles: ['owner'], commands: ['inspect'], runtime: true, availability: 'available' }], conflicts: [] },
+            { name: 'audio-effects', review: { lifecycle: 'active', label: 'Active contract', tone: 'clean', summary: 'Effects.' }, participants: [{ pluginId: 'core.candidate-domains', roles: ['owner'], commands: ['inspect'], runtime: true, availability: 'available' }], conflicts: [] },
+        ],
+        participants: [{ pluginId: 'core.candidate-domains' }],
+        compatibilityShims: [],
+        expectedCompatibilityShims: [],
+    };
+    const candidateDomainsSnapshot = {
+        schema: 'slopsmith.candidate_domains.diagnostics.v1',
+        snapshotBytes: 4096,
+        domains: [
+            { domain: 'practice-session', participantCount: 2, activeCount: 1, bridgeHits: 1 },
+            { domain: 'audio-effects', participantCount: 1, activeCount: 1, bridgeHits: 1 },
+        ],
+        participants: [
+            { pluginId: 'practice', participantId: 'practice-provider', domain: 'practice-session', role: 'provider', sourceMode: 'native', availability: 'available' },
+            { pluginId: 'tones', participantId: 'legacy-tone', domain: 'audio-effects', role: 'provider', sourceMode: 'compatibility', availability: 'available', supersededBy: 'native-tone' },
+        ],
+        activeState: {
+            'practice-session': { practiceSessions: [{ sessionId: 'practice-1', state: 'active', providerId: 'practice-provider' }] },
+            'audio-effects': { effectChains: [{ routeKey: 'main', providerId: 'native-tone', state: 'active', bypassed: true }] },
+            recording: { recordings: [{ recordingId: 'recording-1', state: 'active', providerId: 'studio' }] },
+            collaboration: { collaborationSessions: [{ sessionId: 'collab-1', participantCount: 2, permissions: ['playback.start'] }] },
+        },
+        bridges: [{ bridgeId: 'audio-effects.legacy-nam-routing', domain: 'audio-effects', status: 'used', hitCount: 2, expected: true }],
+        migrationGates: [{ domain: 'audio-effects', status: 'blocked', nativeCoverage: true, unexpectedBridgeHits: 1, unsupportedLegacyHits: 0, blockers: ['unexpected-bridge-hits'] }],
+        conflicts: [{ domain: 'audio-effects', type: 'exclusive-route-provider-conflict', routeKey: 'main', participants: ['native-a', 'native-b'] }],
+        recentCriticalOutcomes: [{ domain: 'audio-effects', operation: 'select-chain', status: 'user-action-required' }],
+        redactionNotes: ['raw-audio-redacted', 'recordings-omitted'],
+    };
+    const { elements } = loadInspector(snapshot, { candidateDomainsSnapshot });
+    const content = elements.get('capability-inspector-content').innerHTML;
+
+    assert.match(content, /data-candidate-domains-support/);
+    assert.match(content, /practice-session:2:1:1/);
+    assert.match(content, /practice-1:active:practice-provider/);
+    assert.match(content, /main:native-tone:active:bypassed/);
+    assert.match(content, /audio-effects\.legacy-nam-routing:audio-effects:used:2:expected/);
+    assert.match(content, /audio-effects:blocked:native:1:0:unexpected-bridge-hits/);
+    assert.match(content, /audio-effects:select-chain:user-action-required/);
 });
 
 test('capability inspector renders ui contribution state bridges conflicts and migration gates', () => {

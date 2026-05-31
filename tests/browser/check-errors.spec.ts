@@ -117,3 +117,53 @@ test('ui navigation host loads opens plugin screen restores and contributes diag
   await page.evaluate(() => window.showScreen?.('plugin-capability_inspector'));
   await expect(page.locator('[data-ui-navigation-support]')).toBeAttached();
 });
+
+test('candidate domain host runs smoke scenario and renders inspector panel', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForSelector('.screen.active', { timeout: 10000 });
+  await page.waitForFunction(() => !!window.slopsmith?.candidateDomains, null, { timeout: 10000 });
+
+  const hostState = await page.evaluate(async () => {
+    const api = window.slopsmith?.capabilities;
+    const host = window.slopsmith?.candidateDomains;
+    if (!api || !host) return { loaded: false };
+    host.registerParticipant({ domain: 'practice-session', pluginId: 'browser-smoke-practice', participantId: 'practice-provider', role: 'provider', sourceMode: 'native' });
+    host.registerParticipant({ domain: 'audio-effects', pluginId: 'browser-smoke-effects', participantId: 'effects-provider', role: 'provider', sourceMode: 'native', routeKey: 'main', logicalKey: 'main-route' });
+    host.registerParticipant({ domain: 'recording', pluginId: 'browser-smoke-recording', participantId: 'recording-provider', role: 'provider', sourceMode: 'native' });
+    host.registerParticipant({ domain: 'collaboration', pluginId: 'browser-smoke-collab', participantId: 'collab-provider', role: 'provider', sourceMode: 'native' });
+
+    const practiceStart = await api.command('practice-session', 'start', { requester: 'browser-smoke', payload: { authorization: 'user-action', playbackSessionId: 'browser-playback', requesterId: 'user' } });
+    const practiceEnd = await api.command('practice-session', 'end', { requester: 'browser-smoke', payload: { sessionId: practiceStart.payload?.session?.sessionId } });
+    const effectsInspect = await api.command('audio-effects', 'inspect-route', { requester: 'browser-smoke', payload: { routeKey: 'main' } });
+    const recordingBlocked = await api.command('recording', 'start', { requester: 'browser-smoke', payload: { requesterId: 'background' } });
+    const collaborationInspect = await api.command('collaboration', 'inspect', { requester: 'browser-smoke' });
+    const contributions = window.slopsmith?.diagnostics?.snapshotContributions?.() || {};
+    const diagnostics = host.snapshotDiagnostics();
+    return {
+      loaded: true,
+      practiceStart: practiceStart.outcome,
+      practiceEnd: practiceEnd.outcome,
+      effectsInspect: effectsInspect.outcome,
+      recordingBlocked: recordingBlocked.outcome,
+      collaborationInspect: collaborationInspect.outcome,
+      schema: diagnostics.schema,
+      contributedSchema: contributions['candidate-domains']?.schema,
+      diagnosticsText: JSON.stringify(diagnostics),
+      registered: api.snapshotDiagnostics().pipelines?.some((pipeline: any) => pipeline.name === 'practice-session'),
+    };
+  });
+
+  expect(hostState.loaded).toBe(true);
+  expect(hostState.practiceStart).toBe('handled');
+  expect(hostState.practiceEnd).toBe('handled');
+  expect(hostState.effectsInspect).toBe('handled');
+  expect(hostState.recordingBlocked).toBe('user-action-required');
+  expect(hostState.collaborationInspect).toBe('handled');
+  expect(hostState.schema).toBe('slopsmith.candidate_domains.diagnostics.v1');
+  expect(hostState.contributedSchema).toBe('slopsmith.candidate_domains.diagnostics.v1');
+  expect(hostState.registered).toBe(true);
+  expect(hostState.diagnosticsText).not.toMatch(/rawAudio|recordingBuffer|deviceLabel|token=|\/Users\//);
+
+  await page.evaluate(() => window.showScreen?.('plugin-capability_inspector'));
+  await expect(page.locator('[data-candidate-domains-support]')).toBeAttached();
+});

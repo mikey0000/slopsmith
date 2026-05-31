@@ -250,6 +250,42 @@ ui.registerContribution({ pluginId: 'find_more', contributionId: 'download-actio
 
 Native records supersede compatibility records with the same `logicalKey`. Use `recordBridgeHit(...)` for remaining legacy behavior so migration gates can distinguish expected transition paths from unexpected direct DOM or global use.
 
+## Promoted Candidate Domains
+
+Use `window.slopsmith.candidateDomains` or `window.slopsmith.capabilities.command(...)` for runtime state that is not just UI placement.
+
+Practice providers register once, then start sessions from visible user actions. Background requesters can attach only to an already-active compatible session:
+
+```js
+const host = window.slopsmith.candidateDomains;
+host.registerParticipant({ domain: 'practice-session', pluginId: 'practice', participantId: 'loop-trainer', role: 'provider', capabilities: ['loop', 'section-repeat'] });
+await host.dispatch({ domain: 'practice-session', command: 'start', payload: { authorization: 'user-action', playbackSessionId: 'playback-1', requesterId: 'user', mode: 'loop' } });
+```
+
+Audio effect providers register by live route/logical key. Select, bypass, and restore are user-action boundaries; model, IR, preset, and node internals stay provider-owned:
+
+```js
+host.registerParticipant({ domain: 'audio-effects', pluginId: 'nam_tone', participantId: 'nam-main', role: 'provider', routeKey: 'main', logicalKey: 'main-route', sourceMode: 'native' });
+await host.dispatch({ domain: 'audio-effects', command: 'select-chain', payload: { authorization: 'user-action', routeKey: 'main', providerId: 'nam-main', chainSummary: { preset: 'Lead' } } });
+```
+
+Recording providers keep media and saved-take references private. The host stores only consent, duration, non-persistent storage summaries, dependencies, and terminal outcomes:
+
+```js
+host.registerParticipant({ domain: 'recording', pluginId: 'studio', participantId: 'take-recorder', role: 'provider' });
+await host.dispatch({ domain: 'recording', command: 'start', payload: { authorization: 'user-action', requesterId: 'user', purpose: 'practice-take' } });
+```
+
+Collaboration providers use session-scoped permissions. Remote intents are forwarded only when the action class is allowed for the current session, and permissions expire when the session ends:
+
+```js
+host.registerParticipant({ domain: 'collaboration', pluginId: 'multiplayer', participantId: 'room-provider', role: 'provider' });
+const created = await host.dispatch({ domain: 'collaboration', command: 'create', payload: { authorization: 'user-action', requesterId: 'user', allowedActionClasses: ['playback.start'] } });
+await host.dispatch({ domain: 'collaboration', command: 'forward-intent', payload: { sessionId: created.payload.session.sessionId, actionClass: 'playback.start', targetDomain: 'playback', command: 'start' } });
+```
+
+Record expected legacy paths with the stable bridge ids (`practice-session.legacy-playback-loop`, `audio-effects.legacy-nam-routing`, `recording.legacy-practice-take`, `collaboration.legacy-remote-control`, etc.). Unsupported or unexpected legacy paths should set `expected: false` or use `recordUnsupportedLegacy(...)` so removal gates stay honest.
+
 ## Jobs Provider And Requester
 
 Plugins that run long-lived work should register as `jobs` providers and keep actual work private. The jobs host only stores safe summaries, provider ids, selected-provider choices, progress, terminal outcomes, and provider-declared recovery references.

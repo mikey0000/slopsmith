@@ -403,3 +403,5 @@ The host contributes one redaction-safe diagnostics payload:
 ```
 
 The payload must stay under 100 KB and preserve active failures, active conflicts, active bridge hits, blocked gates, and at least five recent critical outcomes per promoted domain.
+
+Reviewed forbidden diagnostics data: candidate-domain snapshots and command payloads must not include raw audio, recordings, samples, waveforms, model files, impulse responses, device labels, stable hardware identifiers, personal identifiers, invite secrets, tokens, network addresses, message contents, local paths, filenames, private URLs, command payloads, callback details, live handles, media buffers, saved-take references, per-note private scoring details, raw song filenames, or plugin-private payloads. The host may retain only redaction-safe summaries such as provider ids, route keys, bounded status strings, aggregate counts, permission action classes, dependency status, and bridge ids.

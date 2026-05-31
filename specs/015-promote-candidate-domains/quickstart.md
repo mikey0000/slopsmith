@@ -77,6 +77,14 @@ Run backend validation only if backend plugin inventory, settings export/import 
 uv run pytest tests/test_plugins.py tests/test_settings_export.py tests/test_settings_api.py -q
 ```
 
+## Implementation Validation Results
+
+- Focused validation passed: `node --test tests/js/candidate_domains_*.test.js` (15 tests).
+- Adjacent validation passed: `node --test tests/js/capabilities_*.test.js tests/js/audio_session_*.test.js tests/js/playback_*.test.js tests/js/note_detection_*.test.js tests/js/privileged_capabilities_*.test.js tests/js/ui_specialized_*.test.js tests/js/capability_inspector_render.test.js` (170 tests).
+- Syntax checks passed for `static/capabilities/candidate-domains.js`, `static/capabilities.js`, `plugins/capability_inspector/screen.js`, and the touched bridge hook file `static/app.js`.
+- Browser smoke: Docker was unavailable locally (`docker: command not found`), so the native fallback server was started with `PYTHONPATH="lib:." HOST=127.0.0.1 PORT=8000 CONFIG_DIR=/tmp/slopsmith-candidate-domains-pw-config DLC_DIR="$PWD/tests/fixtures" SLOPSMITH_DEMO_MODE=1 uv run python main.py`; then `npm test -- --project=chromium tests/browser/basic-load.spec.ts tests/browser/check-errors.spec.ts` passed (7 tests), including the candidate-domain smoke scenario and Capability Inspector panel check.
+- Backend validation skipped: this slice did not change backend plugin inventory, settings export/import endpoints, plugin manifest output, or diagnostics bundle backend behavior.
+
 ## Manual Smoke Checklist
 
 - Practice: start a user-approved practice session, attempt a concurrent start for the same playback session, verify compatible attach or deterministic conflict, pause/resume/end, and inspect safe progress summaries.

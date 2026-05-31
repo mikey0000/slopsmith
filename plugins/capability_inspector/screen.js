@@ -28,6 +28,12 @@
             domains: Object.freeze(['playback', 'visualization', 'audio-mix', 'audio-input', 'audio-monitoring', 'stems', 'note-detection']),
         }),
         Object.freeze({
+            id: 'candidate-domains',
+            label: 'Promoted Candidate Domains',
+            summary: 'Practice, effects, recording, and collaboration coordination surfaces promoted from specialized UI work.',
+            domains: Object.freeze(['practice-session', 'audio-effects', 'recording', 'collaboration']),
+        }),
+        Object.freeze({
             id: 'privileged-runtime',
             label: 'Privileged Runtime',
             summary: 'Explicit-confirmation surfaces for local data, plugin lifecycle, recordings, services, and subprocess work.',
@@ -49,11 +55,15 @@
     const DOMAIN_ICONS = Object.freeze({
         library: 'bookOpen',
         playback: 'playCircle',
+        'practice-session': 'flag',
         visualization: 'monitor',
+        'audio-effects': 'sliders',
         'audio-mix': 'sliders',
         'audio-monitoring': 'headphones',
         stems: 'sliders',
         'note-detection': 'activity',
+        recording: 'activity',
+        collaboration: 'network',
         'ui.contributions': 'puzzle',
         diagnostics: 'fileSearch',
         pipeline: 'activity',
@@ -1525,11 +1535,70 @@
         return null;
     }
 
+    function candidateDomainsSnapshot() {
+        const api = window.slopsmith && window.slopsmith.candidateDomains;
+        if (!api) return null;
+        try {
+            if (typeof api.snapshotDiagnostics === 'function') return api.snapshotDiagnostics({ exportMode: 'local-inspector' });
+            if (typeof api.getDiagnostics === 'function') return api.getDiagnostics({ exportMode: 'local-inspector' });
+            if (typeof api.snapshot === 'function') return api.snapshot({ exportMode: 'local-inspector' });
+        } catch (_) { return null; }
+        return null;
+    }
+
     function privilegedCapabilitiesSnapshot() {
         const api = window.slopsmith && window.slopsmith.privilegedCapabilities;
         if (!api || typeof api.snapshot !== 'function') return null;
         try { return api.snapshot({ exportMode: 'local-inspector' }); }
         catch (_) { return null; }
+    }
+
+    function candidateDomainsSupportPanel(candidateData) {
+        if (!candidateData || candidateData.schema !== 'slopsmith.candidate_domains.diagnostics.v1') return '';
+        const domains = Array.isArray(candidateData.domains) ? candidateData.domains : [];
+        const participants = Array.isArray(candidateData.participants) ? candidateData.participants : [];
+        const bridges = Array.isArray(candidateData.bridges) ? candidateData.bridges : [];
+        const gates = Array.isArray(candidateData.migrationGates) ? candidateData.migrationGates : [];
+        const conflicts = Array.isArray(candidateData.conflicts) ? candidateData.conflicts : [];
+        const outcomes = Array.isArray(candidateData.recentCriticalOutcomes) ? candidateData.recentCriticalOutcomes.slice(-8) : [];
+        const notes = Array.isArray(candidateData.redactionNotes) ? candidateData.redactionNotes : [];
+        const activeState = candidateData.activeState || {};
+        const practice = activeState['practice-session'] && Array.isArray(activeState['practice-session'].practiceSessions) ? activeState['practice-session'].practiceSessions : [];
+        const effects = activeState['audio-effects'] && Array.isArray(activeState['audio-effects'].effectChains) ? activeState['audio-effects'].effectChains : [];
+        const recordings = activeState.recording && Array.isArray(activeState.recording.recordings) ? activeState.recording.recordings : [];
+        const collaboration = activeState.collaboration && Array.isArray(activeState.collaboration.collaborationSessions) ? activeState.collaboration.collaborationSessions : [];
+        const bridgeHits = bridges.reduce((sum, bridge) => sum + Number(bridge.hitCount || 0), 0);
+        const blockedGates = gates.filter(gate => gate.status === 'blocked').length;
+        const unavailable = participants.filter(item => ['disabled', 'unavailable', 'degraded', 'failed'].includes(item.availability) || item.enabled === false).length;
+        return `<section class="mb-4 rounded-lg border border-gray-800 bg-dark-900/40 p-4" data-candidate-domains-support>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h3 class="text-sm font-semibold text-white">Candidate domains</h3>
+                    <p class="mt-1 text-xs text-gray-500">Practice sessions, audio effects, recording, collaboration, migration gates, bridge hits, and redaction-safe outcomes.</p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    ${pill(`${participants.length} participant${participants.length === 1 ? '' : 's'}`, participants.length ? 'info' : 'muted')}
+                    ${pill(`${practice.length} practice`, practice.length ? 'used' : 'muted')}
+                    ${pill(`${effects.length} chain${effects.length === 1 ? '' : 's'}`, effects.length ? 'used' : 'muted')}
+                    ${pill(`${recordings.length} recording${recordings.length === 1 ? '' : 's'}`, recordings.length ? 'warning' : 'muted')}
+                    ${pill(`${collaboration.length} collaboration`, collaboration.length ? 'used' : 'muted')}
+                    ${pill(`${bridgeHits} bridge hit${bridgeHits === 1 ? '' : 's'}`, bridgeHits ? 'used' : 'muted')}
+                    ${pill(`${blockedGates} blocked gate${blockedGates === 1 ? '' : 's'}`, blockedGates ? 'warning' : 'clean')}
+                    ${pill(`${conflicts.length} conflict${conflicts.length === 1 ? '' : 's'}`, conflicts.length ? 'warning' : 'clean')}
+                    ${pill(`${unavailable} issue${unavailable === 1 ? '' : 's'}`, unavailable ? 'warning' : 'clean')}
+                </div>
+            </div>
+            <div class="mt-3 grid gap-2 text-xs text-gray-400 md:grid-cols-2">
+                <div data-candidate-domains-summary>Domains: ${domains.map(item => `${text(item.domain)}:${text(item.participantCount || 0)}:${text(item.activeCount || 0)}:${text(item.bridgeHits || 0)}`).join(', ') || 'none'}</div>
+                <div data-candidate-domains-size>Diagnostics: ${text(candidateData.snapshotBytes || 0)} bytes${notes.length ? `; notes: ${notes.slice(0, 5).map(note => text(note)).join(', ')}` : ''}</div>
+                <div data-candidate-domains-participants>Participants: ${participants.map(item => `${text(item.pluginId)}:${text(item.participantId)}:${text(item.domain)}:${text(item.role)}:${text(item.sourceMode || item.compatibilityMode || 'native')}:${text(item.availability || 'unknown')}${item.supersededBy ? `:superseded-by-${text(item.supersededBy)}` : ''}`).join(', ') || 'none'}</div>
+                <div data-candidate-domains-active>Active: practice=${practice.map(item => `${text(item.sessionId)}:${text(item.state)}:${text(item.providerId)}`).join('+') || 'none'}; effects=${effects.map(item => `${text(item.routeKey)}:${text(item.providerId)}:${text(item.state)}${item.bypassed ? ':bypassed' : ''}`).join('+') || 'none'}; recording=${recordings.map(item => `${text(item.recordingId)}:${text(item.state)}:${text(item.providerId)}`).join('+') || 'none'}; collaboration=${collaboration.map(item => `${text(item.sessionId)}:${text(item.participantCount)}:${text(item.permissions && item.permissions.join('+') || 'none')}`).join('+') || 'none'}</div>
+                <div data-candidate-domains-bridges>Bridges: ${bridges.map(item => `${text(item.bridgeId)}:${text(item.domain)}:${text(item.status)}:${text(item.hitCount || 0)}${item.expected ? ':expected' : ':unexpected'}`).join(', ') || 'none'}</div>
+                <div data-candidate-domains-gates>Migration gates: ${gates.map(item => `${text(item.domain)}:${text(item.status)}:${item.nativeCoverage ? 'native' : 'missing'}:${text(item.unexpectedBridgeHits || 0)}:${text(item.unsupportedLegacyHits || 0)}:${text((item.blockers || []).join('+') || 'none')}`).join(', ') || 'none'}</div>
+                <div data-candidate-domains-conflicts>Conflicts: ${conflicts.map(item => `${text(item.domain)}:${text(item.type)}:${text((item.participants || []).join('+') || item.routeKey || 'unknown')}`).join(', ') || 'none'}</div>
+                <div data-candidate-domains-outcomes>Outcomes: ${outcomes.map(item => `${text(item.domain)}:${text(item.operation)}:${text(item.status)}`).join(', ') || 'none'}</div>
+            </div>
+        </section>`;
     }
 
     function privilegedCapabilitiesSupportPanel(privData) {
@@ -1955,7 +2024,8 @@
         const uiContributionsPanel = uiContributionsSupportPanel(uiContributionsSnapshot());
         const uiNavigationPanel = uiNavigationSupportPanel(uiNavigationSnapshot());
         const specializedUiPanel = specializedUiSupportPanel(specializedUiSnapshot());
-        content.innerHTML = jobsPanel + privilegedPanel + playbackPanel + audioPanel + noteDetectionPanel + uiContributionsPanel + uiNavigationPanel + specializedUiPanel + (selected
+        const candidateDomainsPanel = candidateDomainsSupportPanel(candidateDomainsSnapshot());
+        content.innerHTML = jobsPanel + privilegedPanel + playbackPanel + audioPanel + noteDetectionPanel + uiContributionsPanel + uiNavigationPanel + specializedUiPanel + candidateDomainsPanel + (selected
             ? visible.map(pipeline => domainGraphView(pipeline, shimsByCapability.get(pipeline.name) || [], expectedShimsByCapability.get(pipeline.name) || [])).join('')
             : groupedPipelines(visible).map(entry => pipelineGroupSection(entry, shimsByCapability, expectedShimsByCapability, { defaultExpanded: false })).join(''))
             || '<div class="text-gray-500 text-sm">No capability domains registered.</div>';

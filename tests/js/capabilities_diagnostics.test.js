@@ -1,6 +1,18 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadCapabilities } = require('./capabilities_test_harness');
+const { loadCandidateDomains } = require('./candidate_domains_test_harness');
+
+test('diagnostics include active promoted candidate-domain review metadata', () => {
+    const { capabilities } = loadCandidateDomains();
+    const pipelines = capabilities.snapshotDiagnostics().pipelines;
+    for (const domain of ['practice-session', 'audio-effects', 'recording', 'collaboration']) {
+        const pipeline = pipelines.find(entry => entry.name === domain);
+        assert.ok(pipeline, `${domain} should be registered`);
+        assert.equal(pipeline.review.lifecycle, 'active');
+        assert.equal(pipeline.review.tone, 'clean');
+    }
+});
 
 test('diagnostics snapshots redact paths and trim recent decisions under 64 KB', async () => {
     const window = loadCapabilities();

@@ -4767,6 +4767,30 @@ function _recordPlaybackBridge(bridgeId, legacySurface, reason) {
         source: 'core.app',
         reason: reason || 'legacy playback surface used',
     });
+    if (String(bridgeId || '').includes('loop')) {
+        _recordCandidateDomainBridge('practice-session', 'practice-session.legacy-playback-loop', legacySurface, reason || 'legacy playback loop surface used');
+    }
+}
+
+function _candidateDomainApi() {
+    return window.slopsmith && window.slopsmith.candidateDomains && window.slopsmith.candidateDomains.version === 1
+        ? window.slopsmith.candidateDomains
+        : null;
+}
+
+function _recordCandidateDomainBridge(domain, bridgeId, legacySurface, reason, pluginId) {
+    const host = _candidateDomainApi();
+    if (!host || typeof host.recordBridgeHit !== 'function') return;
+    try {
+        host.recordBridgeHit({
+            domain,
+            bridgeId,
+            pluginId: pluginId || 'core.app',
+            legacySurface,
+            expected: true,
+            reason: reason || 'legacy candidate-domain surface used',
+        });
+    } catch (_) {}
 }
 
 function _currentPlaybackSnapshot() {
@@ -7357,6 +7381,11 @@ async function _registerLegacyPluginUiContributions(plugin) {
         window.slopsmith?.uiSpecializedHosts?.recordPluginHydration?.(plugin);
     } catch (e) {
         console.warn('[ui-specialized-hosts] plugin hydration bridge failed:', e);
+    }
+    try {
+        window.slopsmith?.candidateDomains?.recordPluginHydration?.(plugin);
+    } catch (e) {
+        console.warn('[candidate-domains] plugin hydration bridge failed:', e);
     }
 }
 

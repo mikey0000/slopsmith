@@ -87,11 +87,13 @@ The host owns surface-specific metadata, deterministic conflict state, native-ov
 
 Bridge removal gates are: native records cover normal settings, player, shortcut, command, visualization, tour, and library-action smoke; normal app usage shows no unexpected bridge hits; conflicts and accessibility violations are visible in diagnostics; delegated work uses `jobs` or `privileged-capabilities`; repeated hydration does not duplicate records; and support snapshots contain no settings values, user text, raw selectors, URLs, local paths, callbacks, handles, media, recordings, song filenames, or plugin-private payloads.
 
-## Recommended Next Slices
+## Promoted Candidate Domain Slice
 
-The plugin inventory suggests this migration order after the audio graph/session, playback, jobs, note-detection, privileged cleanup, and UI navigation/screens slices:
+The candidate-domain slice promotes `practice-session`, `audio-effects`, `recording`, and `collaboration` to active runtime domains through [static/capabilities/candidate-domains.js](../static/capabilities/candidate-domains.js). These domains proved distinct during specialized UI work because they coordinate runtime state rather than UI placement: practice sessions, live effects routes, recording workflows, and collaboration permissions.
 
-1. Promote remaining candidate domains that proved distinct during specialized UI work, especially `practice-session`, `audio-effects`, `recording`, and `collaboration` when their host/provider boundaries are specified.
+The host owns shared participant registration, enablement persistence, native-over-compatibility supersession, prompt-free list/inspect, known bridge inventory, migration gates, diagnostics contribution, and `slopsmith.candidate_domains.diagnostics.v1` snapshots capped at 100 KB. Bridge ids are stable and diagnostics-only: practice loop/UI/note-feedback bridges, tone/NAM/MIDI amp bridges, diagnostics/tuning/practice-take recording bridges, and multiplayer/setlist/remote-control collaboration bridges.
+
+Removal gates are: native coverage exists for each domain, normal smoke runs show no unexpected or unsupported bridge hits, duplicate provider ownership is visible and resolved, unavailable dependencies are distinguishable, user-action boundaries block background starts, repeated plugin hydration does not create duplicate participants or bridge records, and support snapshots contain no raw audio, recordings, device labels, identities, network addresses, tokens, local paths, filenames, private URLs, command payloads, callbacks, handles, media buffers, messages, saved-take refs, per-note private scoring data, raw song filenames, or plugin-private payloads.
 
 ## UI/UX Migration Path
 
@@ -144,7 +146,7 @@ These candidate domains were surfaced by the included plugin inventory but are n
 | `collaboration` | multi-provider | sensitive | Room/session lifecycle, participant identity redaction, shared playback sync, conflict policy, and disconnect recovery. | Multiplayer is a distinct real-time coordination surface. |
 | `external-services` | diagnostic or privileged metadata | privileged | Network/download/subprocess integration inventory, endpoint attribution, confirmation policy, and failure diagnostics. | Update Manager, Find More, Sloppak Converter, and media jobs reach outside local Slopsmith state. |
 
-Candidate domains can also remain as safety metadata on existing domains. For example, `external-services` may be more useful as a cross-cutting review tag than as a dispatchable runtime capability.
+`recording`, `audio-effects`, `practice-session`, and `collaboration` are now active runtime domains. The table keeps their original inventory evidence for migration context; new plugins should use the active host contract instead of treating them as speculative names. Candidate domains can also remain as safety metadata on existing domains. For example, `external-services` may be more useful as a cross-cutting review tag than as a dispatchable runtime capability.
 
 ## Domain Versioning
 
