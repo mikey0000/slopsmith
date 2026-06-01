@@ -326,6 +326,47 @@ test('open-source rejects a non-selected duplicate sharing the logical key, addr
     assert.equal(right.payload.providerId, 'native_provider');
 });
 
+test('enumerateInputSources returns distinct sourceId pseudonyms across sources', async () => {
+    const window = loadAudioSession();
+    const audioSession = window.slopsmith.audioSession;
+    const provider = makeInputProvider({
+        providerId: 'multi_provider',
+        sourceId: 'mp-bootstrap',
+        logicalSourceKey: 'mp:bootstrap',
+        sources: [
+            { sourceId: 'mp-raw-1', logicalSourceKey: 'mp:one', kind: 'instrument', safeLabel: 'In 1' },
+            { sourceId: 'mp-raw-2', logicalSourceKey: 'mp:two', kind: 'instrument', safeLabel: 'In 2' },
+        ],
+    });
+    audioSession.registerInputSource(provider.source);
+    const enumerated = await audioSession.enumerateInputSources({ providerId: 'multi_provider', explicit: true, requesterId: 'settings' });
+
+    assert.equal(enumerated.outcome, 'handled');
+    assert.equal(enumerated.payload.sources.length, 2);
+    const ids = enumerated.payload.sources.map(source => source.sourceId);
+    ids.forEach(id => assert.match(id, /^source-\d+$/));
+    // Distinct sources must get distinct pseudonyms, not all collapse to `source-01`.
+    assert.equal(new Set(ids).size, 2);
+});
+
+test('open-session ids correlate between openSessions and recentOutcomes in a snapshot', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+
+    await registerSource(api, { sourceId: 'corr-raw', logicalSourceKey: 'test:corr' });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'test:corr' } });
+    const open = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect' } });
+    assert.equal(open.outcome, 'handled');
+
+    const openId = open.payload.openSessionId;
+    const snap = window.slopsmith.audioSession.snapshot();
+    assert.equal(snap.domains['audio-input'].openSessions[0].openSessionId, openId);
+    const openOutcome = snap.recentOutcomes.find(outcome => outcome.operation === 'open-source' && outcome.status === 'open' && outcome.openSessionId);
+    assert.ok(openOutcome);
+    // The generated input-open id is left verbatim so an outcome correlates with its open session.
+    assert.equal(openOutcome.openSessionId, openId);
+});
+
 test('stopSession closes open input sessions and notifies providers', async () => {
     const window = loadAudioSession();
     const api = window.slopsmith.capabilities;
