@@ -241,6 +241,22 @@ test('open-source and close-source ignore a payload requesterId so callers canno
     assert.equal(spoofClose.payload.requesters.some(item => item.requesterId === 'note_detect'), true);
 });
 
+test('close-source resolves by logicalSourceKey when requiredChannelShape is omitted', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+
+    // Default source is stereo; open without a channel-shape hint so the session is keyed by the
+    // source's resolved shape, then close by logical key alone (requiredChannelShape is optional).
+    await registerSource(api, { sourceId: 'closable-raw', logicalSourceKey: 'test:closable' });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'test:closable' } });
+    const open = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect' } });
+    assert.equal(open.outcome, 'handled');
+
+    const close = await api.dispatch({ capability: 'audio-input', command: 'close-source', source: 'note_detect', payload: { requesterId: 'note_detect', logicalSourceKey: 'test:closable' } });
+    assert.equal(close.outcome, 'handled');
+    assert.equal(close.payload.state, 'closed');
+});
+
 test('stopSession closes open input sessions and notifies providers', async () => {
     const window = loadAudioSession();
     const api = window.slopsmith.capabilities;

@@ -1185,11 +1185,27 @@
         // caller cannot release a shared open-session reference it does not own.
         const requesterId = _requesterId(requester, 'unknown');
         const openSessionId = _string(source.openSessionId || source.id);
+        const logicalSourceKey = _string(source.logicalSourceKey);
         const requiredShape = _requiredChannelShape(source.requiredChannelShape || source.channelShape || source.channel);
-        const key = source.logicalSourceKey ? _openSessionKey(source.logicalSourceKey, requiredShape) : '';
-        const session = openSessionId
-            ? Array.from(currentSession.openInputSessions.values()).find(item => item.openSessionId === openSessionId)
-            : currentSession.openInputSessions.get(key);
+        const key = logicalSourceKey ? _openSessionKey(logicalSourceKey, requiredShape) : '';
+        let session = null;
+        if (openSessionId) {
+            session = Array.from(currentSession.openInputSessions.values()).find(item => item.openSessionId === openSessionId) || null;
+        } else if (key && currentSession.openInputSessions.has(key)) {
+            session = currentSession.openInputSessions.get(key);
+        } else if (logicalSourceKey) {
+            // requiredChannelShape is optional, so the exact channel-shape key may not match the
+            // shape the session was opened with. Fall back to the logical source key — unambiguous
+            // only when a single session is open for it; otherwise require shape/openSessionId.
+            const matches = Array.from(currentSession.openInputSessions.values()).filter(item => item.logicalSourceKey === logicalSourceKey);
+            if (matches.length === 1) {
+                session = matches[0];
+            } else if (matches.length > 1) {
+                const result = _failed('Multiple open input sessions match the logical source key; specify requiredChannelShape or openSessionId');
+                _recordOutcome({ domain: 'audio-input', operation: 'close-source', participantId: requesterId, requesterId, logicalSourceKey, outcome: result.outcome, status: 'ambiguous', reason: result.reason });
+                return result;
+            }
+        }
         if (!session) {
             const result = _noHandler('No matching open input session exists');
             _recordOutcome({ domain: 'audio-input', operation: 'close-source', participantId: requesterId, requesterId, openSessionId, outcome: result.outcome, status: 'missing', reason: result.reason });
