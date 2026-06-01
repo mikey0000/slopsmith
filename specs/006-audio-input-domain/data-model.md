@@ -16,7 +16,7 @@ Fields:
 - `selected`: whether this source matches the current selected logical source.
 - `sourceMode`: `native`, `compatibility`, or `core`.
 - `compatibilitySource`: legacy surface name when compatibility-backed.
-- `supersededBy`: native source/provider id when this compatibility-backed source is hidden from user-visible lists.
+- `supersededBy`: the winning source's `sourceId` (not a providerId) when this compatibility-backed source is hidden from user-visible lists; pseudonymized alongside other source ids in diagnostics.
 - `reason`: bounded redaction-safe reason when unavailable, denied, failed, degraded, or incompatible.
 - `registeredAt`, `lastSeenAt`, `lastChangedAt`: timestamps for hydration and diagnostics.
 

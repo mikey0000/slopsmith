@@ -325,6 +325,24 @@ test('open-source never switches to a non-selected source addressed by raw sourc
     assert.equal(selectedOpen.payload.logicalSourceKey, 'test:primary');
 });
 
+test('open-source emits an open-session-shaped payload (with requester attribution) for a pre-denied source', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+    const deniedEvents = captureEvents(window, 'audio-input:permission-denied');
+
+    await registerSource(api, { sourceId: 'predenied-raw', logicalSourceKey: 'test:predenied', availability: 'denied', reason: 'permission denied' });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'test:predenied' } });
+    const denied = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect', purpose: 'note-detection' } });
+
+    assert.equal(denied.outcome, 'denied');
+    const payload = deniedEvents[0].payload;
+    assert.ok(payload.openSessionId);
+    assert.equal(payload.requesters[0].requesterId, 'note_detect');
+    assert.equal(payload.requesters[0].purpose, 'note-detection');
+    // Requester entries match the real open-session shape — no per-requester openedAt.
+    assert.equal('openedAt' in payload.requesters[0], false);
+});
+
 test('open-source reports the selected source as unavailable when no matching source is registered', async () => {
     const window = loadAudioSession();
     const api = window.slopsmith.capabilities;

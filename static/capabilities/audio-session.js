@@ -1225,9 +1225,14 @@
             return result;
         }
         if (selected.availability !== 'available') {
-            const result = selected.availability === 'denied' ? _denied(selected.reason || 'Input permission denied', _redactedSource(selected, _newPseudonymizer())) : _degraded(selected.reason || `Input source is ${selected.availability}`, _redactedSource(selected, _newPseudonymizer()));
+            // Emit an OpenInputSessionSummary-shaped payload (with requester attribution) for a
+            // denied/unavailable selected source too, so consumers see one consistent event schema
+            // across pre-marked and provider-reported denials.
+            const reason = _boundedReason(selected.reason) || (selected.availability === 'denied' ? 'Input permission denied' : `Input source is ${selected.availability}`);
+            const session = _inputSessionSummary({ source: selected, requesterId, purpose: source.purpose, channelShape: selected.channelSummary && selected.channelSummary.channelShape, state: selected.availability, reason }, _newPseudonymizer());
+            const result = selected.availability === 'denied' ? _denied(reason, session) : _degraded(reason, session);
             _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, providerId: selected.providerId, sourceId: selected.sourceId, logicalSourceKey: selected.logicalSourceKey, outcome: result.outcome, status: selected.availability, reason: result.reason });
-            capabilities.emitEvent('audio-input', result.outcome === 'denied' ? 'permission-denied' : 'source-open-degraded', result.payload);
+            capabilities.emitEvent('audio-input', result.outcome === 'denied' ? 'permission-denied' : 'source-open-degraded', session);
             _touch();
             return result;
         }
@@ -1697,7 +1702,9 @@
             providerId: source.providerId || spec.providerId || '',
             channelShape: _channelShape(spec.channelShape, 'unknown'),
             state: _string(spec.state, 'open'),
-            requesters: [_requesterRef(spec.requesterId, spec.purpose)].filter(item => item.requesterId),
+            // Match _redactedOpenSession's requester shape ({ requesterId, purpose }) — no per-requester
+            // openedAt — so degraded session summaries and real open sessions share one schema.
+            requesters: [{ requesterId: _requesterId(spec.requesterId), purpose: _boundedReason(spec.purpose).slice(0, 80) }].filter(item => item.requesterId),
             reason: _boundedReason(spec.reason),
         };
     }
