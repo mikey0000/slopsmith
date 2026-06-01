@@ -990,6 +990,16 @@
             _touch();
             return result;
         }
+        // sourceId is the global Map key, so a sourceId already owned by a different provider would
+        // silently overwrite that provider's record. Reject the collision instead — providers must
+        // namespace sourceId to be globally unique (the stable cross-provider handle is logicalSourceKey).
+        const existingById = currentSession.inputSources.get(input.sourceId);
+        if (existingById && existingById.providerId !== input.providerId) {
+            const result = _failed('Input source sourceId collides with another provider; sourceId must be globally unique');
+            _recordOutcome({ domain: 'audio-input', operation: 'register-source', participantId: input.providerId, providerId: input.providerId, sourceId: input.sourceId, logicalSourceKey: input.logicalSourceKey, outcome: result.outcome, status: 'sourceid-collision', reason: result.reason });
+            _touch();
+            return result;
+        }
         const provider = _normalizeInputProvider(source, input);
         const existingByRecord = Array.from(currentSession.inputSources.values()).find(item => _sourceRecordKey(item) === _sourceRecordKey(input));
         const existing = currentSession.inputSources.get(input.sourceId) || existingByRecord || null;

@@ -134,6 +134,23 @@ test('unregister-source uses providerId to target the right source among logical
     assert.equal(audioSession.snapshot().domains['audio-input'].totalSources, 1);
 });
 
+test('register-source rejects a sourceId already owned by another provider', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+
+    const first = await api.dispatch({ capability: 'audio-input', command: 'register-source', source: 'prov_a', payload: { sourceId: 'shared-id', logicalSourceKey: 'a:key', providerId: 'prov_a' } });
+    const collision = await api.dispatch({ capability: 'audio-input', command: 'register-source', source: 'prov_b', payload: { sourceId: 'shared-id', logicalSourceKey: 'b:key', providerId: 'prov_b' } });
+    // Re-registering the same source by the same provider is still an update, not a collision.
+    const update = await api.dispatch({ capability: 'audio-input', command: 'register-source', source: 'prov_a', payload: { sourceId: 'shared-id', logicalSourceKey: 'a:key', providerId: 'prov_a' } });
+
+    assert.equal(first.outcome, 'handled');
+    assert.equal(collision.outcome, 'failed');
+    assert.equal(update.outcome, 'handled');
+    // The original provider's source survives the rejected collision.
+    const inspected = await api.dispatch({ capability: 'audio-input', command: 'inspect', source: 'test', payload: { logicalSourceKey: 'a:key' } });
+    assert.equal(inspected.payload.source.providerId, 'prov_a');
+});
+
 test('register-source rejects a logicalSourceKey that is not redaction-safe', async () => {
     const window = loadAudioSession();
     const api = window.slopsmith.capabilities;

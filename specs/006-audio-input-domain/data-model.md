@@ -6,7 +6,7 @@ Provider-owned input option such as a browser microphone, desktop/native device,
 
 Fields:
 
-- `sourceId`: provider-scoped runtime identifier. Required for commands but redacted/pseudonymized in diagnostics.
+- `sourceId`: provider-supplied runtime identifier that MUST be globally unique across providers — it is the registry key, so a provider must namespace it (e.g. prefix with its provider id); registering a `sourceId` already owned by another provider is rejected. Required for commands but redacted/pseudonymized in diagnostics. The stable cross-provider handle is `logicalSourceKey`.
 - `logicalSourceKey`: provider-supplied redaction-safe key used for restore, repeated hydration, and native/legacy duplicate suppression. Required.
 - `providerId`: participant/provider id that owns enumeration and open/close operations. Required.
 - `kind`: bounded source type such as `instrument`, `microphone`, `desktop`, `plugin`, `virtual`, or `unknown`.
