@@ -119,6 +119,34 @@ test('unknown unregister echoes the requested logicalSourceKey/providerId withou
     assert.equal(removed.payload.removed, false);
 });
 
+test('unregister-source uses providerId to target the right source among logical-key duplicates', () => {
+    const window = loadAudioSession();
+    const audioSession = window.slopsmith.audioSession;
+
+    audioSession.registerInputSource({ sourceId: 'native-x', logicalSourceKey: 'dup:disambig', providerId: 'native_p', kind: 'instrument', safeLabel: 'N' });
+    audioSession.registerInputSource({ sourceId: 'compat-x', logicalSourceKey: 'dup:disambig', providerId: 'compat_p', compatibilitySource: 'legacy', kind: 'instrument', safeLabel: 'C' });
+
+    // Without providerId, priority resolves to the native winner; the compat providerId must target compat.
+    const removed = audioSession.unregisterInputSource({ logicalSourceKey: 'dup:disambig', providerId: 'compat_p' });
+
+    assert.equal(removed.outcome, 'handled');
+    assert.equal(removed.payload.providerId, 'compat_p');
+    assert.equal(audioSession.snapshot().domains['audio-input'].totalSources, 1);
+});
+
+test('register-source rejects a logicalSourceKey that is not redaction-safe', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+
+    const result = await api.dispatch({ capability: 'audio-input', command: 'register-source', source: 'p', payload: { sourceId: 's1', providerId: 'p', logicalSourceKey: '/Users/me/secret token=abc123' } });
+
+    assert.equal(result.outcome, 'failed');
+    // The unsafe key must not be stored or leak into diagnostics.
+    const encoded = JSON.stringify(window.slopsmith.audioSession.snapshot());
+    assert.equal(encoded.includes('/Users/me'), false);
+    assert.equal(encoded.includes('token=abc123'), false);
+});
+
 test('caller-provided logical keys are bounded so a path/token cannot leak into diagnostics on a miss', () => {
     const window = loadAudioSession();
     const audioSession = window.slopsmith.audioSession;

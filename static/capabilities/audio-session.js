@@ -435,9 +435,16 @@
     function _findInputSource(query = {}) {
         const source = _plainObject(query);
         const sourceId = _string(source.sourceId || source.id);
+        const providerId = _string(source.providerId);
         const logicalSourceKey = _string(source.logicalSourceKey || source.logicalKey || source.sourceKey);
         if (sourceId && currentSession.inputSources.has(sourceId)) return currentSession.inputSources.get(sourceId);
-        const matches = Array.from(currentSession.inputSources.values()).filter(item => item.logicalSourceKey === logicalSourceKey);
+        let matches = Array.from(currentSession.inputSources.values()).filter(item => item.logicalSourceKey === logicalSourceKey);
+        // When a providerId is supplied (e.g. unregister-source), prefer that provider's source so a
+        // native + compatibility duplicate sharing one logical key resolves to the intended one.
+        if (providerId) {
+            const byProvider = matches.filter(item => item.providerId === providerId);
+            if (byProvider.length) matches = byProvider;
+        }
         if (!matches.length) return null;
         matches.sort((a, b) => _inputSourcePriority(a) - _inputSourcePriority(b) || _inputSourceAvailabilityRank(a) - _inputSourceAvailabilityRank(b) || a.providerId.localeCompare(b.providerId) || a.sourceId.localeCompare(b.sourceId));
         return matches[0];
@@ -946,6 +953,16 @@
         if (!input) {
             const result = _failed('Input source registration requires sourceId, providerId, and logicalSourceKey');
             _recordOutcome({ domain: 'audio-input', operation: 'register-source', outcome: result.outcome, reason: result.reason });
+            _touch();
+            return result;
+        }
+        // The logical key is surfaced verbatim in redaction-safe diagnostics, so the contract
+        // requires it to already be redaction-safe. Reject a key that _boundedReason would alter
+        // (a path, token, whitespace, or over-long value) rather than silently leaking it.
+        const boundedLogicalKey = _boundedReason(input.logicalSourceKey);
+        if (boundedLogicalKey !== input.logicalSourceKey) {
+            const result = _failed('Input source logicalSourceKey must be redaction-safe');
+            _recordOutcome({ domain: 'audio-input', operation: 'register-source', participantId: input.providerId, providerId: input.providerId, logicalSourceKey: boundedLogicalKey, outcome: result.outcome, status: 'unsafe-key', reason: result.reason });
             _touch();
             return result;
         }
