@@ -370,6 +370,22 @@ test('open-source rejects a non-selected duplicate sharing the logical key, addr
     assert.equal(right.payload.providerId, 'native_provider');
 });
 
+test('inspect resolves a raw sourceId to its source via the stable logical key', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+
+    await registerSource(api, { sourceId: 'inspect-raw-id', logicalSourceKey: 'test:inspectable' });
+
+    // The snapshot pseudonymizes sourceId, so inspect must resolve the raw provider sourceId itself.
+    const byRaw = await api.dispatch({ capability: 'audio-input', command: 'inspect', source: 'test', payload: { sourceId: 'inspect-raw-id' } });
+    assert.ok(byRaw.payload.source);
+    assert.equal(byRaw.payload.source.logicalSourceKey, 'test:inspectable');
+
+    const byKey = await api.dispatch({ capability: 'audio-input', command: 'inspect', source: 'test', payload: { logicalSourceKey: 'test:inspectable' } });
+    assert.ok(byKey.payload.source);
+    assert.equal(byKey.payload.source.logicalSourceKey, 'test:inspectable');
+});
+
 test('enumerateInputSources returns distinct sourceId pseudonyms across sources', async () => {
     const window = loadAudioSession();
     const audioSession = window.slopsmith.audioSession;

@@ -1072,7 +1072,11 @@
     function inspectInput(payload = {}) {
         const snapshotData = snapshot().domains['audio-input'];
         if (payload.sourceId || payload.logicalSourceKey) {
-            const match = snapshotData.sources.find(source => (payload.sourceId && source.sourceId === payload.sourceId) || (payload.logicalSourceKey && source.logicalSourceKey === payload.logicalSourceKey));
+            // Snapshot sourceIds are per-snapshot pseudonyms, so a raw sourceId can't match them.
+            // Resolve the request to its stable logicalSourceKey and match the snapshot on that.
+            const resolved = _findInputSource(payload);
+            const logicalSourceKey = resolved ? resolved.logicalSourceKey : _string(payload.logicalSourceKey || payload.logicalKey || payload.sourceKey);
+            const match = logicalSourceKey ? snapshotData.sources.find(source => source.logicalSourceKey === logicalSourceKey) : null;
             return _handled({ ...snapshotData, source: match || null });
         }
         return _handled(snapshotData);
