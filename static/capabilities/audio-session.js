@@ -1118,6 +1118,15 @@
             try {
                 const raw = await _withInputTimeout(handler({ providerId: provider.providerId, explicit: true, requesterId: _requesterId(payload.requesterId || payload.requester, 'enumerate') }), 'source.enumerate');
                 const result = _providerOutcome(raw);
+                // Preserve a provider's explicit non-handled outcome exactly (denied/failed/degraded/
+                // no-owner/no-handler/unsupported-command/incompatible-version/overridden) instead of
+                // treating it as an empty success or collapsing it to a generic degrade.
+                if (result.outcome !== 'handled') {
+                    const reason = _boundedReason(result.reason) || `Source enumeration ${result.outcome}`;
+                    _recordOutcome({ domain: 'audio-input', operation: 'source.enumerate', participantId: provider.providerId, providerId: provider.providerId, outcome: result.outcome, status: result.status || result.outcome, reason });
+                    _touch();
+                    return { outcome: result.outcome, reason, payload: { providerId: provider.providerId } };
+                }
                 const list = Array.isArray(result.payload && result.payload.sources) ? result.payload.sources : [];
                 for (const item of list) {
                     const response = registerInputSource({ ...item, providerId: item.providerId || provider.providerId, ownerPluginId: item.ownerPluginId || provider.ownerPluginId });

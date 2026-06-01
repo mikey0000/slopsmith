@@ -401,6 +401,37 @@ test('inspect by a shared logical key returns the native winner, not a suppresse
     assert.equal(inspected.payload.source.sourceMode, 'native');
 });
 
+test('enumerate propagates a provider source.enumerate denial instead of empty success', async () => {
+    const window = loadAudioSession();
+    const audioSession = window.slopsmith.audioSession;
+    const provider = makeInputProvider({
+        providerId: 'denier',
+        sourceId: 'denier-bootstrap',
+        logicalSourceKey: 'denier:bootstrap',
+        operationHandlers: {
+            'source.enumerate': () => ({ outcome: 'denied', reason: 'user declined microphone' }),
+        },
+    });
+    audioSession.registerInputSource(provider.source);
+
+    const enumerated = await audioSession.enumerateInputSources({ providerId: 'denier', explicit: true, requesterId: 'settings' });
+
+    assert.equal(enumerated.outcome, 'denied');
+    const outcomes = audioSession.snapshot().recentOutcomes;
+    assert.equal(outcomes.some(outcome => outcome.operation === 'source.enumerate' && outcome.outcome === 'denied'), true);
+
+    // A non-denied/failed explicit outcome is preserved exactly (not collapsed to degraded).
+    const incompatible = makeInputProvider({
+        providerId: 'oldproto',
+        sourceId: 'oldproto-bootstrap',
+        logicalSourceKey: 'oldproto:bootstrap',
+        operationHandlers: { 'source.enumerate': () => ({ outcome: 'incompatible-version', reason: 'needs v1' }) },
+    });
+    audioSession.registerInputSource(incompatible.source);
+    const enumeratedOld = await audioSession.enumerateInputSources({ providerId: 'oldproto', explicit: true, requesterId: 'settings' });
+    assert.equal(enumeratedOld.outcome, 'incompatible-version');
+});
+
 test('enumerateInputSources returns distinct sourceId pseudonyms across sources', async () => {
     const window = loadAudioSession();
     const audioSession = window.slopsmith.audioSession;
