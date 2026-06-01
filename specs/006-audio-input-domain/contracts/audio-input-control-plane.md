@@ -29,7 +29,8 @@ Commands are invoked through the capability runtime, for example `window.slopsmi
 Rules:
 
 - `inspect`, `list-sources`, and `select-source` are prompt-free.
-- `open-source` uses the selected source by default. A requester may include a matching `logicalSourceKey` or `sourceId` for disambiguation, but the command must not silently switch to a different source.
+- `requesterId` for `open-source`/`close-source` is bound to the authenticated dispatch caller; a payload-supplied `requesterId` is ignored so a caller cannot spoof another requester's identity or release a shared open session it does not own.
+- `open-source` uses the selected source by default. A requester may include a matching `logicalSourceKey` or `sourceId` for disambiguation, but the command must not silently switch to a different source — a hint that resolves to anything other than the selected source is rejected as `degraded`.
 - `open-source` returns `degraded` or `no-owner` when no selected source/provider exists.
 - `open-source` returns `incompatible-version` for unsupported provider contracts.
 - `open-source` returns `denied` for permission denied and `degraded`/`failed` for unavailable/provider-failed states, preserving distinct status fields.

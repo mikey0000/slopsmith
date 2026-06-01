@@ -829,9 +829,34 @@
     function stopSession(reason = 'Session stopped') {
         currentSession.state = 'stopped';
         currentSession.routeState = _normalizeRoute({ routeKind: 'unknown', availability: 'unavailable', reason });
+        _closeOpenInputSessions(reason);
         _recordOutcome({ domain: 'audio-mix', operation: 'session.stop', participantId: OWNER_ID, outcome: 'handled', reason });
         _touch();
         return snapshot();
+    }
+
+    // Tear down any open input sessions so providers release live capture when the
+    // session stops (e.g. song switch) instead of leaving microphones/instruments hot.
+    // Provider close is best-effort and non-blocking — teardown must not depend on it.
+    function _closeOpenInputSessions(reason) {
+        if (!currentSession.openInputSessions.size) return;
+        const boundedReason = _boundedReason(reason);
+        for (const session of Array.from(currentSession.openInputSessions.values())) {
+            const provider = currentSession.inputProviders.get(session.providerId);
+            const handler = provider && provider.operationHandlers && provider.operationHandlers['source.close'];
+            if (typeof handler === 'function') {
+                try {
+                    Promise.resolve(handler({ sourceId: session.sourceId, logicalSourceKey: session.logicalSourceKey, openSessionId: session.openSessionId, requesterIds: session.requesters.map(item => item.requesterId) })).catch(() => {});
+                } catch (err) { /* best-effort teardown */ }
+            }
+            session.state = 'closed';
+            session.closedAt = _now();
+            session.reason = boundedReason;
+            session.requesters = [];
+            _recordOutcome({ domain: 'audio-input', operation: 'close-source', participantId: OWNER_ID, providerId: session.providerId, sourceId: session.sourceId, logicalSourceKey: session.logicalSourceKey, openSessionId: session.openSessionId, outcome: 'handled', status: 'closed', reason: boundedReason });
+            capabilities.emitEvent('audio-input', 'source-closed', _redactedOpenSession(session, _newPseudonymizer()));
+        }
+        currentSession.openInputSessions.clear();
     }
 
     function setRoute(route) {
@@ -1038,15 +1063,22 @@
 
     async function openInputSource(payload = {}, requester = 'unknown') {
         const source = _plainObject(payload);
-        const requesterId = _requesterId(source.requesterId || requester, requester);
-        const selected = _findInputSource(source.logicalSourceKey || source.sourceId ? source : (currentSession.selectedInput || {}));
-        if (!currentSession.selectedInput && !selected) {
+        // Identity comes from the authenticated dispatch caller, never the payload —
+        // a payload-supplied requesterId could otherwise spoof another requester and
+        // misattribute or release shared open sessions it does not own.
+        const requesterId = _requesterId(requester, 'unknown');
+        const selectedInput = currentSession.selectedInput;
+        if (!selectedInput) {
             const result = _noOwner('No selected input source is available');
             _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, outcome: result.outcome, status: 'not-selected', reason: result.reason });
             capabilities.emitEvent('audio-input', 'source-open-degraded', { requesterId, state: 'unavailable', reason: result.reason });
             return result;
         }
-        if (!selected || (currentSession.selectedInput && source.logicalSourceKey && source.logicalSourceKey !== currentSession.selectedInput.logicalSourceKey)) {
+        // open-source uses the selected source by default; an explicit logicalSourceKey/sourceId
+        // may disambiguate but must resolve to the selected source — it must not silently switch.
+        const hasHint = !!(source.logicalSourceKey || source.sourceId);
+        const selected = _findInputSource(hasHint ? source : selectedInput);
+        if (!selected || selected.logicalSourceKey !== selectedInput.logicalSourceKey) {
             const result = _degraded('Requested input source is not the selected source', { requesterId, logicalSourceKey: source.logicalSourceKey || '', state: 'unavailable' });
             _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, logicalSourceKey: source.logicalSourceKey, outcome: result.outcome, status: 'unavailable', reason: result.reason });
             capabilities.emitEvent('audio-input', 'source-open-degraded', result.payload);
@@ -1149,7 +1181,9 @@
 
     async function closeInputSource(payload = {}, requester = 'unknown') {
         const source = _plainObject(payload);
-        const requesterId = _requesterId(source.requesterId || requester, requester);
+        // Identity comes from the authenticated dispatch caller, never the payload, so a
+        // caller cannot release a shared open-session reference it does not own.
+        const requesterId = _requesterId(requester, 'unknown');
         const openSessionId = _string(source.openSessionId || source.id);
         const requiredShape = _requiredChannelShape(source.requiredChannelShape || source.channelShape || source.channel);
         const key = source.logicalSourceKey ? _openSessionKey(source.logicalSourceKey, requiredShape) : '';

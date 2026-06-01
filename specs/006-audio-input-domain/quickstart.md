@@ -5,6 +5,7 @@ Use this after implementation tasks are complete to validate the audio-input mig
 ## 1. Syntax Check
 
 ```bash
+node --check static/capabilities.js
 node --check static/capabilities/audio-session.js
 node --check plugins/capability_inspector/screen.js
 ```

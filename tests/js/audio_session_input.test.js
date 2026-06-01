@@ -203,6 +203,72 @@ test('open-source reports no-owner no-handler unsupported failed and malformed p
     assert.equal(outcomes.some(outcome => outcome.outcome === 'failed'), true);
 });
 
+test('open-source never switches to a non-selected source addressed by raw sourceId or logical key', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+
+    await registerSource(api, { sourceId: 'primary-raw', logicalSourceKey: 'test:primary' });
+    await registerSource(api, { sourceId: 'other-raw', logicalSourceKey: 'test:other' });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'test:primary' } });
+
+    const bySourceId = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect', sourceId: 'other-raw' } });
+    assert.equal(bySourceId.outcome, 'degraded');
+    const byKey = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect', logicalSourceKey: 'test:other' } });
+    assert.equal(byKey.outcome, 'degraded');
+
+    const selectedOpen = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect' } });
+    assert.equal(selectedOpen.outcome, 'handled');
+    assert.equal(selectedOpen.payload.logicalSourceKey, 'test:primary');
+});
+
+test('open-source and close-source ignore a payload requesterId so callers cannot spoof session ownership', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+
+    await registerSource(api, { sourceId: 'owned-raw', logicalSourceKey: 'test:owned' });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'test:owned' } });
+
+    // The authenticated dispatch caller is note_detect; a spoofed payload requesterId must be ignored.
+    const open = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'victim_plugin' } });
+    assert.equal(open.outcome, 'handled');
+    assert.equal(open.payload.requesters.some(item => item.requesterId === 'note_detect'), true);
+    assert.equal(open.payload.requesters.some(item => item.requesterId === 'victim_plugin'), false);
+
+    // A different caller spoofing note_detect's id cannot release note_detect's reference.
+    const spoofClose = await api.dispatch({ capability: 'audio-input', command: 'close-source', source: 'attacker', payload: { requesterId: 'note_detect', openSessionId: open.payload.openSessionId } });
+    assert.equal(spoofClose.outcome, 'handled');
+    assert.equal(spoofClose.payload.state, 'open');
+    assert.equal(spoofClose.payload.requesters.some(item => item.requesterId === 'note_detect'), true);
+});
+
+test('stopSession closes open input sessions and notifies providers', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+    const audioSession = window.slopsmith.audioSession;
+    const closedEvents = captureEvents(window, 'audio-input:source-closed');
+    let providerClosed = 0;
+
+    await registerSource(api, {
+        sourceId: 'live-raw',
+        logicalSourceKey: 'test:live',
+        operationHandlers: {
+            'source.open': () => ({ outcome: 'handled', status: 'open' }),
+            'source.close': () => { providerClosed += 1; return { outcome: 'handled', status: 'closed' }; },
+        },
+    });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'test:live' } });
+    const open = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect' } });
+    assert.equal(open.outcome, 'handled');
+    assert.equal(audioSession.snapshot().domains['audio-input'].totalOpenSessions, 1);
+
+    audioSession.stopSession('song switch');
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(audioSession.snapshot().domains['audio-input'].totalOpenSessions, 0);
+    assert.equal(closedEvents.length >= 1, true);
+    assert.equal(providerClosed, 1);
+});
+
 test('selected source persistence restore and storage-unavailable fallback are stable', async () => {
     const window = loadAudioSession();
     const api = window.slopsmith.capabilities;
