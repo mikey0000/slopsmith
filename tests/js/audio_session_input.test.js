@@ -411,6 +411,45 @@ test('open-session ids correlate between openSessions and recentOutcomes in a sn
     assert.equal(openOutcome.openSessionId, openId);
 });
 
+test('startSession closes open input sessions from the previous session before replacing it', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+    const audioSession = window.slopsmith.audioSession;
+    let providerClosed = 0;
+
+    await registerSource(api, {
+        sourceId: 'restart-raw',
+        logicalSourceKey: 'test:restart',
+        operationHandlers: {
+            'source.open': () => ({ outcome: 'handled', status: 'open' }),
+            'source.close': () => { providerClosed += 1; return { outcome: 'handled', status: 'closed' }; },
+        },
+    });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'test:restart' } });
+    const open = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect' } });
+    assert.equal(open.outcome, 'handled');
+
+    // A direct song-switch startSession() (no stopSession first) must still release provider capture.
+    audioSession.startSession({ sessionId: 'main:next-song' });
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(providerClosed, 1);
+    assert.equal(audioSession.snapshot().domains['audio-input'].totalOpenSessions, 0);
+});
+
+test('a persisted selected-source key that is not redaction-safe is ignored on restore', () => {
+    const window = loadAudioSession();
+
+    // Simulate a tampered/mutated localStorage entry.
+    window.localStorage.setItem('slopsmith.audioInput.selectedLogicalSourceKey', '/Users/me/evil token=zzz999');
+    const snap = window.slopsmith.audioSession.startSession({ sessionId: 'main:restore-test' });
+
+    assert.equal(snap.domains['audio-input'].selected, null);
+    const encoded = JSON.stringify(snap);
+    assert.equal(encoded.includes('/Users/me'), false);
+    assert.equal(encoded.includes('token=zzz999'), false);
+});
+
 test('stopSession closes open input sessions and notifies providers', async () => {
     const window = loadAudioSession();
     const api = window.slopsmith.capabilities;

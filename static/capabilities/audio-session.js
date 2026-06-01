@@ -117,7 +117,15 @@
     function _readSelectedLogicalSourceKey() {
         try {
             if (!window.localStorage || typeof window.localStorage.getItem !== 'function') return '';
-            return _string(window.localStorage.getItem(SELECTED_INPUT_STORAGE_KEY));
+            const stored = _string(window.localStorage.getItem(SELECTED_INPUT_STORAGE_KEY));
+            // localStorage is untrusted/mutable: ignore (and clear) a persisted key that isn't already
+            // redaction-safe, so an injected path/token can't be restored into the selection and then
+            // leak into the redaction-safe diagnostics snapshot via selected.logicalSourceKey.
+            if (stored && _boundedReason(stored) !== stored) {
+                try { window.localStorage.removeItem(SELECTED_INPUT_STORAGE_KEY); } catch (_) { /* best effort */ }
+                return '';
+            }
+            return stored;
         } catch (_) {
             return '';
         }
@@ -817,6 +825,10 @@
     }
 
     function startSession(options = {}) {
+        // Close any open input sessions on the outgoing session before it is replaced, so a direct
+        // startSession() (e.g. a song switch that does not call stopSession first) doesn't orphan
+        // provider-owned capture with no state left to close it.
+        if (currentSession) _closeOpenInputSessions('Session restarted');
         const previousSelectedInput = currentSession && currentSession.selectedInput ? _clone(currentSession.selectedInput) : null;
         const previousStorageStatus = currentSession && currentSession.storageStatus;
         currentSession = _newSession({ ...options, state: 'active' });

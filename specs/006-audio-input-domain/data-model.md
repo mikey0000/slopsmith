@@ -63,7 +63,7 @@ Fields:
 - `providerId`: current provider id when known.
 - `availability`: current selected-source availability.
 - `restored`: true when restored from persisted preference in the current app load.
-- `restoreStatus`: `restored`, `available`, `unavailable`, `missing-provider`, or `not-selected`. Storage availability is tracked separately on the snapshot's `storageStatus` field (`available` / `unavailable` / `failed`).
+- `restoreStatus`: `restored`, `missing-provider`, `not-selected`, or the selected source's current availability when it isn't simply `available` (`available`, `unavailable`, `pending`, `denied`, `disabled`, `incompatible`, `failed`). Storage availability is tracked separately on the snapshot's `storageStatus` field (`available` / `unavailable` / `failed`).
 - `lastSelectedAt`, `lastRestoredAt`: timestamps.
 
 State transitions:
