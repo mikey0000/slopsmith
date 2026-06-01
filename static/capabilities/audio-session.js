@@ -1076,9 +1076,14 @@
         }
         // open-source uses the selected source by default; an explicit logicalSourceKey/sourceId
         // may disambiguate but must resolve to the selected source — it must not silently switch.
+        // Resolve the canonical winner for the selected logical key (duplicate suppression may have
+        // changed which concrete source wins since selection), and compare the hint against its
+        // sourceId — not just logicalSourceKey — so a non-selected native/compatibility duplicate
+        // sharing the same logical key cannot be opened by passing its sourceId.
+        const selectedSource = _findInputSource({ logicalSourceKey: selectedInput.logicalSourceKey });
         const hasHint = !!(source.logicalSourceKey || source.sourceId);
-        const selected = _findInputSource(hasHint ? source : selectedInput);
-        if (!selected || selected.logicalSourceKey !== selectedInput.logicalSourceKey) {
+        const selected = hasHint ? _findInputSource(source) : selectedSource;
+        if (!selectedSource || !selected || selected.sourceId !== selectedSource.sourceId) {
             const result = _degraded('Requested input source is not the selected source', { requesterId, logicalSourceKey: source.logicalSourceKey || '', state: 'unavailable' });
             _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, logicalSourceKey: source.logicalSourceKey, outcome: result.outcome, status: 'unavailable', reason: result.reason });
             capabilities.emitEvent('audio-input', 'source-open-degraded', result.payload);
@@ -1186,6 +1191,7 @@
         const requesterId = _requesterId(requester, 'unknown');
         const openSessionId = _string(source.openSessionId || source.id);
         const logicalSourceKey = _string(source.logicalSourceKey);
+        const hasExplicitChannelShape = source.requiredChannelShape != null || source.channelShape != null || source.channel != null;
         const requiredShape = _requiredChannelShape(source.requiredChannelShape || source.channelShape || source.channel);
         const key = logicalSourceKey ? _openSessionKey(logicalSourceKey, requiredShape) : '';
         let session = null;
@@ -1193,10 +1199,12 @@
             session = Array.from(currentSession.openInputSessions.values()).find(item => item.openSessionId === openSessionId) || null;
         } else if (key && currentSession.openInputSessions.has(key)) {
             session = currentSession.openInputSessions.get(key);
-        } else if (logicalSourceKey) {
+        } else if (logicalSourceKey && !hasExplicitChannelShape) {
             // requiredChannelShape is optional, so the exact channel-shape key may not match the
-            // shape the session was opened with. Fall back to the logical source key — unambiguous
-            // only when a single session is open for it; otherwise require shape/openSessionId.
+            // shape the session was opened with. Only when the caller omitted the shape, fall back
+            // to the logical source key — unambiguous only when a single session is open for it;
+            // otherwise require shape/openSessionId. When a shape WAS given but didn't match, fall
+            // through to "no match" rather than closing a differently-shaped session.
             const matches = Array.from(currentSession.openInputSessions.values()).filter(item => item.logicalSourceKey === logicalSourceKey);
             if (matches.length === 1) {
                 session = matches[0];

@@ -257,6 +257,45 @@ test('close-source resolves by logicalSourceKey when requiredChannelShape is omi
     assert.equal(close.payload.state, 'closed');
 });
 
+test('close-source with an explicit wrong requiredChannelShape does not close a differently-shaped session', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+
+    // Default source supports mono+stereo; open as mono so the session is keyed by 'mono'.
+    await registerSource(api, { sourceId: 'shaped-raw', logicalSourceKey: 'test:shaped' });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'test:shaped' } });
+    const open = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect', requiredChannelShape: 'mono' } });
+    assert.equal(open.outcome, 'handled');
+
+    // An explicit, wrong shape must NOT fall back and close the mono session.
+    const wrongShape = await api.dispatch({ capability: 'audio-input', command: 'close-source', source: 'note_detect', payload: { requesterId: 'note_detect', logicalSourceKey: 'test:shaped', requiredChannelShape: 'stereo' } });
+    assert.equal(wrongShape.outcome, 'no-handler');
+    assert.equal(window.slopsmith.audioSession.snapshot().domains['audio-input'].totalOpenSessions, 1);
+
+    // The original session still closes via openSessionId.
+    const right = await api.dispatch({ capability: 'audio-input', command: 'close-source', source: 'note_detect', payload: { requesterId: 'note_detect', openSessionId: open.payload.openSessionId } });
+    assert.equal(right.outcome, 'handled');
+});
+
+test('open-source rejects a non-selected duplicate sharing the logical key, addressed by sourceId', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+
+    // Native + compatibility-backed duplicate share one logical key; the native source wins.
+    await registerSource(api, { sourceId: 'native-raw', logicalSourceKey: 'dup:key', providerId: 'native_provider' });
+    await registerSource(api, { sourceId: 'compat-raw', logicalSourceKey: 'dup:key', providerId: 'compat_provider', compatibilitySource: 'legacy browser handoff' });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'dup:key' } });
+
+    // Opening by the compatibility duplicate's sourceId must not switch to it.
+    const wrong = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect', sourceId: 'compat-raw' } });
+    assert.equal(wrong.outcome, 'degraded');
+
+    // The selected native winner still opens, routed to its own provider.
+    const right = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect', sourceId: 'native-raw' } });
+    assert.equal(right.outcome, 'handled');
+    assert.equal(right.payload.providerId, 'native_provider');
+});
+
 test('stopSession closes open input sessions and notifies providers', async () => {
     const window = loadAudioSession();
     const api = window.slopsmith.capabilities;
