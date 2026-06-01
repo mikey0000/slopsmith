@@ -348,6 +348,21 @@ test('open-source and close-source ignore a payload requesterId so callers canno
     assert.equal(spoofClose.payload.requesters.some(item => item.requesterId === 'note_detect'), true);
 });
 
+test('close-source accepts logicalKey/sourceKey aliases like the other audio-input paths', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+
+    await registerSource(api, { sourceId: 'alias-raw', logicalSourceKey: 'test:alias' });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'test:alias' } });
+    const open = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect' } });
+    assert.equal(open.outcome, 'handled');
+
+    // Close by the `logicalKey` alias (no openSessionId) — must resolve the same session.
+    const close = await api.dispatch({ capability: 'audio-input', command: 'close-source', source: 'note_detect', payload: { requesterId: 'note_detect', logicalKey: 'test:alias' } });
+    assert.equal(close.outcome, 'handled');
+    assert.equal(close.payload.state, 'closed');
+});
+
 test('close-source resolves by logicalSourceKey when requiredChannelShape is omitted', async () => {
     const window = loadAudioSession();
     const api = window.slopsmith.capabilities;

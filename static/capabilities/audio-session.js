@@ -21,7 +21,10 @@
     const SOURCE_MODES = new Set(['native', 'compatibility', 'core']);
     const INPUT_KINDS = new Set(['instrument', 'microphone', 'desktop', 'plugin', 'virtual', 'unknown']);
     const CHANNEL_SHAPES = new Set(['mono', 'stereo', 'multi', 'unknown']);
-    const LIVE_HANDLE_KEYS = /(^|_)(stream|mediaStream|audioNode|node|nativeHandle|handle|buffer|buffers|sample|samples|waveform|rawLabel|deviceId|hardwareId|path|secret|token|password|apiKey)(_|$)/i;
+    // Matched against a normalized key (camelCase split to snake_case, lowercased — see _safeInputValue)
+    // so concatenated names like streamHandle / rawDeviceId / nativeHandleRef are caught, not just
+    // underscore/exact-token forms.
+    const LIVE_HANDLE_KEYS = /(^|_)(stream|mediastream|audionode|node|nativehandle|handle|buffer|buffers|sample|samples|waveform|rawlabel|label|device|deviceid|hardware|hardwareid|path|secret|token|password|api|apikey)(_|$)/;
 
     let sequence = 0;
     const knownMixParticipants = new Map();
@@ -171,7 +174,10 @@
         if (typeof value === 'object') {
             const out = {};
             for (const [key, item] of Object.entries(value).slice(0, 30)) {
-                if (LIVE_HANDLE_KEYS.test(key)) continue;
+                // Normalize camelCase to snake_case so concatenated keys (streamHandle, rawDeviceId,
+                // nativeHandleRef) are caught by the segment-delimited LIVE_HANDLE_KEYS pattern.
+                const normalizedKey = _string(key).replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2').toLowerCase();
+                if (LIVE_HANDLE_KEYS.test(normalizedKey)) continue;
                 if (typeof item === 'function') continue;
                 out[key] = _safeInputValue(item, depth + 1);
             }
@@ -1313,7 +1319,8 @@
         // openSessionId may be caller-supplied on a miss; bound it (a generated `input-open-<n>` id is
         // unchanged) so it can't leak a path/token into diagnostics, and still match for lookup.
         const openSessionId = _boundedReason(source.openSessionId || source.id);
-        const logicalSourceKey = _string(source.logicalSourceKey);
+        // Accept the same logicalSourceKey aliases the other audio-input paths do.
+        const logicalSourceKey = _string(source.logicalSourceKey || source.logicalKey || source.sourceKey);
         const hasExplicitChannelShape = source.requiredChannelShape != null || source.channelShape != null || source.channel != null;
         const requiredShape = _requiredChannelShape(source.requiredChannelShape || source.channelShape || source.channel);
         const key = logicalSourceKey ? _openSessionKey(logicalSourceKey, requiredShape) : '';
