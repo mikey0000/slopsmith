@@ -187,7 +187,7 @@ Requesters should list or inspect sources before opening them. `inspect`, `list-
 
 ```js
 const api = window.slopsmith.capabilities;
-await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'note_detect', payload: { logicalSourceKey: 'browser:instrument:primary' } });
+await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'browser:instrument:primary' } });
 const opened = await api.dispatch({
   capability: 'audio-input',
   command: 'open-source',

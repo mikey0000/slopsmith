@@ -18,18 +18,18 @@ Commands are invoked through the capability runtime, for example `window.slopsmi
 
 | Command | Request | Success Payload | Failure Outcomes |
 |---------|---------|-----------------|------------------|
-| `inspect` | `{ sourceId?, logicalSourceKey?, includeUnavailable?: boolean }` | Redaction-safe `AudioInputSnapshot` | `denied`, `degraded`, `failed` |
+| `inspect` | `{ sourceId?, logicalSourceKey? }` | Redaction-safe `AudioInputSnapshot` | `denied`, `degraded`, `failed` |
 | `list-sources` | `{ includeUnavailable?: boolean }` | `{ sources: AudioInputSourceSummary[], selected?: SelectedInputSummary }` | `degraded`, `failed` |
 | `register-source` | `AudioInputSourceRegistration` | Registered `AudioInputSourceSummary` | `denied`, `incompatible-version`, `failed` |
 | `unregister-source` | `{ sourceId?, logicalSourceKey?, providerId? }` | `{ sourceId?, logicalSourceKey?, removed: true }` | `no-handler`, `failed` |
-| `select-source` | `{ sourceId?, logicalSourceKey, requester? }` | `SelectedInputSummary` | `denied`, `no-handler`, `degraded`, `failed` |
+| `select-source` | `{ sourceId?, logicalSourceKey }` (requester identity from the dispatch caller) | `SelectedInputSummary` | `denied`, `no-handler`, `degraded`, `failed` |
 | `open-source` | `{ logicalSourceKey?, sourceId?, requiredChannelShape?, purpose? }` (requester identity from the dispatch caller) | `OpenInputSessionSummary` | `denied`, `degraded`, `failed`, `no-owner`, `no-handler`, `unsupported-command`, `incompatible-version` |
 | `close-source` | `{ openSessionId?, logicalSourceKey?, requiredChannelShape? }` (requester identity from the dispatch caller) | `OpenInputSessionSummary` | `no-handler`, `failed` |
 
 Rules:
 
 - `inspect`, `list-sources`, and `select-source` are prompt-free.
-- `requesterId` for `open-source`/`close-source` is bound to the authenticated dispatch caller; a payload-supplied `requesterId` is ignored so a caller cannot spoof another requester's identity or release a shared open session it does not own.
+- Requester identity for `select-source`/`open-source`/`close-source` is bound to the authenticated dispatch caller; a payload-supplied `requester`/`requesterId` is ignored so a caller cannot spoof another requester's identity or release a shared open session it does not own.
 - `open-source` uses the selected source by default. A requester may include a matching `logicalSourceKey` or `sourceId` for disambiguation, but the command must not silently switch to a different source — a hint that resolves to anything other than the selected source is rejected as `degraded`.
 - `open-source` returns `degraded` or `no-owner` when no selected source/provider exists.
 - `open-source` returns `incompatible-version` for unsupported provider contracts.
