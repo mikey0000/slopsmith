@@ -119,6 +119,22 @@ test('unknown unregister echoes the requested logicalSourceKey/providerId withou
     assert.equal(removed.payload.removed, false);
 });
 
+test('caller-provided logical keys are bounded so a path/token cannot leak into diagnostics on a miss', () => {
+    const window = loadAudioSession();
+    const audioSession = window.slopsmith.audioSession;
+
+    // Untrusted callers may pass an unsafe value as a logical key; select/unregister misses must not
+    // echo or record it raw into the redaction-safe diagnostics snapshot.
+    const selected = audioSession.selectInputSource({ logicalSourceKey: '/Users/me/secret token=abc123' }, 'note_detect');
+    const removed = audioSession.unregisterInputSource({ logicalSourceKey: '/Users/me/secret token=abc123', providerId: '/Users/me/provider' });
+
+    assert.equal(selected.outcome, 'degraded');
+    assert.equal(removed.outcome, 'no-handler');
+    const encoded = JSON.stringify({ selected, removed, snapshot: audioSession.snapshot() });
+    assert.equal(encoded.includes('/Users/me'), false);
+    assert.equal(encoded.includes('token=abc123'), false);
+});
+
 test('audio-monitoring distinguishes a failed state from transient unavailability', () => {
     const window = loadAudioSession();
     const audioSession = window.slopsmith.audioSession;

@@ -604,6 +604,10 @@
         if (clone.domain === 'audio-input') {
             if (clone.sourceId) clone.sourceId = pseudonymize(clone.sourceId, 'source');
             if (clone.openSessionId) clone.openSessionId = pseudonymize(clone.openSessionId, 'input-open');
+            // logicalSourceKey/providerId are only *supposed* to be redaction-safe; bound them so a
+            // caller-supplied value (e.g. from a select/open/unregister miss) cannot leak a path/token.
+            if (clone.logicalSourceKey) clone.logicalSourceKey = _boundedReason(clone.logicalSourceKey);
+            if (clone.providerId) clone.providerId = _boundedReason(clone.providerId);
         }
         if (clone.reason) clone.reason = _boundedReason(clone.reason);
         return clone;
@@ -981,8 +985,10 @@
         const resolvedSourceId = source ? source.sourceId : _string(payload.sourceId || payload.id);
         const redacted = {
             sourceId: resolvedSourceId ? pseudonymize(resolvedSourceId, 'source') : '',
-            logicalSourceKey: source ? source.logicalSourceKey : _string(payload.logicalSourceKey || payload.logicalKey || payload.sourceKey),
-            providerId: source ? source.providerId : _string(payload.providerId),
+            // On a miss these come straight from an untrusted caller — bound them so a path/token
+            // cannot land in the echoed payload or diagnostics. Resolved-source values are safe.
+            logicalSourceKey: source ? source.logicalSourceKey : _boundedReason(payload.logicalSourceKey || payload.logicalKey || payload.sourceKey),
+            providerId: source ? source.providerId : _boundedReason(payload.providerId),
             removed,
         };
         if (removed) capabilities.emitEvent('audio-input', 'source-removed', redacted);
@@ -996,12 +1002,15 @@
         // Bound/sanitize the requester before it reaches redaction-safe diagnostics, consistent
         // with open/close-source attribution.
         const requesterId = _requesterId(requester, 'unknown');
-        const requestedLogicalKey = _string(payload.logicalSourceKey || payload.logicalKey || payload.sourceKey);
+        // A caller-provided logical key is only *supposed* to be redaction-safe; bound it before it
+        // reaches diagnostics or the echoed payload in case the caller passed a path/token.
+        const requestedLogicalKey = _boundedReason(payload.logicalSourceKey || payload.logicalKey || payload.sourceKey);
         const requestedSourceId = _string(payload.sourceId || payload.id);
         if (!selected) {
             const missingSourceId = requestedSourceId ? _newPseudonymizer()(requestedSourceId, 'source') : '';
             const result = _degraded('Input source is unavailable', { logicalSourceKey: requestedLogicalKey, sourceId: missingSourceId, availability: 'unavailable' });
             _recordOutcome({ domain: 'audio-input', operation: 'select-source', participantId: requesterId, requesterId, logicalSourceKey: requestedLogicalKey, outcome: result.outcome, status: 'unavailable', reason: result.reason });
+            _touch();
             return result;
         }
         currentSession.selectedInput = _makeSelectedInput(selected, requesterId);
@@ -1093,9 +1102,12 @@
         const hasHint = !!(source.logicalSourceKey || source.sourceId);
         const selected = hasHint ? _findInputSource(source) : selectedSource;
         if (!selectedSource || !selected || selected.sourceId !== selectedSource.sourceId) {
-            const result = _degraded('Requested input source is not the selected source', { requesterId, logicalSourceKey: source.logicalSourceKey || '', state: 'unavailable' });
-            _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, logicalSourceKey: source.logicalSourceKey, outcome: result.outcome, status: 'unavailable', reason: result.reason });
+            // Bound the caller-provided hint key before it reaches diagnostics / the echoed payload.
+            const hintKey = _boundedReason(source.logicalSourceKey);
+            const result = _degraded('Requested input source is not the selected source', { requesterId, logicalSourceKey: hintKey, state: 'unavailable' });
+            _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, logicalSourceKey: hintKey, outcome: result.outcome, status: 'unavailable', reason: result.reason });
             capabilities.emitEvent('audio-input', 'source-open-degraded', result.payload);
+            _touch();
             return result;
         }
         if (selected.availability !== 'available') {
@@ -1244,6 +1256,7 @@
             const summary = _redactedOpenSession(session, _newPseudonymizer());
             const result = _noHandler(session.reason, summary);
             _recordOutcome({ domain: 'audio-input', operation: 'close-source', participantId: requesterId, requesterId, providerId: session.providerId, sourceId: session.sourceId, logicalSourceKey: session.logicalSourceKey, openSessionId: session.openSessionId, outcome: result.outcome, status: 'no-handler', reason: result.reason });
+            _touch();
             return result;
         }
         session.state = 'closing';
