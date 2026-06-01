@@ -183,7 +183,7 @@ Plugins that need live instrument input should declare requester/observer intent
 }
 ```
 
-Requesters should list or inspect sources before opening them. `inspect`, `list-sources`, and `select-source` are prompt-free and must not call provider enumeration or open live input. When a requester needs audio, it dispatches `open-source` with a `requesterId`, purpose, and required channel shape. Compatible requesters share one open session; each requester later dispatches `close-source`, and the provider is closed only after the last requester releases it.
+Requesters should list or inspect sources before opening them. `inspect`, `list-sources`, and `select-source` are prompt-free and must not call provider enumeration or open live input. When a requester needs audio, it dispatches `open-source` with a purpose and required channel shape. The requester identity is taken from the dispatch `source` (the authenticated caller) — a payload-supplied `requesterId` is ignored, so a requester cannot spoof another's identity or release a shared session it does not own. Compatible requesters share one open session; each requester later dispatches `close-source`, and the provider is closed only after the last requester releases it.
 
 ```js
 const api = window.slopsmith.capabilities;
@@ -191,11 +191,11 @@ await api.dispatch({ capability: 'audio-input', command: 'select-source', source
 const opened = await api.dispatch({
   capability: 'audio-input',
   command: 'open-source',
-  source: 'note_detect',
-  payload: { requesterId: 'note_detect', purpose: 'note-detection', requiredChannelShape: 'mono' },
+  source: 'note_detect', // identity for the open session; payload requesterId is ignored
+  payload: { purpose: 'note-detection', requiredChannelShape: 'mono' },
 });
 // Keep provider-owned streams/nodes private. Diagnostics receive only opened.payload summaries.
-await api.dispatch({ capability: 'audio-input', command: 'close-source', source: 'note_detect', payload: { requesterId: 'note_detect', openSessionId: opened.payload.openSessionId } });
+await api.dispatch({ capability: 'audio-input', command: 'close-source', source: 'note_detect', payload: { openSessionId: opened.payload.openSessionId } });
 ```
 
 ## Audio Input Provider

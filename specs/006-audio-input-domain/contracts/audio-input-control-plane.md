@@ -23,8 +23,8 @@ Commands are invoked through the capability runtime, for example `window.slopsmi
 | `register-source` | `AudioInputSourceRegistration` | Registered `AudioInputSourceSummary` | `denied`, `incompatible-version`, `failed` |
 | `unregister-source` | `{ sourceId?, logicalSourceKey?, providerId? }` | `{ sourceId?, logicalSourceKey?, removed: true }` | `no-handler`, `failed` |
 | `select-source` | `{ sourceId?, logicalSourceKey, requester? }` | `SelectedInputSummary` | `denied`, `no-handler`, `degraded`, `failed` |
-| `open-source` | `{ requesterId, logicalSourceKey?, sourceId?, requiredChannelShape?, purpose? }` | `OpenInputSessionSummary` | `denied`, `degraded`, `failed`, `no-owner`, `no-handler`, `unsupported-command`, `incompatible-version` |
-| `close-source` | `{ requesterId, openSessionId?, logicalSourceKey?, requiredChannelShape? }` | `OpenInputSessionSummary` | `no-handler`, `failed` |
+| `open-source` | `{ logicalSourceKey?, sourceId?, requiredChannelShape?, purpose? }` (requester identity from the dispatch caller) | `OpenInputSessionSummary` | `denied`, `degraded`, `failed`, `no-owner`, `no-handler`, `unsupported-command`, `incompatible-version` |
+| `close-source` | `{ openSessionId?, logicalSourceKey?, requiredChannelShape? }` (requester identity from the dispatch caller) | `OpenInputSessionSummary` | `no-handler`, `failed` |
 
 Rules:
 

@@ -988,7 +988,6 @@
         const selected = _findInputSource(payload);
         const requestedLogicalKey = _string(payload.logicalSourceKey || payload.logicalKey || payload.sourceKey);
         const requestedSourceId = _string(payload.sourceId || payload.id);
-        const requestedKey = requestedLogicalKey || requestedSourceId;
         if (!selected) {
             const missingSourceId = requestedSourceId ? _newPseudonymizer()(requestedSourceId, 'source') : '';
             const result = _degraded('Input source is unavailable', { logicalSourceKey: requestedLogicalKey, sourceId: missingSourceId, availability: 'unavailable' });
