@@ -180,6 +180,19 @@ test('enumerate denied with an unsafe providerId never leaks it into diagnostics
     assert.equal(encoded.includes('token=xyz789'), false);
 });
 
+test('a malicious dispatch source is redacted before becoming a requesterId in diagnostics', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+
+    await registerSource(api, { sourceId: 'req-raw', logicalSourceKey: 'test:req' });
+    // The capability dispatch `source` (the requester identity) is attacker-controlled here.
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: '/Users/me/plugin token=abc123', payload: { logicalSourceKey: 'test:req' } });
+
+    const encoded = JSON.stringify(window.slopsmith.audioSession.snapshot());
+    assert.equal(encoded.includes('/Users/me'), false);
+    assert.equal(encoded.includes('abc123'), false);
+});
+
 test('caller-provided logical keys are bounded so a path/token cannot leak into diagnostics on a miss', () => {
     const window = loadAudioSession();
     const audioSession = window.slopsmith.audioSession;

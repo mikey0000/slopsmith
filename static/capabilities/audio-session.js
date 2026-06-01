@@ -88,7 +88,10 @@
     }
 
     function _requesterId(value, fallback = 'unknown') {
-        return _string(value, fallback).replace(/[^A-Za-z0-9_.:-]+/g, '-').slice(0, 80) || fallback;
+        // Capability dispatch does not validate `source`, so redact paths/tokens (via _boundedReason)
+        // before stripping to the id charset — otherwise fragments of a path/token in a malicious or
+        // buggy requester id would survive into redaction-safe diagnostics.
+        return _boundedReason(value).replace(/[^A-Za-z0-9_.:-]+/g, '-').slice(0, 80) || fallback;
     }
 
     function _redactString(value) {
