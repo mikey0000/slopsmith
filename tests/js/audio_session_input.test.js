@@ -386,6 +386,21 @@ test('inspect resolves a raw sourceId to its source via the stable logical key',
     assert.equal(byKey.payload.source.logicalSourceKey, 'test:inspectable');
 });
 
+test('inspect by a shared logical key returns the native winner, not a suppressed duplicate', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+
+    // Register the compatibility duplicate FIRST so a naive logicalSourceKey-only match would pick it.
+    await registerSource(api, { sourceId: 'compat-first', logicalSourceKey: 'dup:inspect', providerId: 'compat_p', compatibilitySource: 'legacy' });
+    await registerSource(api, { sourceId: 'native-second', logicalSourceKey: 'dup:inspect', providerId: 'native_p' });
+
+    const inspected = await api.dispatch({ capability: 'audio-input', command: 'inspect', source: 'test', payload: { logicalSourceKey: 'dup:inspect' } });
+
+    assert.ok(inspected.payload.source);
+    assert.equal(inspected.payload.source.providerId, 'native_p');
+    assert.equal(inspected.payload.source.sourceMode, 'native');
+});
+
 test('enumerateInputSources returns distinct sourceId pseudonyms across sources', async () => {
     const window = loadAudioSession();
     const audioSession = window.slopsmith.audioSession;

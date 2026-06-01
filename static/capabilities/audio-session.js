@@ -1073,10 +1073,14 @@
         const snapshotData = snapshot().domains['audio-input'];
         if (payload.sourceId || payload.logicalSourceKey) {
             // Snapshot sourceIds are per-snapshot pseudonyms, so a raw sourceId can't match them.
-            // Resolve the request to its stable logicalSourceKey and match the snapshot on that.
+            // Resolve the request to its source and pin the snapshot entry by stable, redaction-safe
+            // identity (logicalSourceKey + provider + mode) — the snapshot still contains suppressed
+            // duplicates, so a logicalSourceKey-only match could return a compatibility loser.
             const resolved = _findInputSource(payload);
             const logicalSourceKey = resolved ? resolved.logicalSourceKey : _string(payload.logicalSourceKey || payload.logicalKey || payload.sourceKey);
-            const match = logicalSourceKey ? snapshotData.sources.find(source => source.logicalSourceKey === logicalSourceKey) : null;
+            const match = resolved
+                ? snapshotData.sources.find(source => source.logicalSourceKey === resolved.logicalSourceKey && source.providerId === resolved.providerId && source.sourceMode === resolved.sourceMode)
+                : (logicalSourceKey ? snapshotData.sources.find(source => source.logicalSourceKey === logicalSourceKey) : null);
             return _handled({ ...snapshotData, source: match || null });
         }
         return _handled(snapshotData);
