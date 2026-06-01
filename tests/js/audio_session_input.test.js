@@ -312,6 +312,22 @@ test('open-source never switches to a non-selected source addressed by raw sourc
     assert.equal(selectedOpen.payload.logicalSourceKey, 'test:primary');
 });
 
+test('open-source reports the selected source as unavailable when no matching source is registered', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+
+    await registerSource(api, { sourceId: 'gone-raw', logicalSourceKey: 'test:gone' });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'test:gone' } });
+    // The provider unregisters the source while it is still the selected logical key.
+    await api.dispatch({ capability: 'audio-input', command: 'unregister-source', source: 'test', payload: { logicalSourceKey: 'test:gone', providerId: 'test_provider' } });
+
+    const open = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect' } });
+
+    assert.equal(open.outcome, 'degraded');
+    // Distinct, accurate message — not the misleading "not the selected source".
+    assert.match(open.reason, /selected input source is unavailable/i);
+});
+
 test('open-source and close-source ignore a payload requesterId so callers cannot spoof session ownership', async () => {
     const window = loadAudioSession();
     const api = window.slopsmith.capabilities;

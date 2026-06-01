@@ -1183,7 +1183,18 @@
         const selectedSource = _findInputSource({ logicalSourceKey: selectedInput.logicalSourceKey });
         const hasHint = !!(source.logicalSourceKey || source.sourceId);
         const selected = hasHint ? _findInputSource(source) : selectedSource;
-        if (!selectedSource || !selected || selected.sourceId !== selectedSource.sourceId) {
+        if (!selectedSource) {
+            // A source is selected but no matching source is registered (e.g. a restored selection
+            // before its provider hydrates, or the provider unregistered). Report it as unavailable
+            // rather than implying the requester asked for a different source.
+            const selectedKey = _boundedReason(selectedInput.logicalSourceKey);
+            const result = _degraded('Selected input source is unavailable', { requesterId, logicalSourceKey: selectedKey, state: 'unavailable' });
+            _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, logicalSourceKey: selectedKey, outcome: result.outcome, status: 'unavailable', reason: result.reason });
+            capabilities.emitEvent('audio-input', 'source-open-degraded', result.payload);
+            _touch();
+            return result;
+        }
+        if (!selected || selected.sourceId !== selectedSource.sourceId) {
             // Bound the caller-provided hint key before it reaches diagnostics / the echoed payload.
             const hintKey = _boundedReason(source.logicalSourceKey);
             const result = _degraded('Requested input source is not the selected source', { requesterId, logicalSourceKey: hintKey, state: 'unavailable' });
