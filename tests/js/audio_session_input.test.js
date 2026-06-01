@@ -509,6 +509,25 @@ test('stopSession closes open input sessions and notifies providers', async () =
     assert.equal(providerClosed, 1);
 });
 
+test('startSession keeps the in-memory selection when persistence has failed, ignoring stale storage', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+
+    // Seed storage with a stale key, then make subsequent writes fail.
+    window.localStorage.setItem('slopsmith.audioInput.selectedLogicalSourceKey', 'stale:old-input');
+    window.localStorage.setItem = () => { throw new Error('quota'); };
+
+    await registerSource(api, { sourceId: 'current-raw', logicalSourceKey: 'current:input' });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'current:input' } });
+    assert.equal(window.slopsmith.audioSession.snapshot().domains['audio-input'].storageStatus, 'failed');
+
+    const snap = window.slopsmith.audioSession.startSession({ sessionId: 'main:after-fail' });
+
+    // Must keep the in-memory 'current:input', not revert to the stale storage key.
+    assert.equal(snap.domains['audio-input'].selected.logicalSourceKey, 'current:input');
+    assert.equal(snap.domains['audio-input'].storageStatus, 'failed');
+});
+
 test('selected source persistence restore and storage-unavailable fallback are stable', async () => {
     const window = loadAudioSession();
     const api = window.slopsmith.capabilities;

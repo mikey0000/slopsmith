@@ -832,8 +832,14 @@
         const previousSelectedInput = currentSession && currentSession.selectedInput ? _clone(currentSession.selectedInput) : null;
         const previousStorageStatus = currentSession && currentSession.storageStatus;
         currentSession = _newSession({ ...options, state: 'active' });
-        if (!currentSession.selectedInput && previousSelectedInput) currentSession.selectedInput = previousSelectedInput;
-        if (previousStorageStatus === 'failed') currentSession.storageStatus = 'failed';
+        if (previousStorageStatus === 'failed') {
+            // Persistence is failed, so the stored key may be stale — keep the in-memory selection
+            // stable instead of silently reverting to whatever storage happens to hold.
+            if (previousSelectedInput) currentSession.selectedInput = previousSelectedInput;
+            currentSession.storageStatus = 'failed';
+        } else if (!currentSession.selectedInput && previousSelectedInput) {
+            currentSession.selectedInput = previousSelectedInput;
+        }
         for (const participant of knownMixParticipants.values()) {
             const attached = { ...participant, lastSeenAt: _now() };
             if (attached.availability === 'pending') attached.availability = 'available';
