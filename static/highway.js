@@ -208,6 +208,28 @@ function createHighway() {
     // instead of relying on a separate overlay ring. null = no provider.
     let _noteStateProvider = null;
     let _renderScale = parseFloat(localStorage.getItem('renderScale') || '1');  // 1 = full, 0.5 = half res
+    // Load-adaptive render scale (slopsmith#654). _renderScale is the
+    // user's manual ceiling; _autoScale is an automatic multiplier the
+    // draw loop lowers when the active renderer's per-frame cost blows
+    // the budget (a heavy 3D Highway WebGL scene on a weak GPU, or on
+    // high-refresh + ANGLE where Chromium runs the loop at the fastest
+    // monitor's rate) and raises again once headroom returns. The scale
+    // actually applied to the canvas backing store + bundle.renderScale
+    // is _renderScale * _autoScale, floored at _AUTO_SCALE_MIN — so an
+    // auto change flows through the exact same plumbing as a manual
+    // setRenderScale. Adapting resolution (not frame rate) keeps motion
+    // at the display's native refresh, avoiding judder, and never
+    // affects sync (note position is clock-derived).
+    let _autoScale = 1;
+    let _drawMsEMA = 0;              // smoothed cost of _renderer.draw()
+    let _frameMsEMA = 0;            // smoothed frame interval (for the HUD)
+    let _lastFramePerf = 0;
+    let _lastAutoAdjustAt = 0;
+    let _perfHud = null;
+    const _DRAW_BUDGET_HI_MS = 12;  // sustained draw cost above this -> scale down
+    const _DRAW_BUDGET_LO_MS = 7;   // sustained draw cost below this -> scale back up
+    const _AUTO_SCALE_MIN = 0.25;   // floor for the effective scale
+    const _AUTO_ADJUST_COOLDOWN_MS = 600;
     let _inverted = localStorage.getItem('invertHighway') === 'true';
     let _lefty = localStorage.getItem('lefty') === '1';
     let _lastChordOnFretLine = null;  // chord object currently shown on fret line
@@ -619,7 +641,7 @@ function createHighway() {
             // Display flags
             inverted: _inverted,
             lefty: _lefty,
-            renderScale: _renderScale,
+            renderScale: _effectiveRenderScale(),
             lyricsVisible: showLyrics,
 
             // 2D-style helpers (renderers that don't need these can ignore).
@@ -1036,6 +1058,72 @@ function createHighway() {
         }
     }
 
+    // Scale actually applied to the canvas + bundle.renderScale: the
+    // user's manual ceiling times the load-adaptive factor, floored so a
+    // pathological GPU can't drive it to zero. (#654)
+    function _effectiveRenderScale() {
+        return Math.max(_AUTO_SCALE_MIN, Math.min(1, _renderScale * _autoScale));
+    }
+
+    // Called once per drawn frame during active playback with the measured
+    // cost of _renderer.draw(). Smooths the cost (EMA) and, on a cooldown,
+    // nudges _autoScale down when the renderer blows the per-frame budget
+    // and back up when it has headroom. A change re-applies via api.resize()
+    // — the same path manual setRenderScale uses. (#654)
+    function _adaptRenderScale(drawMs) {
+        _drawMsEMA = _drawMsEMA === 0 ? drawMs : _drawMsEMA * 0.9 + drawMs * 0.1;
+        const nowP = performance.now();
+        if (nowP - _lastAutoAdjustAt < _AUTO_ADJUST_COOLDOWN_MS) return;
+        const eff = _effectiveRenderScale();
+        let next = _autoScale;
+        if (_drawMsEMA > _DRAW_BUDGET_HI_MS && eff > _AUTO_SCALE_MIN) {
+            next = _autoScale * 0.85;
+        } else if (_drawMsEMA < _DRAW_BUDGET_LO_MS && eff < 1) {
+            next = _autoScale * 1.1;
+        }
+        // Clamp so _renderScale * _autoScale stays within [_AUTO_SCALE_MIN, 1].
+        const lo = _renderScale > 0 ? _AUTO_SCALE_MIN / _renderScale : 1;
+        next = Math.max(lo, Math.min(1, next));
+        if (Math.abs(next - _autoScale) < 0.01) return;
+        _autoScale = next;
+        _lastAutoAdjustAt = nowP;
+        try { api.resize(); } catch (e) { /* resize is best-effort */ }
+    }
+
+    // Optional on-screen perf readout (#654), gated on
+    // localStorage.highwayPerfHud === '1'. Lets a reporter confirm the
+    // adaptive cap is holding without opening devtools. No-op (and tears
+    // down any existing HUD) when the flag is off.
+    function _updatePerfHud() {
+        if (typeof document === 'undefined' || !document.body) return;
+        let on = false;
+        try { on = localStorage.getItem('highwayPerfHud') === '1'; } catch (_) { on = false; }
+        if (!on) {
+            if (_perfHud) { _perfHud.remove(); _perfHud = null; }
+            return;
+        }
+        const nowP = performance.now();
+        if (_lastFramePerf) {
+            const d = nowP - _lastFramePerf;
+            _frameMsEMA = _frameMsEMA === 0 ? d : _frameMsEMA * 0.9 + d * 0.1;
+        }
+        _lastFramePerf = nowP;
+        if (!_perfHud) {
+            _perfHud = document.createElement('div');
+            _perfHud.id = 'highway-perf-hud';
+            _perfHud.style.cssText = 'position:fixed;top:8px;right:8px;z-index:2147483647;' +
+                'font:11px/1.4 monospace;background:rgba(0,0,0,.7);color:#0f0;' +
+                'padding:4px 6px;border-radius:4px;pointer-events:none;white-space:pre;';
+            document.body.appendChild(_perfHud);
+        }
+        const fps = _frameMsEMA > 0 ? 1000 / _frameMsEMA : 0;
+        _perfHud.textContent =
+            'fps ' + fps.toFixed(0) +
+            '  draw ' + _drawMsEMA.toFixed(1) + 'ms' +
+            '  scale ' + _effectiveRenderScale().toFixed(2) +
+            ' (user ' + _renderScale.toFixed(2) + ' / auto ' + _autoScale.toFixed(2) + ')';
+    }
+
     function draw() {
         animFrame = requestAnimationFrame(draw);
         if (!canvas || !_renderer) return;
@@ -1064,9 +1152,11 @@ function createHighway() {
         // _PAUSED_FRAME_INTERVAL_MS so a heavy WebGL renderer stops
         // pinning the GPU re-rendering a static frame. Active playback
         // (clock advancing) is never throttled.
+        let _paused = false;
         if (!Number.isNaN(_chartAnchorPerfNow)) {
             const _nowP = performance.now();
             if (_nowP - _chartLastAdvanceAt > _CHART_MAX_INTERP_MS) {
+                _paused = true;
                 if (_nowP - _lastPausedDrawAt < _PAUSED_FRAME_INTERVAL_MS) return;
                 _lastPausedDrawAt = _nowP;
             }
@@ -1077,8 +1167,14 @@ function createHighway() {
         // case where no custom renderer is installed.
         const bundle = _renderer === _defaultRenderer ? undefined : _makeBundle();
         try {
+            const _drawStart = performance.now();
             _renderer.draw(bundle);
             _rendererDrawFailures = 0;
+            // Adaptive render-scale (#654): only adapt during active
+            // playback — paused frames are throttled above, so their
+            // timing isn't representative of the playback workload.
+            if (!_paused) _adaptRenderScale(performance.now() - _drawStart);
+            _updatePerfHud();
         } catch (e) {
             _rendererDrawFailures += 1;
             console.error('renderer draw:', e);
@@ -2486,8 +2582,8 @@ function createHighway() {
             }
             canvas.style.width = w + 'px';
             canvas.style.height = h + 'px';
-            canvas.width = Math.round(w * _renderScale);
-            canvas.height = Math.round(h * _renderScale);
+            canvas.width = Math.round(w * _effectiveRenderScale());
+            canvas.height = Math.round(h * _effectiveRenderScale());
             // Notify the active renderer so WebGL / offscreen buffers
             // can recreate their framebuffers. Setting canvas.width
             // above already invalidates both 2D and WebGL state — any
@@ -2513,6 +2609,18 @@ function createHighway() {
         },
 
         getRenderScale() { return _renderScale; },
+        // Scale actually applied = manual ceiling * load-adaptive factor (#654).
+        getEffectiveRenderScale() { return _effectiveRenderScale(); },
+        // Live perf numbers a reporter or the HUD can read to confirm the
+        // adaptive cap is holding.
+        getPerfStats() {
+            return {
+                drawMs: _drawMsEMA,
+                autoScale: _autoScale,
+                renderScale: _renderScale,
+                effectiveScale: _effectiveRenderScale(),
+            };
+        },
 
         getInverted() { return _inverted; },
         setInverted(v) { _inverted = v; localStorage.setItem('invertHighway', v); },
