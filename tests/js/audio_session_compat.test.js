@@ -69,6 +69,26 @@ test('barrier and input compatibility surfaces are visible in diagnostics', () =
     assert.equal(snapshot.domains['audio-input'].bridges.some(bridge => bridge.bridgeId === 'audio-input.legacy-source' && bridge.outcome === 'denied'), true);
 });
 
+test('a legacy bridge hit with unsafe fields never leaks a path/token into diagnostics', () => {
+    const window = loadAudioSession();
+    const audioSession = window.slopsmith.audioSession;
+
+    audioSession.recordBridgeHit({
+        domain: 'audio-input',
+        legacySurface: '/Users/me/legacy token=brk1',
+        participantId: '/Users/me/who token=brk2',
+        logicalSourceKey: '/Users/me/key token=brk3',
+        outcome: 'degraded',
+        reason: 'legacy handoff',
+    });
+
+    const encoded = JSON.stringify(audioSession.snapshot());
+    assert.equal(encoded.includes('/Users/me'), false);
+    assert.equal(encoded.includes('token=brk1'), false);
+    assert.equal(encoded.includes('token=brk2'), false);
+    assert.equal(encoded.includes('token=brk3'), false);
+});
+
 test('audio-input explicit enumeration registers provider sources without list prompting', async () => {
     const window = loadAudioSession();
     const api = window.slopsmith.capabilities;

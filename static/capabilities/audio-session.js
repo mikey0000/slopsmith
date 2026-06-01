@@ -1535,13 +1535,17 @@
     function recordBridgeHit(bridge = {}) {
         const source = _plainObject(bridge);
         const domain = DOMAINS.includes(source.domain) ? source.domain : _string(source.capability, 'audio-mix');
-        const bridgeId = _string(source.bridgeId || source.shimId, `${domain}.${_string(source.legacySurface, 'legacy')}`);
+        // Bridge entries are exported verbatim in snapshot().domains[].bridges, so bound the
+        // caller-provided string fields (a legacy caller could pass a path/token-like value).
+        const legacySurface = _boundedReason(source.legacySurface) || 'unknown';
+        // Preserve the original bridgeId fallback key (`${domain}.legacy`, not `.unknown`) for stability.
+        const bridgeId = _boundedReason(source.bridgeId || source.shimId) || `${domain}.${_boundedReason(source.legacySurface) || 'legacy'}`;
         const entry = {
             bridgeId,
-            legacySurface: _string(source.legacySurface, 'unknown'),
+            legacySurface,
             domain,
-            participantId: _string(source.participantId || source.source || source.requester, 'legacy-runtime'),
-            logicalSourceKey: _string(source.logicalSourceKey || source.logicalKey || source.sourceKey, ''),
+            participantId: _boundedReason(source.participantId || source.source || source.requester) || 'legacy-runtime',
+            logicalSourceKey: _boundedReason(source.logicalSourceKey || source.logicalKey || source.sourceKey),
             outcome: _string(source.outcome, 'handled'),
             status: _string(source.status, 'used'),
             reason: _boundedReason(source.reason),
