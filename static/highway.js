@@ -118,6 +118,21 @@ function createHighway() {
     let _visibleOverride = null;
     let _lastVisible = null;
     let animFrame = null;
+    // Paused-render throttle (slopsmith#654). The rAF loop runs
+    // unconditionally and only gates on visibility + ready, never on
+    // playback — so an expensive renderer (3D Highway's Three.js WebGL
+    // scene) does a full render every frame even while paused. That is
+    // pure waste, and the dominant cost on high-refresh / ANGLE setups
+    // (Chromium on Windows paces rAF to the fastest attached monitor,
+    // so the loop can run at 144 Hz even on a 60 Hz panel). While the
+    // audio clock is stalled, cap draws to one per
+    // _PAUSED_FRAME_INTERVAL_MS. Note position is clock-derived
+    // (n.t - currentTime), so this changes smoothness only — never
+    // audio/visual sync. A low non-zero rate (not a hard skip) keeps
+    // resize / seek-scrub / renderer-swap repaints correct without
+    // having to hook each of those paths.
+    const _PAUSED_FRAME_INTERVAL_MS = 100;
+    let _lastPausedDrawAt = 0;
     let _connectOpts = {};
     let _resizeContainer = null;
     let _resizeHandler = null;
@@ -1041,6 +1056,21 @@ function createHighway() {
         // scope here. Default 2D renderer also checks `ready` in its
         // draw body (defence in depth).
         if (!ready) return;
+        // Playback-aware throttle (#654). Reuse getTime()'s pause
+        // signal: once an anchor exists, chartTime not advancing for
+        // > _CHART_MAX_INTERP_MS means audio is paused/stalled (the
+        // 60 Hz tick in app.js keeps calling setTime() with the same t
+        // while paused). While paused, draw at most once per
+        // _PAUSED_FRAME_INTERVAL_MS so a heavy WebGL renderer stops
+        // pinning the GPU re-rendering a static frame. Active playback
+        // (clock advancing) is never throttled.
+        if (!Number.isNaN(_chartAnchorPerfNow)) {
+            const _nowP = performance.now();
+            if (_nowP - _chartLastAdvanceAt > _CHART_MAX_INTERP_MS) {
+                if (_nowP - _lastPausedDrawAt < _PAUSED_FRAME_INTERVAL_MS) return;
+                _lastPausedDrawAt = _nowP;
+            }
+        }
         // Skip bundle allocation when the default renderer is active —
         // it reads closure state directly and ignores the bundle.
         // _makeBundle at 60fps was a steady GC churn for the common
