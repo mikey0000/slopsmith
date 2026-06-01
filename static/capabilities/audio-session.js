@@ -875,6 +875,9 @@
     function _closeOpenInputSessions(reason) {
         if (!currentSession.openInputSessions.size) return;
         const boundedReason = _boundedReason(reason);
+        // One pseudonymizer for the whole batch so distinct sources keep distinct source-NN ids
+        // across the emitted source-closed events instead of every event reusing source-01.
+        const pseudonymize = _newPseudonymizer();
         for (const session of Array.from(currentSession.openInputSessions.values())) {
             const provider = currentSession.inputProviders.get(session.providerId);
             const handler = provider && provider.operationHandlers && provider.operationHandlers['source.close'];
@@ -888,7 +891,7 @@
             session.reason = boundedReason;
             session.requesters = [];
             _recordOutcome({ domain: 'audio-input', operation: 'close-source', participantId: OWNER_ID, providerId: session.providerId, sourceId: session.sourceId, logicalSourceKey: session.logicalSourceKey, openSessionId: session.openSessionId, outcome: 'handled', status: 'closed', reason: boundedReason });
-            capabilities.emitEvent('audio-input', 'source-closed', _redactedOpenSession(session, _newPseudonymizer()));
+            capabilities.emitEvent('audio-input', 'source-closed', _redactedOpenSession(session, pseudonymize));
         }
         currentSession.openInputSessions.clear();
     }
