@@ -449,6 +449,32 @@ test('inspect by a shared logical key returns the native winner, not a suppresse
     assert.equal(inspected.payload.source.sourceMode, 'native');
 });
 
+test('enumerate returns no-handler when providers exist but none support source.enumerate', async () => {
+    const window = loadAudioSession();
+    const audioSession = window.slopsmith.audioSession;
+
+    audioSession.registerInputSource({ sourceId: 'nohandler-raw', logicalSourceKey: 'nh:key', providerId: 'nh_provider', operations: ['source.open'], operationHandlers: { 'source.open': () => ({ outcome: 'handled', status: 'open' }) } });
+
+    const result = await audioSession.enumerateInputSources({ providerId: 'nh_provider', explicit: true, requesterId: 'settings' });
+    assert.equal(result.outcome, 'no-handler');
+});
+
+test('open-source hint mismatch echoes a pseudonymized sourceId hint without leaking the raw id', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+
+    await registerSource(api, { sourceId: 'sel-raw', logicalSourceKey: 'test:sel' });
+    await registerSource(api, { sourceId: 'other-raw', logicalSourceKey: 'test:other' });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'test:sel' } });
+
+    const open = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect', sourceId: 'other-raw' } });
+
+    assert.equal(open.outcome, 'degraded');
+    assert.match(open.payload.sourceId, /^source-\d+$/);
+    const encoded = JSON.stringify({ open, snapshot: window.slopsmith.audioSession.snapshot() });
+    assert.equal(encoded.includes('other-raw'), false);
+});
+
 test('enumerate propagates a provider source.enumerate denial instead of empty success', async () => {
     const window = loadAudioSession();
     const audioSession = window.slopsmith.audioSession;

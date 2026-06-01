@@ -1131,9 +1131,11 @@
         // stable pseudonyms across the whole enumerate response. registerInputSource() redacts each
         // payload with its own fresh pseudonymizer, which would otherwise emit duplicate `source-01`s.
         const pseudonymize = _newPseudonymizer();
+        let handledAny = false;
         for (const provider of providers) {
             const handler = provider.operationHandlers && provider.operationHandlers['source.enumerate'];
             if (typeof handler !== 'function') continue;
+            handledAny = true;
             try {
                 const raw = await _withInputTimeout(handler({ providerId: provider.providerId, explicit: true, requesterId: _requesterId(payload.requesterId || payload.requester, 'enumerate') }), 'source.enumerate');
                 const result = _providerOutcome(raw);
@@ -1160,6 +1162,14 @@
                 _touch();
                 return _failed(reason, { providerId: provider.providerId, timedOut });
             }
+        }
+        if (!handledAny) {
+            // Providers exist but none expose a source.enumerate handler, so the explicit request
+            // was a no-op — report it as no-handler rather than an empty success.
+            const result = _noHandler('No input provider supports source enumeration');
+            _recordOutcome({ domain: 'audio-input', operation: 'source.enumerate', participantId: payload.providerId || OWNER_ID, providerId: payload.providerId, outcome: result.outcome, status: 'no-handler', reason: result.reason });
+            _touch();
+            return result;
         }
         _recordOutcome({ domain: 'audio-input', operation: 'source.enumerate', participantId: payload.providerId || OWNER_ID, providerId: payload.providerId, outcome: 'handled', status: `${registered.length}` });
         _touch();
@@ -1201,10 +1211,12 @@
             return result;
         }
         if (!selected || selected.sourceId !== selectedSource.sourceId) {
-            // Bound the caller-provided hint key before it reaches diagnostics / the echoed payload.
+            // Bound the caller-provided hint key, and echo a pseudonymized sourceId hint (callers often
+            // disambiguate by sourceId) so the payload/snapshot can correlate it without leaking it.
             const hintKey = _boundedReason(source.logicalSourceKey);
-            const result = _degraded('Requested input source is not the selected source', { requesterId, logicalSourceKey: hintKey, state: 'unavailable' });
-            _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, logicalSourceKey: hintKey, outcome: result.outcome, status: 'unavailable', reason: result.reason });
+            const hintSourceId = _string(source.sourceId || source.id);
+            const result = _degraded('Requested input source is not the selected source', { requesterId, logicalSourceKey: hintKey, sourceId: hintSourceId ? _newPseudonymizer()(hintSourceId, 'source') : '', state: 'unavailable' });
+            _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, sourceId: hintSourceId, logicalSourceKey: hintKey, outcome: result.outcome, status: 'unavailable', reason: result.reason });
             capabilities.emitEvent('audio-input', 'source-open-degraded', result.payload);
             _touch();
             return result;
