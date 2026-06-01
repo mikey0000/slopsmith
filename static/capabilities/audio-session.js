@@ -986,19 +986,22 @@
     function selectInputSource(query, requester = 'unknown') {
         const payload = typeof query === 'string' ? { sourceId: query } : _plainObject(query);
         const selected = _findInputSource(payload);
+        // Bound/sanitize the requester before it reaches redaction-safe diagnostics, consistent
+        // with open/close-source attribution.
+        const requesterId = _requesterId(requester, 'unknown');
         const requestedLogicalKey = _string(payload.logicalSourceKey || payload.logicalKey || payload.sourceKey);
         const requestedSourceId = _string(payload.sourceId || payload.id);
         if (!selected) {
             const missingSourceId = requestedSourceId ? _newPseudonymizer()(requestedSourceId, 'source') : '';
             const result = _degraded('Input source is unavailable', { logicalSourceKey: requestedLogicalKey, sourceId: missingSourceId, availability: 'unavailable' });
-            _recordOutcome({ domain: 'audio-input', operation: 'select-source', participantId: requester, requesterId: requester, logicalSourceKey: requestedLogicalKey, outcome: result.outcome, status: 'unavailable', reason: result.reason });
+            _recordOutcome({ domain: 'audio-input', operation: 'select-source', participantId: requesterId, requesterId, logicalSourceKey: requestedLogicalKey, outcome: result.outcome, status: 'unavailable', reason: result.reason });
             return result;
         }
-        currentSession.selectedInput = _makeSelectedInput(selected, requester);
+        currentSession.selectedInput = _makeSelectedInput(selected, requesterId);
         currentSession.storageStatus = _writeSelectedLogicalSourceKey(selected.logicalSourceKey);
         _syncSelectedInput();
         const summary = _redactedSelectedInput(currentSession.selectedInput, _newPseudonymizer());
-        _recordOutcome({ domain: 'audio-input', operation: 'select-source', participantId: requester, requesterId: requester, providerId: selected.providerId, sourceId: selected.sourceId, logicalSourceKey: selected.logicalSourceKey, outcome: 'handled', status: selected.availability });
+        _recordOutcome({ domain: 'audio-input', operation: 'select-source', participantId: requesterId, requesterId, providerId: selected.providerId, sourceId: selected.sourceId, logicalSourceKey: selected.logicalSourceKey, outcome: 'handled', status: selected.availability });
         capabilities.emitEvent('audio-input', 'source-selected', summary);
         _touch();
         return _handled(summary);
