@@ -343,6 +343,22 @@ test('open-source emits an open-session-shaped payload (with requester attributi
     assert.equal('openedAt' in payload.requesters[0], false);
 });
 
+test('open-source source-open-degraded uses an open-session-shaped payload when nothing is selected', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+    const degraded = captureEvents(window, 'audio-input:source-open-degraded');
+
+    // No source selected -> degraded; the event must share the OpenInputSessionSummary schema.
+    const result = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect', purpose: 'note-detection' } });
+
+    assert.equal(result.outcome, 'no-owner');
+    const payload = degraded[degraded.length - 1].payload;
+    assert.ok(payload.openSessionId);
+    assert.equal(payload.state, 'unavailable');
+    assert.equal(payload.requesters[0].requesterId, 'note_detect');
+    assert.equal('openedAt' in payload.requesters[0], false);
+});
+
 test('open-source reports the selected source as unavailable when no matching source is registered', async () => {
     const window = loadAudioSession();
     const api = window.slopsmith.capabilities;

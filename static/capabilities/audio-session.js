@@ -1187,9 +1187,10 @@
         const requesterId = _requesterId(requester, 'unknown');
         const selectedInput = currentSession.selectedInput;
         if (!selectedInput) {
-            const result = _noOwner('No selected input source is available');
+            const session = _inputSessionSummary({ requesterId, purpose: source.purpose, state: 'unavailable', reason: 'No selected input source is available' }, _newPseudonymizer());
+            const result = _noOwner('No selected input source is available', session);
             _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, outcome: result.outcome, status: 'not-selected', reason: result.reason });
-            capabilities.emitEvent('audio-input', 'source-open-degraded', { requesterId, state: 'unavailable', reason: result.reason });
+            capabilities.emitEvent('audio-input', 'source-open-degraded', session);
             _touch();
             return result;
         }
@@ -1207,9 +1208,10 @@
             // before its provider hydrates, or the provider unregistered). Report it as unavailable
             // rather than implying the requester asked for a different source.
             const selectedKey = _boundedReason(selectedInput.logicalSourceKey);
-            const result = _degraded('Selected input source is unavailable', { requesterId, logicalSourceKey: selectedKey, state: 'unavailable' });
+            const session = _inputSessionSummary({ logicalSourceKey: selectedKey, requesterId, purpose: source.purpose, state: 'unavailable', reason: 'Selected input source is unavailable' }, _newPseudonymizer());
+            const result = _degraded('Selected input source is unavailable', session);
             _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, logicalSourceKey: selectedKey, outcome: result.outcome, status: 'unavailable', reason: result.reason });
-            capabilities.emitEvent('audio-input', 'source-open-degraded', result.payload);
+            capabilities.emitEvent('audio-input', 'source-open-degraded', session);
             _touch();
             return result;
         }
@@ -1218,9 +1220,10 @@
             // disambiguate by sourceId) so the payload/snapshot can correlate it without leaking it.
             const hintKey = _boundedReason(source.logicalSourceKey);
             const hintSourceId = _string(source.sourceId || source.id);
-            const result = _degraded('Requested input source is not the selected source', { requesterId, logicalSourceKey: hintKey, sourceId: hintSourceId ? _newPseudonymizer()(hintSourceId, 'source') : '', state: 'unavailable' });
+            const session = _inputSessionSummary({ source: { logicalSourceKey: hintKey, sourceId: hintSourceId }, requesterId, purpose: source.purpose, state: 'unavailable', reason: 'Requested input source is not the selected source' }, _newPseudonymizer());
+            const result = _degraded('Requested input source is not the selected source', session);
             _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, sourceId: hintSourceId, logicalSourceKey: hintKey, outcome: result.outcome, status: 'unavailable', reason: result.reason });
-            capabilities.emitEvent('audio-input', 'source-open-degraded', result.payload);
+            capabilities.emitEvent('audio-input', 'source-open-degraded', session);
             _touch();
             return result;
         }
@@ -1259,9 +1262,10 @@
         }
         const provider = currentSession.inputProviders.get(selected.providerId);
         if (!provider) {
-            const result = _noOwner('No provider owns the selected input source');
+            const session = _inputSessionSummary({ source: selected, requesterId, purpose: source.purpose, state: 'no-owner', reason: 'No provider owns the selected input source' }, _newPseudonymizer());
+            const result = _noOwner('No provider owns the selected input source', session);
             _recordOutcome({ domain: 'audio-input', operation: 'open-source', participantId: requesterId, requesterId, sourceId: selected.sourceId, logicalSourceKey: selected.logicalSourceKey, outcome: result.outcome, status: 'no-owner', reason: result.reason });
-            capabilities.emitEvent('audio-input', 'source-open-degraded', { requesterId, logicalSourceKey: selected.logicalSourceKey, state: 'no-owner', reason: result.reason });
+            capabilities.emitEvent('audio-input', 'source-open-degraded', session);
             _touch();
             return result;
         }
