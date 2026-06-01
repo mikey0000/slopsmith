@@ -123,7 +123,7 @@ Rules:
 
 - Restore is based on the same logical source key.
 - If the persisted source is unavailable, the summary reports unavailable and does not silently pick another source.
-- If storage is unavailable, the current session selection remains usable and diagnostics record `storage-unavailable`.
+- If storage is unavailable, the current session selection remains usable and the snapshot reports `storageStatus: unavailable` (or `failed` when a write throws).
 
 ## OpenInputSessionSummary
 

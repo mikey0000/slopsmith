@@ -147,6 +147,22 @@ test('register-source rejects a logicalSourceKey that is not redaction-safe', as
     assert.equal(encoded.includes('token=abc123'), false);
 });
 
+test('enumerate denied with an unsafe providerId never leaks it into diagnostics', async () => {
+    const window = loadAudioSession();
+    const audioSession = window.slopsmith.audioSession;
+
+    // Missing explicit/userInitiated -> denied; the caller-supplied providerId is unsafe and is
+    // recorded as the outcome participantId/providerId, so it must be bounded in the snapshot.
+    const result = await audioSession.enumerateInputSources({ providerId: '/Users/me/p token=xyz789' });
+
+    assert.equal(result.outcome, 'denied');
+    const outcomes = audioSession.snapshot().recentOutcomes;
+    assert.equal(outcomes.some(outcome => outcome.operation === 'source.enumerate' && outcome.outcome === 'denied'), true);
+    const encoded = JSON.stringify(audioSession.snapshot());
+    assert.equal(encoded.includes('/Users/me'), false);
+    assert.equal(encoded.includes('token=xyz789'), false);
+});
+
 test('caller-provided logical keys are bounded so a path/token cannot leak into diagnostics on a miss', () => {
     const window = loadAudioSession();
     const audioSession = window.slopsmith.audioSession;

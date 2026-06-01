@@ -613,10 +613,13 @@
             // openSessionId is left verbatim: it is an internally-generated `input-open-<n>` id (not
             // sensitive) and must correlate with openSessions[].openSessionId in the same snapshot.
             // The one untrusted entry point (a close-source miss) is bounded at its call site instead.
-            // logicalSourceKey/providerId are only *supposed* to be redaction-safe; bound them so a
-            // caller-supplied value (e.g. from a select/open/unregister miss) cannot leak a path/token.
+            // logicalSourceKey/providerId/participantId/requesterId are only *supposed* to be
+            // redaction-safe; some paths derive them from caller-supplied values (e.g. an enumerate
+            // option payload), so bound them so a path/token cannot leak into diagnostics.
             if (clone.logicalSourceKey) clone.logicalSourceKey = _boundedReason(clone.logicalSourceKey);
             if (clone.providerId) clone.providerId = _boundedReason(clone.providerId);
+            if (clone.participantId) clone.participantId = _boundedReason(clone.participantId);
+            if (clone.requesterId) clone.requesterId = _boundedReason(clone.requesterId);
         }
         if (clone.reason) clone.reason = _boundedReason(clone.reason);
         return clone;
@@ -1068,12 +1071,14 @@
         if (payload.explicit !== true && payload.userInitiated !== true) {
             const result = _denied('Source enumeration requires an explicit user/provider request');
             _recordOutcome({ domain: 'audio-input', operation: 'source.enumerate', participantId: payload.providerId || OWNER_ID, providerId: payload.providerId, outcome: result.outcome, reason: result.reason });
+            _touch();
             return result;
         }
         const providers = Array.from(currentSession.inputProviders.values()).filter(provider => !payload.providerId || provider.providerId === payload.providerId);
         if (!providers.length) {
             const result = _noOwner('No input provider is available for source enumeration');
             _recordOutcome({ domain: 'audio-input', operation: 'source.enumerate', participantId: payload.providerId || OWNER_ID, providerId: payload.providerId, outcome: result.outcome, reason: result.reason });
+            _touch();
             return result;
         }
         const registered = [];
@@ -1098,6 +1103,7 @@
                 const timedOut = !!(err && err.timedOut);
                 const reason = timedOut ? 'Source enumeration timed out' : _boundedReason(err && err.message ? err.message : String(err));
                 _recordOutcome({ domain: 'audio-input', operation: 'source.enumerate', participantId: provider.providerId, providerId: provider.providerId, outcome: 'failed', status: timedOut ? 'timeout' : 'failed', reason });
+                _touch();
                 return _failed(reason, { providerId: provider.providerId, timedOut });
             }
         }

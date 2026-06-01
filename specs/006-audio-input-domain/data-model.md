@@ -63,7 +63,7 @@ Fields:
 - `providerId`: current provider id when known.
 - `availability`: current selected-source availability.
 - `restored`: true when restored from persisted preference in the current app load.
-- `restoreStatus`: `restored`, `available`, `unavailable`, `missing-provider`, `storage-unavailable`, or `not-selected`.
+- `restoreStatus`: `restored`, `available`, `unavailable`, `missing-provider`, or `not-selected`. Storage availability is tracked separately on the snapshot's `storageStatus` field (`available` / `unavailable` / `failed`).
 - `lastSelectedAt`, `lastRestoredAt`: timestamps.
 
 State transitions:
@@ -77,7 +77,7 @@ State transitions:
 Rules:
 
 - App reload may restore the same logical key, but must not silently select a different source.
-- If preference storage is unavailable, the current session can still select a source but diagnostics record `storage-unavailable`.
+- If preference storage is unavailable, the current session can still select a source but the snapshot reports `storageStatus: unavailable` (or `failed` when a write throws).
 
 ## Channel Summary
 
