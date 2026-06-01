@@ -294,6 +294,7 @@ function _strip(spec) {
     cur = _clampToSpec(cur, spec);
     const faderKey = spec.faderKey || `${spec.participantId}:${spec.faderId || spec.id}`;
     const available = spec.availability === 'available' && spec.userAdjustable !== false;
+    let writeSeq = 0; // guards against out-of-order set-fader-value responses reverting newer input
 
     const wrap = document.createElement('div');
     wrap.className = 'mixer-strip';
@@ -334,6 +335,7 @@ function _strip(spec) {
 
     slider.addEventListener('input', () => {
         if (slider.disabled) return;
+        const seq = ++writeSeq;
         const parsed = parseFloat(slider.value);
         const requested = Number.isFinite(parsed) ? parsed : cur;
         valueEl.textContent = 'Pending';
@@ -342,6 +344,7 @@ function _strip(spec) {
             faderId: spec.faderId || spec.id,
             value: requested,
         }).then(result => {
+            if (seq !== writeSeq) return; // a newer input superseded this response
             const payload = result && result.payload ? result.payload : {};
             const actual = Number.isFinite(Number(payload.committedValue)) ? Number(payload.committedValue) : cur;
             cur = _clampToSpec(actual, spec);
@@ -350,6 +353,7 @@ function _strip(spec) {
             valueEl.textContent = result && result.outcome === 'handled' ? _formatValue(cur, spec.unit) : 'Failed';
             if (result && result.outcome !== 'handled') slider.classList.add('mixer-strip-fader-failed');
         }).catch(err => {
+            if (seq !== writeSeq) return; // a newer input superseded this response
             console.error('[mixer] audio-mix set-fader-value failed', spec.id, err);
             slider.value = String(cur);
             window.handleSliderInput?.(slider);
