@@ -105,6 +105,20 @@ test('audio-input degraded select and unknown unregister never leak the raw sour
     assert.equal(encoded.includes('secret-device'), false);
 });
 
+test('unknown unregister echoes the requested logicalSourceKey/providerId without pseudonymizing them', () => {
+    const window = loadAudioSession();
+    const audioSession = window.slopsmith.audioSession;
+
+    const removed = audioSession.unregisterInputSource({ logicalSourceKey: 'note_detect:instrument:primary', providerId: 'note_detect' });
+
+    assert.equal(removed.outcome, 'no-handler');
+    // The logical key is a redaction-safe handle — echoed back verbatim, not pseudonymized as a sourceId.
+    assert.equal(removed.payload.logicalSourceKey, 'note_detect:instrument:primary');
+    assert.equal(removed.payload.providerId, 'note_detect');
+    assert.equal(removed.payload.sourceId, '');
+    assert.equal(removed.payload.removed, false);
+});
+
 test('audio-monitoring distinguishes a failed state from transient unavailability', () => {
     const window = loadAudioSession();
     const audioSession = window.slopsmith.audioSession;

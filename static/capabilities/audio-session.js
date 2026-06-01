@@ -970,14 +970,21 @@
     function unregisterInputSource(query) {
         const payload = typeof query === 'string' ? { sourceId: query } : _plainObject(query);
         const source = _findInputSource(payload);
-        const id = source ? source.sourceId : _string(payload.sourceId || payload.id || payload.logicalSourceKey);
         const removed = source ? currentSession.inputSources.delete(source.sourceId) : false;
         if (source) knownInputSources.delete(source.sourceId);
         const outcome = removed ? 'handled' : 'no-handler';
         _refreshInputDuplicateSuppression();
         _recordOutcome({ domain: 'audio-input', operation: 'unregister-source', participantId: source && source.providerId, providerId: source && source.providerId, sourceId: source && source.sourceId, logicalSourceKey: source && source.logicalSourceKey, outcome });
         const pseudonymize = _newPseudonymizer();
-        const redacted = { sourceId: pseudonymize(id, 'source'), logicalSourceKey: source ? source.logicalSourceKey : '', providerId: source ? source.providerId : '', removed };
+        // Only a raw sourceId is pseudonymized; logicalSourceKey/providerId are redaction-safe and
+        // echoed back so a miss still tells the caller which source it was looking for.
+        const resolvedSourceId = source ? source.sourceId : _string(payload.sourceId || payload.id);
+        const redacted = {
+            sourceId: resolvedSourceId ? pseudonymize(resolvedSourceId, 'source') : '',
+            logicalSourceKey: source ? source.logicalSourceKey : _string(payload.logicalSourceKey || payload.logicalKey || payload.sourceKey),
+            providerId: source ? source.providerId : _string(payload.providerId),
+            removed,
+        };
         if (removed) capabilities.emitEvent('audio-input', 'source-removed', redacted);
         _touch();
         return removed ? _handled(_clone(redacted)) : _noHandler('Unknown input source', redacted);
