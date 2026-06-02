@@ -44,34 +44,37 @@
         const host = document.getElementById('v3-badge-profile');
         if (!host) return;
         if (!_profile || !_profile.onboarded) { host.innerHTML = ''; return; }
-        const p = _progress || { level: 1, xp_in_level: 0, xp_to_next: 100, current_streak: 0 };
-        // 1:1 with the Google Stitch profile-card component
-        // (reference/stitch-dashboard.html lines 170–188): glass card, square
-        // rounded avatar, "🔥 N DAYS" in red, "Level: N" + a 4-segment bar with
-        // the blue/yellow/orange(/red) heat ramp; gray for empty. The segment
-        // count filled is driven by xp-in-level (the mock's static value was 3/4).
-        const SEGS = 4;
+        const p = _progress || { level: 1, current_streak: 0, xp_in_level: 0, xp_to_next: 100 };
+        // Matches the Google Stitch "Profile Card Component" (project
+        // 2627687099825089475): dark rounded card, white avatar tile, flame +
+        // "N DAYS", "Level:" stacked ABOVE the big level number, and a 6-bar
+        // equalizer that doubles as the level-PROGRESS meter — bars fill
+        // left→right by xp-in-level, each lighting its colour
+        // (blue→green→yellow→orange→light-gray→green); unfilled bars are dim.
+        const flame = '<svg class="w-5 h-5 text-[#FF4B4B]" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">' +
+            '<path d="M17.557 9.414c.18-.73.242-1.501.183-2.29-.325-4.374-4.507-7.124-7.592-7.124-3.085 0-4.27 2.112-3.288 3.876.983 1.764 1.446 3.828.623 5.462-.76.712-1.503.73-2.146 1.054-1.288.65-2.112 1.954-2.112 3.414 0 4.418 3.582 8 8 8s8-3.582 8-8c0-1.85-.63-3.551-1.668-4.892zm-7.411 11.586c-2.209 0-4-1.791-4-4 0-1.398 1.065-2.201 1.065-2.201.272.775 1.015 1.327 1.885 1.327 1.105 0 2-.895 2-2s-.895-2-2-2c-.372 0-.719.102-1.018.277.29-.533.72-1.002 1.258-1.332 1.303-.801 2.94-.8 4.243.001 1.316.809 1.972 2.33 1.972 3.927 0 3.314-2.686 6-6 6z"/></svg>';
+        const HEIGHTS = ['h-2', 'h-4', 'h-8', 'h-6', 'h-10', 'h-12'];
+        const FILL = ['#3B82F6', '#22C55E', '#FACC15', '#F97316', '#D1D5DB', '#22C55E'];
         const band = (p.xp_in_level || 0) + (p.xp_to_next || 0);
-        const filled = band > 0 ? Math.max(0, Math.min(SEGS, Math.round((p.xp_in_level / band) * SEGS))) : 0;
-        const ramp = ['bg-blue-500', 'bg-yellow-500', 'bg-orange-500', 'bg-red-500'];
-        const bars = Array.from({ length: SEGS }, (_, i) =>
-            '<div class="w-2 h-4 ' + (i < filled ? ramp[i] : 'bg-gray-600') + ' rounded-sm"></div>').join('');
-        // Filled flame matching the Font Awesome fa-fire silhouette (inline SVG,
-        // no runtime CDN — constitution P-II).
-        const flame = '<svg class="w-3 h-3 mr-1" fill="currentColor" viewBox="0 0 384 512" aria-hidden="true">' +
-            '<path d="M216 23.86c0-23.8-30.65-32.77-44.15-13.04C48 191.85 224 200 224 288c0 35.63-29.11 64.46-64.85 63.99-35.17-.45-63.15-29.77-63.15-64.94v-85.51c0-21.7-26.47-32.23-41.43-16.5C27.8 213.16 0 261.33 0 320c0 105.87 86.13 192 192 192s192-86.13 192-192c0-170.29-168-193.06-168-296.14z"/></svg>';
+        const filled = band > 0 ? Math.max(0, Math.min(6, Math.round((p.xp_in_level / band) * 6))) : 0;
+        const bars = HEIGHTS.map((h, i) =>
+            '<div class="w-2 ' + h + ' rounded-sm" style="background-color:' + (i < filled ? FILL[i] : '#3f3f46') + '"></div>').join('');
         host.innerHTML =
-            '<button type="button" data-v3-open-profile class="bg-fb-card/80 backdrop-blur rounded-lg p-2 border border-gray-700/50 ' +
-            'hover:border-fb-primary/40 flex items-center transition-colors" title="Profile">' +
+            '<button type="button" data-v3-open-profile class="bg-[#2D2D2D] text-white rounded-2xl flex items-center gap-3 p-2 pr-3 shadow-lg ' +
+            'hover:ring-1 hover:ring-fb-primary/40 transition" title="Profile">' +
+            '<div class="bg-white w-12 h-12 rounded-xl overflow-hidden flex items-center justify-center shrink-0">' +
             (_profile.avatar_url
-                ? '<img alt="User Avatar" src="' + esc(_profile.avatar_url) + '" class="w-10 h-10 rounded-md mr-3 object-cover bg-fb-card" onerror="this.style.visibility=\'hidden\'">'
-                : avatarImg(null, 'w-10 h-10 mr-3', 'rounded-md')) +
-            '<div>' +
-            '<div class="text-xs text-red-500 font-bold flex items-center mb-1">' + flame + (p.current_streak || 0) + ' DAYS</div>' +
-            '<div class="flex items-center">' +
-            '<span class="text-xs text-gray-400 mr-1">Level:</span>' +
-            '<span class="font-bold text-white mr-2">' + (p.level || 1) + '</span>' +
-            '<div class="flex space-x-1">' + bars + '</div>' +
+                ? '<img alt="User Avatar" src="' + esc(_profile.avatar_url) + '" class="w-full h-full object-cover object-center" onerror="this.style.visibility=\'hidden\'">'
+                : '<svg class="w-2/3 h-2/3 text-gray-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 12a4 4 0 100-8 4 4 0 000 8zm-7 8a7 7 0 0114 0"/></svg>') +
+            '</div>' +
+            '<div class="flex flex-col justify-between py-0.5">' +
+            '<div class="flex items-center gap-1.5 mb-1">' + flame +
+            '<span class="text-base font-extrabold tracking-tight leading-none">' + (p.current_streak || 0) + ' DAYS</span></div>' +
+            '<div class="flex items-end gap-2">' +
+            '<div class="flex flex-col leading-none">' +
+            '<span class="text-gray-400 text-[10px] font-medium">Level:</span>' +
+            '<span class="text-xl font-bold leading-none">' + (p.level || 1) + '</span></div>' +
+            '<div class="flex items-end gap-1">' + bars + '</div>' +
             '</div></div></button>';
         const btn = host.querySelector('[data-v3-open-profile]');
         if (btn) btn.addEventListener('click', () => window.showScreen && window.showScreen('v3-profile'));
