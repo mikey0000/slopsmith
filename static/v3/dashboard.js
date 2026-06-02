@@ -61,7 +61,7 @@
         // default. It has no start-time arg, so play then best-effort seek once
         // the session is up (constitution: highway WS).
         Promise.resolve(window.playSong(enc(filename), arrangement)).then(() => {
-            if (lastPosition && sm && typeof sm.seek === 'function') {
+            if (Number.isFinite(lastPosition) && lastPosition > 0 && sm && typeof sm.seek === 'function') {
                 setTimeout(() => { try { sm.seek(lastPosition, 'continue-playing'); } catch (e) { /* */ } }, 800);
             }
         });
