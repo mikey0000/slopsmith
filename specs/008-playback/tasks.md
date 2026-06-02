@@ -62,7 +62,7 @@
 - [X] T025 [US1] Implement playback.seek command normalization and landed-time reporting in static/capabilities/playback.js
 - [X] T026 [US1] Route _audioSeek results and song:seek lifecycle into playback state in static/app.js
 - [X] T027 [US1] Emit playback requested loading ready started paused resumed seeking seeked ended stopped unavailable degraded failed superseded route-changing route-changed and bridge-hit events in static/capabilities/playback.js
-- [X] T028 [US1] Keep existing song lifecycle events backward compatible while mirroring playback events in static/app.js
+- [X] T028 [US1] Keep existing song lifecycle events backward-compatible while mirroring playback events in static/app.js
 - [X] T029 [US1] Update playback command and event documentation in docs/capability-domains.md
 
 **Checkpoint**: User Story 1 is fully functional and testable independently as the MVP.

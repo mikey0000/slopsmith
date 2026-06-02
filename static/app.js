@@ -4430,7 +4430,7 @@ function _emitPlaybackStopped(time, screen = 'playback-command') {
     if (window.slopsmith) window.slopsmith.emit('song:stop', { time: time || 0, screen });
 }
 
-function _waitForSongReady(timeoutMs = 10000) {
+function _waitForSongReady(expectedSeekGen, timeoutMs = 10000) {
     if (!window.slopsmith || typeof window.slopsmith.on !== 'function') return Promise.resolve(false);
     return new Promise(resolve => {
         let timer = null;
@@ -4439,7 +4439,7 @@ function _waitForSongReady(timeoutMs = 10000) {
             window.slopsmith.off('song:ready', onReady);
             resolve(value);
         };
-        const onReady = () => done(true);
+        const onReady = () => done(expectedSeekGen == null || expectedSeekGen === _audioSeekGen);
         window.slopsmith.on('song:ready', onReady);
         timer = setTimeout(() => done(false), timeoutMs);
     });
@@ -4649,7 +4649,8 @@ function _installPlaybackTransportAdapter() {
             const filename = target.filename || target.id || target.songKey || (target.localDisplay && target.localDisplay.filename) || currentFilename;
             if (!filename) throw new Error('No playback filename available');
             const shouldSeekStart = Number.isFinite(Number(args && args.startTime));
-            const ready = shouldSeekStart ? _waitForSongReady() : null;
+            const expectedSeekGen = _audioSeekGen + 1;
+            const ready = shouldSeekStart ? _waitForSongReady(expectedSeekGen) : null;
             await playSong(filename, args && args.arrangement, { bridge: false });
             const becameReady = ready ? await ready : true;
             if (shouldSeekStart && !becameReady) {
@@ -4693,7 +4694,11 @@ function _installPlaybackTransportAdapter() {
             return _currentPlaybackSnapshot();
         },
         seek({ time, reason }) {
-            return _audioSeek(Number(time), reason || 'playback-command');
+            const seconds = Number(time);
+            if (!Number.isFinite(seconds) || seconds < 0) {
+                throw new Error(`Invalid seek time: ${time}`);
+            }
+            return _audioSeek(seconds, reason || 'playback-command');
         },
         setLoop({ startTime, endTime }) {
             return setLoop(startTime, endTime, { emitTransportEvent: false });
