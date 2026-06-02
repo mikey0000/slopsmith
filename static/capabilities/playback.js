@@ -41,7 +41,26 @@
     const stoppedSessions = [];
     let lastUserAction = null;
     let pendingSeekWasPlaying = null;
+    let commandAdapterDepth = 0;
     let currentSession = _newIdleSession();
+
+    // Run a command's transport-adapter call while flagging that any resulting
+    // legacy song:* events are echoes of this domain's own command — the legacy
+    // bridge skips them so observers don't get duplicate playback:* events
+    // (and stop doesn't double-archive). Genuine UI-driven song:* events, which
+    // fire outside any command, still flow through the bridge.
+    //
+    // For the fast commands the echo is emitted synchronously inside the
+    // adapter call, so no other handler can interleave; only start's longer
+    // load window holds the flag across awaits. In this single-user app (no
+    // concurrency model, per the constitution) a real user-originated legacy
+    // event landing inside that window is not expected, and missing one bridge
+    // reflection is benign — the legacy UI handlers still apply it directly.
+    async function _driveAdapter(fn) {
+        commandAdapterDepth += 1;
+        try { return await fn(); }
+        finally { commandAdapterDepth -= 1; }
+    }
 
     function _now() { return new Date().toISOString(); }
 
@@ -71,10 +90,13 @@
 
     function _safeInternalId(value, prefix, fallback = '') {
         const raw = _string(value);
-        if (!raw) return fallback;
+        // Only the trusted internal fallback (this domain's own id) passes
+        // through. Any other caller-supplied id is untrusted — a charset match
+        // is not enough (e.g. `playback-secret_token`), so hash it so nothing
+        // identifying is exported verbatim in diagnostics/history.
+        if (!raw || raw === fallback) return fallback;
         const safePrefix = _string(prefix, 'id');
-        const pattern = new RegExp(`^${safePrefix}-[A-Za-z0-9_.:-]{1,96}$`);
-        return pattern.test(raw) ? raw.slice(0, 120) : `${safePrefix}-${_hash(raw)}`;
+        return `${safePrefix}-${_hash(raw)}`;
     }
 
     function _hash(value) {
@@ -687,7 +709,7 @@
         _emitPlayback('loading', { requesterId });
         if (transportAdapter && typeof transportAdapter.start === 'function') {
             try {
-                const result = await transportAdapter.start({ ...args, target: args.target, normalizedTarget: target, requesterId });
+                const result = await _driveAdapter(() => transportAdapter.start({ ...args, target: args.target, normalizedTarget: target, requesterId }));
                 if (currentSession !== session) return _supersededOutcome('start', session, requesterId);
                 _mergeTransportSnapshot(result);
             } catch (err) {
@@ -742,7 +764,7 @@
         if (_priority(args) === 'user') lastUserAction = { command: 'pause', sequence: commandSequence, requesterId, createdAt: _now() };
         if (currentSession.state === 'stopped') return _outcome('pause', 'stopped', 'stopped', 'Playback is already stopped', { requesterId });
         const session = currentSession;
-        try { if (transportAdapter && typeof transportAdapter.pause === 'function') await transportAdapter.pause({ requesterId }); }
+        try { if (transportAdapter && typeof transportAdapter.pause === 'function') await _driveAdapter(() => transportAdapter.pause({ requesterId })); }
         catch (err) {
             if (currentSession !== session) return _supersededOutcome('pause', session, requesterId);
             return _outcome('pause', 'failed', 'failed', err && err.message ? err.message : String(err), { requesterId });
@@ -763,7 +785,7 @@
         const session = currentSession;
         try {
             if (transportAdapter && typeof transportAdapter.resume === 'function') {
-                const result = await transportAdapter.resume({ requesterId });
+                const result = await _driveAdapter(() => transportAdapter.resume({ requesterId }));
                 if (currentSession !== session) return _supersededOutcome('resume', session, requesterId);
                 if (result && result.unavailable) return _outcome('resume', 'unavailable', 'unavailable', result.reason || 'Media route cannot resume', { requesterId });
             }
@@ -793,7 +815,7 @@
         if (_priority(args) === 'user') lastUserAction = { command: 'stop', sequence: commandSequence, requesterId, createdAt: _now() };
         let failedReason = '';
         const session = currentSession;
-        try { if (transportAdapter && typeof transportAdapter.stop === 'function') await transportAdapter.stop({ requesterId, reason: args.reason }); }
+        try { if (transportAdapter && typeof transportAdapter.stop === 'function') await _driveAdapter(() => transportAdapter.stop({ requesterId, reason: args.reason })); }
         catch (err) { failedReason = err && err.message ? err.message : String(err); }
         if (currentSession !== session) return _supersededOutcome('stop', session, requesterId);
         // One bounded reason, used verbatim across state, event, outcome, and
@@ -822,7 +844,7 @@
         _emitPlayback('seeking', { requesterId, requestedTime, fromTime, reason: args.reason });
         let result = null;
         try {
-            result = await transportAdapter.seek({ time: requestedTime, requesterId, reason: args.reason });
+            result = await _driveAdapter(() => transportAdapter.seek({ time: requestedTime, requesterId, reason: args.reason }));
         } catch (err) {
             if (currentSession !== session) return _supersededOutcome('seek', session, requesterId, { requestedTime, fromTime });
             _setState(wasPlaying ? 'playing' : 'paused', { requesterId, reason: 'seek failed' });
@@ -866,7 +888,7 @@
         }
         let ok = true;
         const session = currentSession;
-        try { if (transportAdapter && typeof transportAdapter.setLoop === 'function') ok = await transportAdapter.setLoop({ startTime, endTime, requesterId }); }
+        try { if (transportAdapter && typeof transportAdapter.setLoop === 'function') ok = await _driveAdapter(() => transportAdapter.setLoop({ startTime, endTime, requesterId })); }
         catch (err) {
             if (currentSession !== session) return _supersededOutcome('set-loop', session, requesterId);
             _emitPlayback('loop-rejected', { requesterId, reason: err && err.message ? err.message : String(err) });
@@ -889,7 +911,7 @@
         const stale = _denyIfStale('clear-loop', args); if (stale) return stale;
         const missing = _denyIfNoTarget('clear-loop', args); if (missing) return missing;
         const session = currentSession;
-        try { if (transportAdapter && typeof transportAdapter.clearLoop === 'function') await transportAdapter.clearLoop({ requesterId }); }
+        try { if (transportAdapter && typeof transportAdapter.clearLoop === 'function') await _driveAdapter(() => transportAdapter.clearLoop({ requesterId })); }
         catch (err) {
             if (currentSession !== session) return _supersededOutcome('clear-loop', session, requesterId);
             return _outcome('clear-loop', 'failed', 'failed', err && err.message ? err.message : String(err), { requesterId });
@@ -999,6 +1021,11 @@
         };
         for (const [legacy, playbackEvent] of Object.entries(map)) {
             window.slopsmith.on(legacy, event => {
+                // Skip echoes of our own command: while a command handler is
+                // driving the transport adapter, the song:* events it produces
+                // are not genuine legacy-surface usage and would duplicate the
+                // command's own playback:* events (and re-archive on stop).
+                if (commandAdapterDepth > 0) return;
                 const detail = _plainObject(event && event.detail);
                 recordBridgeHit({ bridgeId: 'playback.song-events', legacySurface: legacy, source: detail.requesterId || 'legacy-event-bus', reason: 'legacy song event observed' });
                 if (legacy === 'song:loading') {
