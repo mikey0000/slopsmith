@@ -154,7 +154,10 @@
         if (typeof value === 'string') return _boundedReason(value);
         if (value == null || typeof value === 'number' || typeof value === 'boolean') return value;
         if (depth > 6) return '[truncated]';
-        if (Array.isArray(value)) return value.slice(0, 30).map(item => _safeValue(item, depth + 1, exportMode));
+        // Keep the most recent 30 (slice(-30)) — these are bounded history
+        // arrays (recent outcomes/events), so dropping the oldest is correct;
+        // slice(0, 30) would discard the latest activity.
+        if (Array.isArray(value)) return value.slice(-30).map(item => _safeValue(item, depth + 1, exportMode));
         if (typeof value === 'object') {
             const out = {};
             for (const [key, item] of Object.entries(value).slice(0, 40)) {
@@ -687,7 +690,10 @@
             // lifecycle event that would mislead observers/diagnostics.
             return _outcome('start', 'no-target', 'no-target', 'No playback target supplied', { requesterId });
         }
-        const freshStart = !currentSession.target || currentSession.state === 'idle' || currentSession.state === 'stopped' || currentSession.state === 'ended';
+        // Any terminal state (idle/ended/stopped/unavailable/failed) means no
+        // active session, so starting again is fresh audible playback and needs
+        // a user action — not just idle/stopped/ended.
+        const freshStart = !currentSession.target || TERMINAL_STATES.has(currentSession.state);
         const target = _normalizeTarget(args.target, { requesterId, arrangement: args.arrangement });
         // A fresh start OR switching to a different target is audible playback
         // initiation and requires an explicit user action; plugins may only
