@@ -37,6 +37,13 @@ _state = {
     "profile_path": None,
     "plugins_dir_resolver": None,
     "log": logging.getLogger("slopsmith.plugin.minigames"),
+    # fee[dB]ack v0.3.0 unified XP: when running inside core these point at the
+    # single core XP store (server.py plugin_context). XP then flows to ONE
+    # store the profile badge reads. Absent when the plugin runs standalone,
+    # in which case the legacy profile.json xp accounting is used.
+    "award_xp": None,        # (amount, source) -> progress dict {xp, level, ...}
+    "get_xp_progress": None, # () -> progress dict
+    "seed_xp": None,         # (amount, marker) -> bool (one-time migration)
 }
 
 # TTL cache for the minigame plugin scan.  Walking the filesystem on every
@@ -309,6 +316,10 @@ def setup(app, context):
     _state["db_path"]      = str(base / "runs.db")
     _state["profile_path"] = base / "profile.json"
     _state["log"]          = context.get("log") or _state["log"]
+    # fee[dB]ack v0.3.0: adopt the unified core XP store when available.
+    _state["award_xp"]        = context.get("award_xp")
+    _state["get_xp_progress"] = context.get("get_xp_progress")
+    _state["seed_xp"]         = context.get("seed_xp")
 
     # The plugin loader doesn't currently expose a list-other-plugins helper,
     # so derive the plugin directories from environment + conventions:
@@ -354,6 +365,21 @@ def setup(app, context):
         _registry_cache["ts"]   = 0.0
         _registry_cache["data"] = []
     _init_db()
+
+    # One-time migration: carry any XP already earned in the legacy
+    # profile.json into the unified core store, so promoting XP to core
+    # doesn't reset the player's level. Core no-ops if it's already seeded or
+    # already has XP. (Core never reads plugin files — minigames pushes.)
+    if _state.get("seed_xp"):
+        try:
+            existing = _load_profile()
+            local_xp = max(0, int(existing.get("xp", 0) or 0))
+            if local_xp > 0:
+                seeded = _state["seed_xp"](local_xp, "minigames")
+                if seeded:
+                    _state["log"].info("seeded unified XP store with %d minigames XP", local_xp)
+        except Exception as e:
+            _state["log"].warning("minigames XP seed skipped: %s", e)
 
     log = _state["log"]
     log.info("minigames backend ready: db=%s profile=%s",
@@ -416,8 +442,22 @@ def setup(app, context):
                 except (TypeError, ValueError):
                     return default
 
-            profile["xp"] = max(0, _int(profile.get("xp"), 0) + xp_gained)
-            profile["level"] = level_for_xp(profile["xp"])
+            # Unified XP: when running inside core, the single core store is the
+            # source of truth. Award there and mirror its total into profile.json
+            # so unlock thresholds + legacy readers stay consistent with the
+            # badge. Standalone (no core service) falls back to local accounting.
+            if _state.get("award_xp"):
+                try:
+                    core_prog = _state["award_xp"](xp_gained, "minigames")
+                    profile["xp"] = max(0, _int(core_prog.get("xp"), 0))
+                    profile["level"] = _int(core_prog.get("level"), 1)
+                except Exception as e:
+                    _state["log"].warning("core XP award failed, using local: %s", e)
+                    profile["xp"] = max(0, _int(profile.get("xp"), 0) + xp_gained)
+                    profile["level"] = level_for_xp(profile["xp"])
+            else:
+                profile["xp"] = max(0, _int(profile.get("xp"), 0) + xp_gained)
+                profile["level"] = level_for_xp(profile["xp"])
 
             # Validate that totals / per_game / per-game entry are dicts; reset
             # to defaults when a manual edit or import left wrong types.
@@ -529,6 +569,14 @@ def setup(app, context):
             xp = max(0, int(profile.get("xp", 0)))
         except (TypeError, ValueError):
             xp = 0
+        # fee[dB]ack v0.3.0 unified XP: when core is the source of truth, report
+        # its total (the profile.json xp is mirrored on write, but core wins on
+        # read so song-play XP earned outside minigames is reflected here too).
+        if _state.get("get_xp_progress"):
+            try:
+                xp = max(0, int(_state["get_xp_progress"]().get("xp", xp)))
+            except Exception:
+                pass
         level = level_for_xp(xp)
         return {
             **profile,

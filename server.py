@@ -6,6 +6,7 @@ import json
 import logging
 import math
 import os
+import secrets
 import sys
 import tempfile
 import shutil
@@ -378,6 +379,45 @@ class MetadataDB:
                 created_at TEXT DEFAULT (datetime('now'))
             )
         """)
+        # fee[dB]ack v0.3.0 — single-user player profile (id=1), streak, and the
+        # unified XP store. Peers of favorites/loops; additive + idempotent.
+        # `player_hash` is a future-leaderboard identity label (SHA-256 of the
+        # first display name + a once-generated salt), never an auth credential.
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS profile (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                display_name TEXT,
+                avatar_path TEXT,
+                player_hash TEXT,
+                player_salt TEXT,
+                onboarded INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT
+            )
+        """)
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS profile_progress (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                current_streak INTEGER NOT NULL DEFAULT 0,
+                best_streak INTEGER NOT NULL DEFAULT 0,
+                last_active_date TEXT          -- YYYY-MM-DD (local)
+            )
+        """)
+        # Unified XP store: the single source of truth the profile badge reads.
+        # Song-play, minigames, and tutorials all feed THIS via award_xp() — no
+        # second XP curve (lib/xp.py owns the math).
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS xp_profile (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                xp INTEGER NOT NULL DEFAULT 0,
+                total_awards INTEGER NOT NULL DEFAULT 0,
+                minigames_seeded INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT
+            )
+        """)
+        # Ensure the singleton rows exist so reads never special-case "no row".
+        self.conn.execute("INSERT OR IGNORE INTO profile (id, onboarded, created_at) VALUES (1, 0, datetime('now'))")
+        self.conn.execute("INSERT OR IGNORE INTO profile_progress (id) VALUES (1)")
+        self.conn.execute("INSERT OR IGNORE INTO xp_profile (id, xp, total_awards, updated_at) VALUES (1, 0, 0, datetime('now'))")
         self.conn.commit()
         self._lock = threading.Lock()
 
@@ -395,6 +435,123 @@ class MetadataDB:
                 self.conn.execute("INSERT OR IGNORE INTO favorites VALUES (?)", (filename,))
                 self.conn.commit()
                 return True
+
+    # ── Player profile (fee[dB]ack v0.3.0) ─────────────────────────────────
+    def get_profile(self) -> dict:
+        row = self.conn.execute(
+            "SELECT display_name, avatar_path, player_hash, onboarded FROM profile WHERE id = 1"
+        ).fetchone()
+        if not row:
+            return {"display_name": None, "avatar_url": None, "player_hash": None, "onboarded": False}
+        return {
+            "display_name": row[0],
+            "avatar_url": row[1],
+            "player_hash": row[2],
+            "onboarded": bool(row[3]),
+        }
+
+    def set_profile(self, display_name: str, avatar_url: str | None) -> dict:
+        """Set/update the display name (+ avatar). Computes player_hash ONCE
+        from the first name + a stored random salt; it stays stable across
+        later name changes. Marks onboarded=1."""
+        with self._lock:
+            cur = self.conn.execute(
+                "SELECT player_hash, player_salt FROM profile WHERE id = 1"
+            ).fetchone()
+            player_hash = cur[0] if cur else None
+            salt = cur[1] if cur else None
+            if not player_hash:
+                salt = secrets.token_hex(16)
+                player_hash = hashlib.sha256((display_name + salt).encode("utf-8")).hexdigest()
+            self.conn.execute(
+                "UPDATE profile SET display_name = ?, "
+                "avatar_path = COALESCE(?, avatar_path), "
+                "player_hash = ?, player_salt = ?, onboarded = 1 WHERE id = 1",
+                (display_name, avatar_url, player_hash, salt),
+            )
+            self.conn.commit()
+        return self.get_profile()
+
+    # ── Unified XP store ────────────────────────────────────────────────────
+    def get_xp(self) -> int:
+        row = self.conn.execute("SELECT xp FROM xp_profile WHERE id = 1").fetchone()
+        return int(row[0]) if row else 0
+
+    def award_xp(self, amount: int) -> int:
+        """Add XP to the unified store; returns the new total. Negative/zero
+        amounts are a no-op (but still counted as an award call)."""
+        amount = max(0, int(amount or 0))
+        with self._lock:
+            self.conn.execute(
+                "UPDATE xp_profile SET xp = xp + ?, total_awards = total_awards + 1, "
+                "updated_at = datetime('now') WHERE id = 1",
+                (amount,),
+            )
+            self.conn.commit()
+            row = self.conn.execute("SELECT xp FROM xp_profile WHERE id = 1").fetchone()
+        return int(row[0]) if row else 0
+
+    def seed_xp_once(self, amount: int, marker: str = "minigames") -> bool:
+        """One-time seed of the unified store from a pre-unification source
+        (e.g. the minigames plugin's profile.json), so existing earned XP is
+        preserved. No-ops if already seeded or the store already has XP.
+        Returns True if it seeded."""
+        amount = max(0, int(amount or 0))
+        if marker != "minigames":
+            return False
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT xp, minigames_seeded FROM xp_profile WHERE id = 1"
+            ).fetchone()
+            xp_now, seeded = (row[0], row[1]) if row else (0, 0)
+            if seeded or xp_now > 0 or amount <= 0:
+                if not seeded:
+                    self.conn.execute("UPDATE xp_profile SET minigames_seeded = 1 WHERE id = 1")
+                    self.conn.commit()
+                return False
+            self.conn.execute(
+                "UPDATE xp_profile SET xp = ?, minigames_seeded = 1, updated_at = datetime('now') WHERE id = 1",
+                (amount,),
+            )
+            self.conn.commit()
+        return True
+
+    # ── Streak ──────────────────────────────────────────────────────────────
+    def record_active_day(self, today: str) -> dict:
+        """Mark `today` (YYYY-MM-DD, local) as an active day. Any session on a
+        calendar day keeps the streak: yesterday→+1, today→unchanged, gap or
+        first-ever→reset to 1. Updates best_streak."""
+        from datetime import date, timedelta
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT current_streak, best_streak, last_active_date FROM profile_progress WHERE id = 1"
+            ).fetchone()
+            cur, best, last = (row[0], row[1], row[2]) if row else (0, 0, None)
+            if last != today:
+                try:
+                    yesterday = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
+                except ValueError:
+                    yesterday = None
+                cur = cur + 1 if (last and last == yesterday) else 1
+                best = max(best or 0, cur)
+                self.conn.execute(
+                    "UPDATE profile_progress SET current_streak = ?, best_streak = ?, last_active_date = ? WHERE id = 1",
+                    (cur, best, today),
+                )
+                self.conn.commit()
+                last = today
+        return {"current_streak": cur, "best_streak": best, "last_active_date": last}
+
+    def get_progress(self) -> dict:
+        """The full profile-badge payload: XP/level (lib/xp) + streak."""
+        from xp import progress as _xp_progress
+        p = self.conn.execute(
+            "SELECT current_streak, best_streak, last_active_date FROM profile_progress WHERE id = 1"
+        ).fetchone()
+        cur, best, last = (p[0], p[1], p[2]) if p else (0, 0, None)
+        out = _xp_progress(self.get_xp())
+        out.update({"current_streak": cur, "best_streak": best, "last_active_date": last})
+        return out
 
     def favorite_set(self) -> set[str]:
         return {r[0] for r in self.conn.execute("SELECT filename FROM favorites").fetchall()}
@@ -1880,6 +2037,14 @@ async def startup_events():
         "unregister_library_provider": unregister_library_provider,
         "get_sloppak_cache_dir": lambda: SLOPPAK_CACHE_DIR,
         "register_demo_janitor_hook": register_demo_janitor_hook,
+        # Unified XP service (fee[dB]ack v0.3.0). Plugins that award XP
+        # (minigames, tutorials, …) should feed the single core store via these
+        # instead of keeping a private XP curve. `award_xp` returns the new
+        # progress payload; `seed_xp` is a one-time migration of pre-unification
+        # XP from a plugin's own store.
+        "award_xp": lambda amount, source=None: (meta_db.award_xp(amount), meta_db.get_progress())[1],
+        "get_xp_progress": lambda: meta_db.get_progress(),
+        "seed_xp": lambda amount, marker="minigames": meta_db.seed_xp_once(amount, marker),
     }
 
     # Load plugins asynchronously so HTTP routes and the desktop window can
@@ -2910,6 +3075,121 @@ def toggle_favorite(data: dict):
         return {"error": "No filename"}
     new_state = meta_db.toggle_favorite(filename)
     return {"favorite": new_state}
+
+
+# ── Player profile / unified XP / streak (fee[dB]ack v0.3.0) ──────────────────
+
+def _list_bundled_avatars() -> list[str]:
+    """Bundled default avatar filenames under static/v3/avatars/."""
+    d = STATIC_DIR / "v3" / "avatars"
+    if not d.is_dir():
+        return []
+    exts = {".svg", ".png", ".webp"}
+    return sorted(
+        p.name for p in d.iterdir()
+        if p.is_file() and p.suffix.lower() in exts and not p.name.startswith(".")
+    )
+
+
+@app.get("/api/profile")
+def api_get_profile():
+    return meta_db.get_profile()
+
+
+@app.post("/api/profile")
+def api_set_profile(data: dict):
+    """Set/update the player profile. Body: {display_name, avatar:{type,value}}.
+    avatar.type is 'default' (value = bundled filename) or 'upload' (value =
+    the /api/profile/avatar/<name> URL returned by the upload endpoint); omit
+    avatar to keep the existing one (name-only edit)."""
+    name = (data.get("display_name") or "").strip()
+    if not (1 <= len(name) <= 32):
+        return JSONResponse({"error": "Display name must be 1–32 characters."}, status_code=400)
+    avatar = data.get("avatar") or {}
+    atype = avatar.get("type")
+    aval = (avatar.get("value") or "").strip()
+    avatar_url = None
+    if atype == "default":
+        if aval not in _list_bundled_avatars():
+            return JSONResponse({"error": "Unknown default avatar."}, status_code=400)
+        avatar_url = f"/static/v3/avatars/{aval}"
+    elif atype == "upload":
+        from safepath import safe_join
+        fname = aval.rsplit("/", 1)[-1] if aval.startswith("/api/profile/avatar/") else ""
+        target = safe_join(CONFIG_DIR / "avatars", fname) if fname else None
+        if target is None or not target.is_file():
+            return JSONResponse({"error": "Uploaded avatar not found."}, status_code=400)
+        avatar_url = f"/api/profile/avatar/{fname}"
+    elif atype:
+        return JSONResponse({"error": "Unknown avatar type."}, status_code=400)
+    # atype None/missing → keep the current avatar (name-only edit).
+    return meta_db.set_profile(name, avatar_url)
+
+
+@app.get("/api/profile/avatars")
+def api_list_avatars():
+    return [{"name": n, "url": f"/static/v3/avatars/{n}"} for n in _list_bundled_avatars()]
+
+
+@app.post("/api/profile/avatar")
+def api_upload_avatar(data: dict):
+    """Upload a custom avatar as base64 (mirrors the album-art upload pattern).
+    Re-encodes to a ≤512px PNG under CONFIG_DIR/avatars/."""
+    import base64
+    import io
+    b64 = data.get("image", "")
+    if not b64:
+        return JSONResponse({"error": "No image data"}, status_code=400)
+    if "," in b64:
+        b64 = b64.split(",", 1)[1]
+    try:
+        raw = base64.b64decode(b64)
+    except Exception:
+        return JSONResponse({"error": "Invalid base64"}, status_code=400)
+    if len(raw) > 6 * 1024 * 1024:
+        return JSONResponse({"error": "Image too large (max 6 MB)."}, status_code=400)
+    avatars_dir = CONFIG_DIR / "avatars"
+    avatars_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        from PIL import Image
+        img = Image.open(io.BytesIO(raw)).convert("RGB")
+        img.thumbnail((512, 512))
+        fname = f"upload-{secrets.token_hex(4)}.png"  # token busts caches on change
+        img.save(str(avatars_dir / fname), "PNG")
+    except Exception as e:
+        return JSONResponse({"error": f"Invalid image: {e}"}, status_code=400)
+    return {"url": f"/api/profile/avatar/{fname}"}
+
+
+@app.get("/api/profile/avatar/{name}")
+def api_get_avatar(name: str):
+    from safepath import safe_join
+    target = safe_join(CONFIG_DIR / "avatars", name)
+    if target is None or not target.is_file():
+        return JSONResponse({"error": "not found"}, status_code=404)
+    return FileResponse(str(target), media_type="image/png")
+
+
+@app.get("/api/profile/progress")
+def api_profile_progress():
+    """One call for the whole profile badge: {level, xp, xp_in_level,
+    xp_to_next, current_streak, best_streak, last_active_date}."""
+    return meta_db.get_progress()
+
+
+@app.post("/api/xp/award")
+def api_award_xp(data: dict):
+    """Award XP into the unified store. Body: {source, amount}. Returns the
+    new progress payload. The single XP authority — song-play, minigames, and
+    tutorials all feed this (no second curve)."""
+    try:
+        amount = int(data.get("amount", 0))
+    except (TypeError, ValueError):
+        return JSONResponse({"error": "amount must be an integer"}, status_code=400)
+    if amount < 0:
+        return JSONResponse({"error": "amount must be >= 0"}, status_code=400)
+    meta_db.award_xp(amount)
+    return meta_db.get_progress()
 
 
 # ── Loops API ────────────────────────────────────────────────────────────────
