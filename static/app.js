@@ -4571,11 +4571,11 @@ window.slopsmith = Object.assign(_slopsmithBus, {
     },
     setLoop(a, b, options) {
         _recordPlaybackBridge('playback.loop-api', 'window.slopsmith.setLoop', options && options.reason || 'plugin-command');
-        return setLoop(a, b);
+        return setLoop(a, b, options);
     },
     clearLoop(options) {
         _recordPlaybackBridge('playback.loop-api', 'window.slopsmith.clearLoop', options && options.reason || 'plugin-command');
-        clearLoop();
+        clearLoop(options);
     },
     getLoop(options) {
         _recordPlaybackBridge('playback.loop-api', 'window.slopsmith.getLoop', options && options.reason || 'plugin-command');

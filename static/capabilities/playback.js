@@ -623,7 +623,12 @@
     async function _start(ctx) {
         const args = _commandArgs(ctx);
         const requesterId = _requesterId(args.requesterId || ctx.requester || 'core.player.controls');
-        registerRequester({ requesterId, kind: args.kind || (args.authorization === 'user-action' ? 'user' : 'plugin'), priority: _priority(args), authorization: args.authorization || 'none', lastActionAt: _now() });
+        // Don't take kind from the raw payload: a control command must not let
+        // a plugin label itself 'core' in diagnostics (anti-spoofing — payload
+        // identity is for the explicit register-requester command only). Omit
+        // kind so _normalizeParticipant derives it from the authenticated
+        // requesterId ('core.*' -> 'core', otherwise 'plugin').
+        registerRequester({ requesterId, priority: _priority(args), authorization: args.authorization || 'none', lastActionAt: _now() });
         if (!args.target || typeof args.target !== 'object') {
             // A missing target is a malformed request, not an unavailable route;
             // return the no-target outcome without emitting an 'unavailable'
@@ -643,13 +648,19 @@
         if (_priority(args) === 'user') lastUserAction = { command: 'start', sequence: commandSequence, requesterId, createdAt: _now() };
         const target = _normalizeTarget(args.target, { requesterId, arrangement: args.arrangement });
         currentSession = _newSession(target, { ...args, requesterId });
+        const session = currentSession;
         _emitPlayback('requested', { requesterId, command: 'start' });
         _emitPlayback('loading', { requesterId });
         if (transportAdapter && typeof transportAdapter.start === 'function') {
             try {
                 const result = await transportAdapter.start({ ...args, target: args.target, normalizedTarget: target, requesterId });
+                // dispatch() runs commands concurrently with no per-capability
+                // lock, so a newer start/stop may have replaced the session while
+                // we awaited the adapter. Don't merge a stale result into it.
+                if (currentSession !== session) return _outcome('start', 'stale', 'stale', 'Playback session was superseded during start', { requesterId, sessionId: session.sessionId });
                 _mergeTransportSnapshot(result);
             } catch (err) {
+                if (currentSession !== session) return _outcome('start', 'stale', 'stale', 'Playback session was superseded during start', { requesterId, sessionId: session.sessionId });
                 _setState('failed', { requesterId, reason: err && err.message ? err.message : String(err) });
                 _emitPlayback('failed', { requesterId, reason: currentSession.transport.reason });
                 return _outcome('start', 'failed', 'failed', currentSession.transport.reason, { requesterId });
@@ -753,15 +764,20 @@
         const fromTime = currentSession.media.currentTime;
         const wasPlaying = currentSession.transport.isPlaying;
         if (!transportAdapter || typeof transportAdapter.seek !== 'function') return _outcome('seek', 'unsupported-command', 'unsupported-command', 'Playback route does not support seek', { requesterId, requestedTime, fromTime });
+        const session = currentSession;
         _setState('seeking', { requesterId, priority: _priority(args), reason: args.reason });
         _emitPlayback('seeking', { requesterId, requestedTime, fromTime, reason: args.reason });
         let result = null;
         try {
             result = await transportAdapter.seek({ time: requestedTime, requesterId, reason: args.reason });
         } catch (err) {
+            // A newer session may have replaced this one while awaiting the
+            // adapter (dispatch is concurrent); don't flip its state back.
+            if (currentSession !== session) return _outcome('seek', 'stale', 'stale', 'Playback session was superseded during seek', { requesterId, requestedTime, fromTime, sessionId: session.sessionId });
             _setState(wasPlaying ? 'playing' : 'paused', { requesterId, reason: 'seek failed' });
             return _outcome('seek', 'failed', 'failed', err && err.message ? err.message : String(err), { requesterId, requestedTime, fromTime });
         }
+        if (currentSession !== session) return _outcome('seek', 'stale', 'stale', 'Playback session was superseded during seek', { requesterId, requestedTime, fromTime, sessionId: session.sessionId });
         const completed = result && result.completed !== false;
         const landedTime = _number(result && result.to, _number(result && result.landedTime, null));
         const actualFrom = _number(result && result.from, fromTime);
