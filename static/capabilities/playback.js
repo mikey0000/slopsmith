@@ -651,8 +651,13 @@
             return _outcome('start', 'no-target', 'no-target', 'No playback target supplied', { requesterId });
         }
         const freshStart = !currentSession.target || currentSession.state === 'idle' || currentSession.state === 'stopped' || currentSession.state === 'ended';
-        if (freshStart && args.authorization !== 'user-action') {
-            return _outcome('start', 'user-action-required', 'user-action-required', 'Fresh audible playback requires explicit user action', { requesterId });
+        const target = _normalizeTarget(args.target, { requesterId, arrangement: args.arrangement });
+        // A fresh start OR switching to a different target is audible playback
+        // initiation and requires an explicit user action; plugins may only
+        // drive an already-active session for its current target without one.
+        const targetChange = !freshStart && currentSession.target && currentSession.target.targetId !== target.targetId;
+        if ((freshStart || targetChange) && args.authorization !== 'user-action') {
+            return _outcome('start', 'user-action-required', 'user-action-required', 'Fresh audible playback or switching target requires explicit user action', { requesterId });
         }
         if (currentSession.target && ACTIVE_STATES.has(currentSession.state)) {
             _emitPlayback('superseded', { requesterId, previousSessionId: currentSession.sessionId });
@@ -661,7 +666,6 @@
         }
         commandSequence += 1;
         if (_priority(args) === 'user') lastUserAction = { command: 'start', sequence: commandSequence, requesterId, createdAt: _now() };
-        const target = _normalizeTarget(args.target, { requesterId, arrangement: args.arrangement });
         currentSession = _newSession(target, { ...args, requesterId });
         const session = currentSession;
         _emitPlayback('requested', { requesterId, command: 'start' });
@@ -755,8 +759,10 @@
         if (currentSession !== session) return _supersededOutcome('resume', session, requesterId);
         _setState('playing', { requesterId, priority: _priority(args) });
         _recordOutcome('resume', 'handled', { status: 'playing', requesterId });
+        // Emit only 'resumed' (not 'started'): observers must be able to tell a
+        // resume from a fresh start, and a double signal can fire startup logic
+        // twice. Fresh playback emits 'started' from _start.
         _emitPlayback('resumed', { requesterId });
-        _emitPlayback('started', { requesterId });
         return _handled('resume', 'playing', snapshot({ exportMode: 'exported' }));
     }
 
