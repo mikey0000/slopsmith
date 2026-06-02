@@ -1,7 +1,195 @@
 /*
- * fee[dB]ack v0.3.0 — dashboard home screen.
+ * fee[dB]ack v0.3.0 — Dashboard / Home (#v3-home).
  *
- * Stub. Composed in prompt 13 from the song-stats (14), profile/XP/streak
- * (15), playlists/continue (16), audio-routing (18) and plugins (19) data
- * sources, degrading gracefully when any of them is absent.
+ * Composes data from the backends built in other prompts: profile (15),
+ * song-stats/recent (14), continue (16), library stats + plugins. Each widget
+ * fetches + renders independently and DEGRADES GRACEFULLY — a missing/empty
+ * endpoint shows a placeholder, never blocks first paint (design/05 §1).
+ * Vanilla JS, fb-* tokens (constitution P-II).
  */
+(function () {
+    'use strict';
+    const sm = window.slopsmith;
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
+        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const jget = async (u) => { try { const r = await fetch(u); return r.ok ? r.json() : null; } catch (e) { return null; } };
+
+    // Accuracy badge ramp (design/04-badges.md §C): ≥90% good, 50–89% mid, <50% low.
+    function accuracyBadge(acc) {
+        if (acc == null) return '';
+        const pct = Math.round(acc * 100);
+        const color = acc >= 0.9 ? 'bg-fb-good' : (acc >= 0.5 ? 'bg-fb-mid' : 'bg-fb-low');
+        const text = acc >= 0.5 && acc < 0.9 ? 'text-black' : 'text-white';
+        return '<span class="absolute bottom-0 right-0 ' + color + '/90 ' + text +
+            ' px-2 py-1 rounded-tl-md text-xs font-bold flex items-center gap-1">' +
+            '<svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>' +
+            pct + '%</span>';
+    }
+
+    function songArt(url, extra) {
+        return '<img src="' + esc(url) + '" alt="" class="' + (extra || '') +
+            '" onerror="this.style.visibility=\'hidden\'">';
+    }
+
+    function tuningChip(name, cls) {
+        if (!name) return '';
+        return '<span class="' + (cls || '') + ' bg-fb-mid text-black text-xs font-bold px-2 py-1 rounded-sm">' + esc(name) + '</span>';
+    }
+
+    // ── Continue-Playing resume ──────────────────────────────────────────---
+    function resume(filename, lastPosition) {
+        if (typeof window.playSong !== 'function') return;
+        // playSong(filename, arrangement) has no start-time arg, so play then
+        // best-effort seek once the session is up (constitution: highway WS).
+        Promise.resolve(window.playSong(filename)).then(() => {
+            if (lastPosition && sm && typeof sm.seek === 'function') {
+                setTimeout(() => { try { sm.seek(lastPosition, 'continue-playing'); } catch (e) { /* */ } }, 800);
+            }
+        });
+    }
+
+    // ── Render ───────────────────────────────────────────────────────────---
+    async function render() {
+        const root = document.getElementById('v3-home');
+        if (!root) return;
+
+        // Kick off independent fetches.
+        const [profile, version, cont, libStats, plugins, recent] = await Promise.all([
+            jget('/api/profile'), jget('/api/version'), jget('/api/session/continue'),
+            jget('/api/library/stats'), jget('/api/plugins'), jget('/api/stats/recent?limit=12'),
+        ]);
+
+        const name = (profile && profile.display_name) || 'there';
+        const ver = (version && version.version) || '';
+        const changelogUrl = ((version && version.source_url) || 'https://github.com/byrongamatos/slopsmith') + '/blob/main/CHANGELOG.md';
+        const songCount = (libStats && (libStats.total_songs ?? libStats.total)) || 0;
+        const pluginCount = Array.isArray(plugins)
+            ? plugins.filter((p) => (p && (p.status || 'ready') === 'ready')).length : 0;
+
+        // Continue card.
+        let continueCard;
+        if (cont && cont.filename) {
+            const dur = cont.duration || 0;
+            const segs = 4;
+            const filled = dur > 0 ? Math.round((cont.last_position / dur) * segs) : 0;
+            const bars = Array.from({ length: segs }, (_, i) =>
+                '<span class="flex-1 h-1.5 rounded-full ' + (i < filled ? 'bg-fb-primary' : 'bg-gray-500/40') + '"></span>').join('');
+            continueCard =
+                '<button id="v3-continue" class="group relative text-left rounded-xl overflow-hidden border border-fb-border/50 bg-fb-card min-h-[200px] flex flex-col justify-end">' +
+                songArt(cont.art_url, 'absolute inset-0 w-full h-full object-cover opacity-60 group-hover:opacity-70 transition') +
+                '<div class="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent"></div>' +
+                tuningChip(cont.tuning_name, 'absolute top-3 right-3') +
+                '<div class="relative p-4">' +
+                '<div class="text-xs uppercase tracking-wider text-fb-textDim mb-1">Continue Playing</div>' +
+                '<div class="text-fb-text font-bold truncate">' + esc(cont.title) + '</div>' +
+                '<div class="text-sm text-fb-textDim truncate mb-3">' + esc(cont.artist) + '</div>' +
+                '<div class="flex gap-1">' + bars + '</div></div>' +
+                '<span class="absolute top-3 left-3 text-fb-text/80 group-hover:text-fb-text">▶</span></button>';
+        } else {
+            continueCard =
+                '<div class="rounded-xl border border-fb-border/50 bg-fb-card/60 min-h-[200px] flex flex-col items-center justify-center text-center p-4">' +
+                '<div class="text-fb-textDim text-sm mb-3">Pick a song to get started</div>' +
+                '<button id="v3-continue-pick" class="bg-fb-card hover:bg-fb-card/70 border border-fb-border/50 text-fb-text text-sm px-4 py-2 rounded-md">Browse library</button></div>';
+        }
+
+        // Recently played.
+        let recentSection;
+        if (Array.isArray(recent) && recent.length) {
+            const cards = recent.map((r) =>
+                '<button data-recent="' + esc(r.filename) + '" class="group text-left">' +
+                '<div class="relative aspect-square rounded-lg overflow-hidden bg-fb-card">' +
+                songArt(r.art_url, 'w-full h-full object-cover transition-transform duration-300 group-hover:scale-105') +
+                accuracyBadge(r.best_accuracy) + '</div>' +
+                '<div class="mt-1 text-sm text-fb-text truncate">' + esc(r.title) + '</div>' +
+                '<div class="text-xs text-fb-textDim truncate">' + esc(r.artist) + '</div></button>').join('');
+            recentSection =
+                '<section class="mt-10"><h3 class="text-2xl font-bold text-fb-text mb-4">Jump back in!</h3>' +
+                '<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">' + cards + '</div></section>';
+        } else {
+            recentSection =
+                '<section class="mt-10"><h3 class="text-2xl font-bold text-fb-text mb-4">Jump back in!</h3>' +
+                '<p class="text-fb-textDim text-sm">Play a song to see it here.</p></section>';
+        }
+
+        root.innerHTML =
+            '<div class="max-w-7xl mx-auto p-6 md:p-8">' +
+            // Welcome
+            '<h2 class="text-3xl font-bold text-fb-text">Welcome back, ' + esc(name) + '!</h2>' +
+            (ver ? '<p class="text-sm text-fb-textDim mt-1">Have you read the latest changes in the ' +
+                '<a href="' + esc(changelogUrl) + '" target="_blank" rel="noopener" class="text-fb-primary hover:text-fb-primaryHi">Patch Notes for ' + esc(ver) + '</a>?</p>' : '') +
+            // Featured grid: hero + continue
+            '<div class="grid lg:grid-cols-3 gap-6 mt-6">' +
+            '<div class="lg:col-span-2 relative rounded-xl overflow-hidden min-h-[200px] flex items-center" ' +
+            'style="background-image:linear-gradient(135deg,rgba(15,23,42,0.92) 0%,rgba(14,165,233,0.35) 100%);">' +
+            '<div class="p-8 max-w-md">' +
+            '<h3 class="text-4xl font-bold leading-tight text-fb-text">Turn any song into practice.</h3>' +
+            '<p class="text-fb-textDim mt-2">Play along to your library, track your accuracy, and level up.</p>' +
+            '<div class="flex gap-3 mt-5">' +
+            '<button id="v3-start" class="bg-fb-primary hover:bg-fb-primaryHi text-white px-6 py-2 rounded-md font-medium shadow-lg shadow-fb-primary/20">Start Playing</button>' +
+            '<button id="v3-lobby-btn" class="bg-transparent border border-fb-textDim hover:border-white text-white px-6 py-2 rounded-md font-medium">Create Lobby</button>' +
+            '</div></div></div>' +
+            continueCard +
+            '</div>' +
+            // Stats row
+            '<div class="grid md:grid-cols-3 gap-6 mt-6">' +
+            audioRoutingCard() +
+            statCard(String(songCount), 'songs', 'text-fb-gold') +
+            statCard(String(pluginCount), 'active', 'text-fb-good') +
+            '</div>' +
+            recentSection +
+            '</div>';
+
+        // Wire interactions.
+        const startBtn = root.querySelector('#v3-start');
+        if (startBtn) startBtn.addEventListener('click', () => {
+            if (cont && cont.filename) resume(cont.filename, cont.last_position);
+            else window.showScreen && window.showScreen('home');
+        });
+        root.querySelector('#v3-continue')?.addEventListener('click', () => resume(cont.filename, cont.last_position));
+        root.querySelector('#v3-continue-pick')?.addEventListener('click', () => window.showScreen && window.showScreen('home'));
+        root.querySelector('#v3-lobby-btn')?.addEventListener('click', openLobby);
+        root.querySelectorAll('[data-recent]').forEach((b) =>
+            b.addEventListener('click', () => window.playSong && window.playSong(b.getAttribute('data-recent'))));
+
+        // Let prompt 18 enhance the audio-routing card once it exists.
+        if (window.v3AudioRouting && typeof window.v3AudioRouting.render === 'function') {
+            try { window.v3AudioRouting.render(document.getElementById('v3-audio-routing')); } catch (e) { /* */ }
+        }
+    }
+
+    function statCard(value, unit, unitColor) {
+        return '<div class="bg-fb-card/80 backdrop-blur rounded-lg p-4 border border-fb-border/50 flex flex-col justify-center">' +
+            '<div class="text-2xl font-bold text-fb-text">' + esc(value) +
+            ' <span class="text-sm font-medium ' + unitColor + '">' + esc(unit) + '</span></div></div>';
+    }
+
+    // Audio-routing widget placeholder (prompt 18 replaces #v3-audio-routing's
+    // body via window.v3AudioRouting). Until then: "Not Connected".
+    function audioRoutingCard() {
+        return '<div id="v3-audio-routing" class="bg-fb-card/80 backdrop-blur rounded-lg p-4 border border-fb-border/50">' +
+            '<div class="flex items-center justify-between text-xs text-fb-textDim mb-2"><span>Audio Routing</span></div>' +
+            '<div class="flex items-center gap-2 text-xs text-fb-textDim">' +
+            '<span>Input</span><span class="flex-1 border-t border-dashed border-fb-border"></span>' +
+            '<span class="w-2 h-2 rounded-full bg-gray-500"></span>' +
+            '<span>VST/NAM/IR</span><span class="flex-1 border-t border-dashed border-fb-border"></span>' +
+            '<span class="w-2 h-2 rounded-full bg-gray-500"></span><span>Output</span></div>' +
+            '<div class="mt-2 text-sm font-medium text-fb-textDim">Not Connected</div></div>';
+    }
+
+    function openLobby() {
+        // Prompt 20 builds #v3-lobby. Until then, route to the multiplayer
+        // plugin screen if installed; otherwise no-op (don't crash showScreen).
+        if (document.getElementById('v3-lobby')) { window.showScreen('v3-lobby'); return; }
+        if (document.getElementById('plugin-multiplayer')) { window.showScreen('plugin-multiplayer'); return; }
+        /* Create Lobby lands in prompt 20. */
+    }
+
+    window.v3Dashboard = { render: render };
+    if (sm && typeof sm.on === 'function') {
+        sm.on('screen:changed', (e) => { if (e && e.detail && e.detail.id === 'v3-home') render(); });
+        sm.on('v3:profile-updated', () => render());
+    }
+    function boot() { render(); }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true });
+    else boot();
+})();
