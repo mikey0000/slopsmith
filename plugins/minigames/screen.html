@@ -52,17 +52,17 @@
   <!-- In-game container — only visible while a minigame is running.
        z-[60] sits above the Slopsmith navbar (z-50) so the game owns the
        viewport during a run; the stage's own Quit button is the exit. -->
-  <div id="mg-stage" class="hidden fixed inset-0 z-[60] bg-black/95 flex flex-col"
+  <div id="mg-stage" class="hidden fixed inset-0 z-[60] bg-fb-bg/95 flex flex-col"
        role="region" aria-labelledby="mg-stage-title">
-    <div class="flex items-center justify-between px-6 py-3 border-b border-dark-700">
+    <div class="flex items-center justify-between px-6 py-3 border-b border-fb-border/50">
       <div>
-        <div id="mg-stage-title" class="text-lg font-semibold text-white"></div>
-        <div id="mg-stage-instrument" class="text-xs text-gray-400 mt-0.5"></div>
+        <div id="mg-stage-title" class="text-lg font-semibold text-fb-text"></div>
+        <div id="mg-stage-instrument" class="text-xs text-fb-textDim mt-0.5"></div>
       </div>
       <div class="flex items-center gap-3">
-        <div id="mg-stage-hud" class="text-sm text-gray-300"></div>
+        <div id="mg-stage-hud" class="text-sm text-fb-textDim"></div>
         <button id="mg-stage-quit"
-                class="px-3 py-1.5 text-sm rounded bg-dark-700 hover:bg-dark-600 text-gray-200">
+                class="px-3 py-1.5 text-sm rounded bg-fb-card hover:bg-fb-border text-fb-text">
           Quit
         </button>
       </div>
@@ -73,34 +73,34 @@
   <!-- Run summary modal -->
   <div id="mg-summary" class="hidden fixed inset-0 z-[60] bg-black/70 flex items-center justify-center"
        role="dialog" aria-modal="true" aria-labelledby="mg-summary-heading">
-    <div class="bg-dark-800 rounded-lg shadow-2xl p-8 w-full max-w-md mx-4">
-      <h2 id="mg-summary-heading" class="text-2xl font-bold text-white mb-1">Run complete</h2>
-      <p id="mg-summary-game" class="text-sm text-gray-400 mb-6"></p>
+    <div class="bg-fb-card rounded-lg shadow-2xl p-8 w-full max-w-md mx-4 border border-fb-border/50">
+      <h2 id="mg-summary-heading" class="text-2xl font-bold text-fb-text mb-1">Run complete</h2>
+      <p id="mg-summary-game" class="text-sm text-fb-textDim mb-6"></p>
 
       <div class="grid grid-cols-3 gap-4 mb-6 text-center">
         <div>
-          <div class="text-xs uppercase tracking-widest text-gray-500">Score</div>
-          <div id="mg-summary-score" class="text-3xl font-bold text-white mt-1">0</div>
+          <div class="text-xs uppercase tracking-widest text-fb-textDim">Score</div>
+          <div id="mg-summary-score" class="text-3xl font-bold text-fb-text mt-1">0</div>
         </div>
         <div>
-          <div class="text-xs uppercase tracking-widest text-gray-500">XP gained</div>
-          <div id="mg-summary-xp" class="text-3xl font-bold text-accent-light mt-1">0</div>
+          <div class="text-xs uppercase tracking-widest text-fb-textDim">XP gained</div>
+          <div id="mg-summary-xp" class="text-3xl font-bold text-fb-good mt-1">0</div>
         </div>
         <div>
-          <div class="text-xs uppercase tracking-widest text-gray-500">Best</div>
-          <div id="mg-summary-best" class="text-3xl font-bold text-white mt-1">0</div>
+          <div class="text-xs uppercase tracking-widest text-fb-textDim">Best</div>
+          <div id="mg-summary-best" class="text-3xl font-bold text-fb-text mt-1">0</div>
         </div>
       </div>
 
-      <div id="mg-summary-extra" class="text-sm text-gray-400 mb-6"></div>
+      <div id="mg-summary-extra" class="text-sm text-fb-textDim mb-6"></div>
 
       <div class="flex justify-end gap-3">
         <button id="mg-summary-close"
-                class="px-4 py-2 rounded bg-dark-700 hover:bg-dark-600 text-gray-200">
+                class="px-4 py-2 rounded bg-fb-card hover:bg-fb-border text-fb-text border border-fb-border/50">
           Close
         </button>
         <button id="mg-summary-again"
-                class="px-4 py-2 rounded bg-accent hover:bg-accent-light text-white">
+                class="px-4 py-2 rounded bg-fb-primary hover:bg-fb-primaryHi text-white">
           Play again
         </button>
       </div>
@@ -110,17 +110,17 @@
   <!-- Modifier picker (shown before a run starts) -->
   <div id="mg-picker" class="hidden fixed inset-0 z-[60] bg-black/70 flex items-center justify-center"
        role="dialog" aria-modal="true" aria-labelledby="mg-picker-title">
-    <div class="bg-dark-800 rounded-lg shadow-2xl p-8 w-full max-w-md mx-4">
-      <h2 id="mg-picker-title" class="text-2xl font-bold text-white mb-1"></h2>
-      <p  id="mg-picker-tagline" class="text-sm text-gray-400 mb-6"></p>
+    <div class="bg-fb-card rounded-lg shadow-2xl p-8 w-full max-w-md mx-4 border border-fb-border/50">
+      <h2 id="mg-picker-title" class="text-2xl font-bold text-fb-text mb-1"></h2>
+      <p  id="mg-picker-tagline" class="text-sm text-fb-textDim mb-6"></p>
       <div id="mg-picker-body" class="space-y-4 mb-6"></div>
       <div class="flex justify-end gap-3">
         <button id="mg-picker-cancel"
-                class="px-4 py-2 rounded bg-dark-700 hover:bg-dark-600 text-gray-200">
+                class="px-4 py-2 rounded bg-fb-card hover:bg-fb-border text-fb-text border border-fb-border/50">
           Cancel
         </button>
         <button id="mg-picker-start"
-                class="px-4 py-2 rounded bg-accent hover:bg-accent-light text-white">
+                class="px-4 py-2 rounded bg-fb-primary hover:bg-fb-primaryHi text-white">
           Start
         </button>
       </div>

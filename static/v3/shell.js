@@ -17,7 +17,7 @@
     // = #favorites, "Settings" = #settings. New screens use #v3-* ids.
     const NAV = [
         { key: 'home',       screen: 'v3-home',          label: 'Home',            group: 'HOME',    icon: 'home' },
-        { key: 'feedbarcade', screen: 'plugin-minigames', label: 'FeedBarcade',    group: 'HOME',    icon: 'arcade' },
+        { key: 'feedbarcade', screen: 'v3-feedbarcade',   label: 'FeedBarcade',    group: 'HOME',    icon: 'arcade' },
         { key: 'plugins',    screen: 'v3-plugins',       label: 'Plugins',         group: 'HOME',    icon: 'plug' },
         { key: 'settings',   screen: 'settings',         label: 'Settings',        group: 'HOME',    icon: 'gear' },
         { key: 'playlists',  screen: 'v3-playlists',     label: 'Playlists',       group: 'LIBRARY', icon: 'list' },

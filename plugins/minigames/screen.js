@@ -394,13 +394,13 @@
         selected[mod.id] = mod.default;
         const row = document.createElement('div');
         row.innerHTML = `
-          <div class="text-xs uppercase tracking-widest text-gray-500 mb-2">${escapeHtml(mod.label || mod.id)}</div>
+          <div class="text-xs uppercase tracking-widest text-fb-textDim mb-2">${escapeHtml(mod.label || mod.id)}</div>
           <div class="flex gap-2 flex-wrap" data-mod-id="${escapeHtml(mod.id)}"></div>
         `;
         const btnRow = row.querySelector('[data-mod-id]');
         (mod.values || []).forEach(v => {
           const btn = document.createElement('button');
-          btn.className = 'px-3 py-1.5 rounded text-sm bg-dark-700 text-gray-200 hover:bg-dark-600';
+          btn.className = 'px-3 py-1.5 rounded text-sm bg-fb-bg/60 text-fb-textDim hover:bg-fb-border';
           btn.textContent = String(v);
           btn.dataset.value = String(v);
           if (v === mod.default) btn.classList.add('!bg-accent', '!text-white');
@@ -419,13 +419,13 @@
         selected.__track = spec.availableTracks[0].id;
         const row = document.createElement('div');
         row.innerHTML = `
-          <div class="text-xs uppercase tracking-widest text-gray-500 mb-2">Track</div>
+          <div class="text-xs uppercase tracking-widest text-fb-textDim mb-2">Track</div>
           <div class="flex gap-2 flex-wrap" data-mod-id="__track"></div>
         `;
         const btnRow = row.querySelector('[data-mod-id]');
         spec.availableTracks.forEach((t, i) => {
           const btn = document.createElement('button');
-          btn.className = 'px-3 py-1.5 rounded text-sm bg-dark-700 text-gray-200 hover:bg-dark-600';
+          btn.className = 'px-3 py-1.5 rounded text-sm bg-fb-bg/60 text-fb-textDim hover:bg-fb-border';
           btn.textContent = t.title || t.id;
           if (i === 0) btn.classList.add('!bg-accent', '!text-white');
           btn.onclick = () => {
