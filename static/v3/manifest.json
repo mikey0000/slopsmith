@@ -1,0 +1,10 @@
+{
+  "name": "fee[dB]ack",
+  "short_name": "feedback",
+  "description": "Practice loop for your guitar library.",
+  "start_url": "/v3",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": []
+}

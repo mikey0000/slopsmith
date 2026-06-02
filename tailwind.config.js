@@ -13,6 +13,10 @@
 module.exports = {
     content: [
         './static/**/*.{html,js}',
+        // fee[dB]ack v0.3.0 shell + screens (additive, behind SLOPSMITH_UI=v3).
+        // Subsumed by the recursive ./static/** glob above, but listed
+        // explicitly so the v3 tree's Tailwind coverage is obvious.
+        './static/v3/**/*.{html,js}',
         // One recursive plugin glob subsumes the previous four narrow ones
         // (static/**, screen.js, settings.html, *.html) and additionally
         // scans plugin .js files that aren't screen.js (e.g.
@@ -30,6 +34,26 @@ module.exports = {
                 dark: { 900: '#050508', 800: '#0a0a12', 700: '#10101e', 600: '#181830', 500: '#1e1e3a' },
                 accent: { DEFAULT: '#4080e0', light: '#60a0ff', dark: '#2060b0' },
                 gold: '#e8c040',
+                // fee[dB]ack v0.3.0 palette (additive). Namespaced under `fb`
+                // so it never clashes with the legacy `accent`/`dark`/`gold`
+                // tokens the 0.2.9 stylesheet still builds against.
+                // See ~/Repositories/slopsmith-feedback-v030/design/01-design-system.md §1.
+                fb: {
+                    bg: '#0f172a',        // app background (navy)
+                    sidebar: '#111827',   // sidebar
+                    card: '#1e293b',      // cards / panels
+                    cardMuted: '#0b1220', // inset wells
+                    primary: '#0ea5e9',   // sky — primary actions, active nav, progress fill
+                    primaryHi: '#38bdf8', // hover
+                    accent: '#ef4444',    // red — Support Us, destructive, low-accuracy
+                    text: '#f8fafc',      // primary text
+                    textDim: '#94a3b8',   // secondary text
+                    border: '#334155',    // hairlines / card borders
+                    good: '#22c55e',      // accuracy >=90%
+                    mid: '#eab308',       // accuracy 50-89%
+                    low: '#ef4444',       // accuracy <50%
+                    gold: '#e8c040',      // mastery accent retained from legacy palette
+                },
             },
             fontFamily: {
                 display: ['"Inter"', 'system-ui', 'sans-serif'],

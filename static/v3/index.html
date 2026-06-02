@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<!--
+  fee[dB]ack v0.3.0 shell document (SLOPSMITH_UI=v3 / GET /v3).
+  Additive and isolated from the 0.2.9 static/index.html. The sidebar,
+  topbar, routing and screens are wired in by later prompts (12+); this
+  scaffold renders the navy app-shell skeleton with the wordmark and
+  empty mount points only.
+-->
+<html lang="en" class="dark scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0f172a">
+    <title>fee[dB]ack</title>
+    <!-- Placeholder favicon; finalized in prompt 11 (rebrand wordmark). -->
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%F0%9F%8E%9B%EF%B8%8F%3C/text%3E%3C/svg%3E">
+    <!-- Prebuilt Tailwind stylesheet (no Play CDN — see tailwind.config.js). -->
+    <link rel="stylesheet" href="/static/tailwind.min.css">
+    <!-- Inter, reused from the legacy head. -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/v3/v3.css">
+    <link rel="manifest" href="/static/v3/manifest.json">
+</head>
+<body class="h-screen flex overflow-hidden bg-fb-bg text-fb-text font-display">
+
+    <!-- Sidebar (nav groups are populated by the app shell in prompt 12). -->
+    <aside id="v3-sidebar" class="w-64 bg-fb-sidebar border-r border-fb-border/50 flex flex-col shrink-0">
+        <div class="p-6 text-xl">
+            <span class="font-extrabold tracking-tight text-fb-text">
+                fee<span class="text-fb-primary">[dB]</span>ack
+            </span>
+        </div>
+        <!-- Mount point: sidebar nav (HOME / LIBRARY groups) — prompt 12. -->
+        <nav id="v3-nav" class="flex-1 overflow-y-auto px-3"></nav>
+    </aside>
+
+    <!-- Main scroll region. -->
+    <main id="v3-main" class="flex-1 overflow-y-auto">
+        <!-- Mount point: topbar — prompt 12. -->
+        <header id="v3-topbar"></header>
+        <!-- Mount point: routed screen content (dashboard, songs, etc.). -->
+        <div id="v3-screens"></div>
+    </main>
+
+    <!-- Shell + dashboard logic (stubs until prompts 12/13). Core globals
+         (window.slopsmith, window.playSong, window.createHighway) are wired
+         into the v3 shell by later prompts via load order. -->
+    <script src="/static/v3/shell.js"></script>
+    <script src="/static/v3/dashboard.js"></script>
+</body>
+</html>

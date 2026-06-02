@@ -1,0 +1,43 @@
+/*
+ * fee[dB]ack v0.3.0 — non-Tailwind bits for the v3 shell.
+ * Body radial-gradient background + custom scrollbars. Tokens mirror the
+ * `fb` palette in tailwind.config.js (see design/01-design-system.md §1, §3).
+ */
+
+body {
+    /* Navy radial wash, brighter toward the top-right (matches image.png). */
+    background-image: radial-gradient(circle at top right, #1e293b 0%, #0f172a 100%);
+    background-attachment: fixed;
+}
+
+/* Custom 6px scrollbars on the scroll regions (WebKit/Blink). */
+#v3-main::-webkit-scrollbar,
+#v3-nav::-webkit-scrollbar,
+.v3-scroll::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+#v3-main::-webkit-scrollbar-track,
+#v3-nav::-webkit-scrollbar-track,
+.v3-scroll::-webkit-scrollbar-track {
+    background: transparent;
+}
+#v3-main::-webkit-scrollbar-thumb,
+#v3-nav::-webkit-scrollbar-thumb,
+.v3-scroll::-webkit-scrollbar-thumb {
+    background: #334155;
+    border-radius: 3px;
+}
+#v3-main::-webkit-scrollbar-thumb:hover,
+#v3-nav::-webkit-scrollbar-thumb:hover,
+.v3-scroll::-webkit-scrollbar-thumb:hover {
+    background: #475569;
+}
+
+/* Firefox scrollbars. */
+#v3-main,
+#v3-nav,
+.v3-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: #334155 transparent;
+}

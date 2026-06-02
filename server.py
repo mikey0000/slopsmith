@@ -5154,4 +5154,17 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 @app.get("/")
 def index():
-    return FileResponse(str(Path(__file__).parent / "static" / "index.html"))
+    # fee[dB]ack v0.3.0 (SLOPSMITH_UI=v3) is additive and opt-in: the
+    # default path stays byte-identical to 0.2.9. When the flag is set the
+    # root serves the v3 shell so an end user can flip the whole app over;
+    # the dedicated /v3 route below always serves it regardless of the flag.
+    if os.environ.get("SLOPSMITH_UI") == "v3":
+        return FileResponse(str(STATIC_DIR / "v3" / "index.html"))
+    return FileResponse(str(STATIC_DIR / "index.html"))
+
+
+@app.get("/v3")
+def index_v3():
+    # Always serve the v0.3.0 shell, independent of SLOPSMITH_UI, so the new
+    # UI is reachable for preview/QA without flipping the default experience.
+    return FileResponse(str(STATIC_DIR / "v3" / "index.html"))
