@@ -135,3 +135,19 @@ def test_progress_includes_streak(client, server):
     server.meta_db.record_active_day("2026-06-03")
     prog = client.get("/api/profile/progress").json()
     assert prog["current_streak"] == 2 and prog["best_streak"] == 2
+
+
+# ── Codex-preflight regression: wrong-typed JSON fields are 400, not 500 ──────
+
+def test_profile_wrong_typed_fields_are_400(client):
+    # Non-string display_name / non-dict avatar / non-string avatar.value must
+    # validate to 400 rather than raise AttributeError → 500.
+    assert client.post("/api/profile", json={"display_name": 1}).status_code == 400
+    assert client.post("/api/profile", json={"display_name": "Ok", "avatar": [1, 2]}).status_code == 400
+    assert client.post("/api/profile",
+                       json={"display_name": "Ok", "avatar": {"type": "default", "value": 5}}).status_code == 400
+
+
+def test_avatar_upload_non_string_image_is_400(client):
+    assert client.post("/api/profile/avatar", json={"image": 123}).status_code == 400
+    assert client.post("/api/profile/avatar", json={"image": []}).status_code == 400

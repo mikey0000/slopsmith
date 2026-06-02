@@ -639,13 +639,19 @@ class MetadataDB:
 
     def touch_position(self, filename: str, arrangement: int, last_position: float) -> dict:
         """Persist just the resume position (no plays/score change), so
-        Continue-Playing works for non-scored plays."""
+        Continue-Playing works for non-scored plays. Also stamps
+        last_played_at — both /api/stats/recent and /api/session/continue
+        filter/order on it, so a position-only touch must set it or the song
+        never surfaces as 'recent' / 'continue playing'."""
         with self._lock:
             self.conn.execute(
-                """INSERT INTO song_stats (filename, arrangement, last_position, updated_at)
-                   VALUES (?, ?, ?, strftime('%Y-%m-%d %H:%M:%f','now'))
+                """INSERT INTO song_stats (filename, arrangement, last_position,
+                                           last_played_at, updated_at)
+                   VALUES (?, ?, ?, strftime('%Y-%m-%d %H:%M:%f','now'),
+                           strftime('%Y-%m-%d %H:%M:%f','now'))
                    ON CONFLICT(filename, arrangement) DO UPDATE SET
                        last_position = excluded.last_position,
+                       last_played_at = excluded.last_played_at,
                        updated_at = excluded.updated_at""",
                 (filename, int(arrangement), float(last_position)),
             )
@@ -720,13 +726,25 @@ class MetadataDB:
         return self.get_playlist(pid)
 
     def saved_playlist_id(self) -> int:
-        """Id of the reserved Saved-for-Later playlist, created on first use."""
+        """Id of the reserved Saved-for-Later playlist, created on first use.
+        Tolerates a create race: two concurrent first-use toggles can both see
+        no row and try to insert; the unique system_key index makes the loser
+        raise IntegrityError, so catch it and re-read the winner's row rather
+        than 500."""
         row = self.conn.execute(
             "SELECT id FROM playlists WHERE system_key = ?", (self.SAVED_KEY,)
         ).fetchone()
         if row:
             return row[0]
-        return self.create_playlist("Saved for Later", self.SAVED_KEY)["id"]
+        try:
+            return self.create_playlist("Saved for Later", self.SAVED_KEY)["id"]
+        except sqlite3.IntegrityError:
+            row = self.conn.execute(
+                "SELECT id FROM playlists WHERE system_key = ?", (self.SAVED_KEY,)
+            ).fetchone()
+            if row:
+                return row[0]
+            raise
 
     def rename_playlist(self, pid: int, name: str) -> bool:
         with self._lock:
@@ -3379,18 +3397,30 @@ def api_get_profile():
     return meta_db.get_profile()
 
 
+def _clean_str(value) -> str:
+    """Trim a request field to a string; non-strings (or missing) → ''.
+    Lets the raw-`dict` POST handlers treat wrong-typed JSON (an int/list/etc.
+    where a string was expected) as "empty" and answer 400, instead of raising
+    AttributeError/TypeError → 500 on a later .strip()/`in`."""
+    return value.strip() if isinstance(value, str) else ""
+
+
 @app.post("/api/profile")
 def api_set_profile(data: dict):
     """Set/update the player profile. Body: {display_name, avatar:{type,value}}.
     avatar.type is 'default' (value = bundled filename) or 'upload' (value =
     the /api/profile/avatar/<name> URL returned by the upload endpoint); omit
     avatar to keep the existing one (name-only edit)."""
-    name = (data.get("display_name") or "").strip()
+    name = _clean_str(data.get("display_name"))
     if not (1 <= len(name) <= 32):
         return JSONResponse({"error": "Display name must be 1–32 characters."}, status_code=400)
-    avatar = data.get("avatar") or {}
+    avatar = data.get("avatar")
+    if avatar is None:
+        avatar = {}            # omitted → keep the current avatar (name-only edit)
+    elif not isinstance(avatar, dict):
+        return JSONResponse({"error": "avatar must be an object."}, status_code=400)
     atype = avatar.get("type")
-    aval = (avatar.get("value") or "").strip()
+    aval = _clean_str(avatar.get("value"))
     avatar_url = None
     if atype == "default":
         if aval not in _list_bundled_avatars():
@@ -3421,7 +3451,7 @@ def api_upload_avatar(data: dict):
     import base64
     import io
     b64 = data.get("image", "")
-    if not b64:
+    if not isinstance(b64, str) or not b64:
         return JSONResponse({"error": "No image data"}, status_code=400)
     if "," in b64:
         b64 = b64.split(",", 1)[1]
@@ -3483,7 +3513,7 @@ def api_record_stats(data: dict):
     best_* = max, last_* = new) plus unified-XP + streak side-effects. With
     only `lastPlayPosition`/`last_position` → a lightweight resume-position
     touch (no plays change) so Continue-Playing works for non-scored plays."""
-    filename = (data.get("filename") or "").strip()
+    filename = _clean_str(data.get("filename"))
     if not filename:
         return JSONResponse({"error": "filename required"}, status_code=400)
     try:
@@ -3495,11 +3525,16 @@ def api_record_stats(data: dict):
     last_pos = data.get("lastPlayPosition", data.get("last_position"))
 
     if score is not None and accuracy is not None:
+        # Reject NaN/Inf too: round(inf) raises OverflowError (→ 500), and a
+        # stored Inf/NaN later breaks JSON serialization of /api/stats reads.
         try:
-            score = int(round(float(score)))
+            score = float(score)
             accuracy = float(accuracy)
-        except (TypeError, ValueError):
-            return JSONResponse({"error": "score/accuracy must be numeric"}, status_code=400)
+            if not (math.isfinite(score) and math.isfinite(accuracy)):
+                raise ValueError("non-finite")
+            score = int(round(score))
+        except (TypeError, ValueError, OverflowError):
+            return JSONResponse({"error": "score/accuracy must be finite numbers"}, status_code=400)
         row = meta_db.record_session(filename, arrangement, score=score,
                                      accuracy=accuracy, last_position=last_pos)
         # Unified XP + streak side-effects — never let these drop the stat write.
@@ -3521,9 +3556,12 @@ def api_record_stats(data: dict):
             status_code=400,
         )
     try:
-        row = meta_db.touch_position(filename, arrangement, float(last_pos))
-    except (TypeError, ValueError):
-        return JSONResponse({"error": "lastPlayPosition must be numeric"}, status_code=400)
+        pos = float(last_pos)
+        if not math.isfinite(pos):
+            raise ValueError("non-finite")
+        row = meta_db.touch_position(filename, arrangement, pos)
+    except (TypeError, ValueError, OverflowError):
+        return JSONResponse({"error": "lastPlayPosition must be a finite number"}, status_code=400)
     return {"stats": row, "progress": None}
 
 
@@ -3569,7 +3607,7 @@ def api_list_playlists():
 
 @app.post("/api/playlists")
 def api_create_playlist(data: dict):
-    name = (data.get("name") or "").strip()
+    name = _clean_str(data.get("name"))
     if not (1 <= len(name) <= 100):
         return JSONResponse({"error": "Playlist name must be 1–100 characters."}, status_code=400)
     return meta_db.create_playlist(name)
@@ -3590,7 +3628,7 @@ def api_rename_playlist(pid: int, data: dict):
         return JSONResponse({"error": "not found"}, status_code=404)
     if pl["system_key"]:
         return JSONResponse({"error": "System playlists cannot be renamed."}, status_code=400)
-    name = (data.get("name") or "").strip()
+    name = _clean_str(data.get("name"))
     if not (1 <= len(name) <= 100):
         return JSONResponse({"error": "Playlist name must be 1–100 characters."}, status_code=400)
     meta_db.rename_playlist(pid, name)
@@ -3612,7 +3650,7 @@ def api_delete_playlist(pid: int):
 def api_add_playlist_song(pid: int, data: dict):
     if meta_db.get_playlist(pid) is None:
         return JSONResponse({"error": "not found"}, status_code=404)
-    filename = (data.get("filename") or "").strip()
+    filename = _clean_str(data.get("filename"))
     if not filename:
         return JSONResponse({"error": "filename required"}, status_code=400)
     meta_db.add_playlist_song(pid, filename)
@@ -3641,7 +3679,7 @@ def api_reorder_playlist(pid: int, data: dict):
 @app.post("/api/saved/toggle")
 def api_toggle_saved(data: dict):
     """Add/remove a song on the reserved Saved-for-Later playlist."""
-    filename = (data.get("filename") or "").strip()
+    filename = _clean_str(data.get("filename"))
     if not filename:
         return JSONResponse({"error": "filename required"}, status_code=400)
     return {"saved": meta_db.toggle_saved(filename)}

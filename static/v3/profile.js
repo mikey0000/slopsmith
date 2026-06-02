@@ -162,7 +162,13 @@
         }
 
         function refreshSubmit() {
-            submit.disabled = !(nameEl.value.trim().length >= 1 && selected);
+            // First-run onboarding requires picking an avatar. When editing an
+            // existing profile, a name-only change is allowed: leaving `selected`
+            // null omits `avatar` from the POST, and the server keeps the current
+            // one — including a custom upload that isn't in the bundled grid (so
+            // Save no longer stays disabled for those).
+            const haveAvatar = !!selected || (editing && profile && !!profile.avatar_url);
+            submit.disabled = !(nameEl.value.trim().length >= 1 && haveAvatar);
         }
         nameEl.addEventListener('input', refreshSubmit);
 

@@ -98,3 +98,48 @@ def test_recent_orders_by_last_played(client):
     assert "first.psarc" in names
     # Rows carry metadata fields for the dashboard.
     assert "art_url" in recent[0] and "title" in recent[0]
+
+
+# ── Codex-preflight regressions (bad-input hardening + resume touch) ──────────
+
+def test_stats_rejects_non_finite_score_accuracy(client):
+    # Inf/NaN must be a 400, not a 500 (round(inf) → OverflowError) and must
+    # never be persisted (a stored non-finite breaks later JSON serialization).
+    # Numeric strings:
+    for bad in ({"score": "inf", "accuracy": 0.5}, {"score": 100, "accuracy": "NaN"}):
+        r = client.post("/api/stats", json={"filename": "nf.psarc", **bad})
+        assert r.status_code == 400, bad
+    # Raw JSON Infinity/NaN literals — Python's json parser accepts these, so a
+    # client really can send them (httpx's json= serializer cannot, hence the
+    # raw body).
+    import json as _json
+    for raw in (_json.dumps({"filename": "nf.psarc", "score": float("inf"), "accuracy": 0.5}),
+                _json.dumps({"filename": "nf.psarc", "score": 100, "accuracy": float("nan")})):
+        r = client.post("/api/stats", content=raw, headers={"Content-Type": "application/json"})
+        assert r.status_code == 400, raw
+    # The bad writes left no row behind.
+    assert client.get("/api/stats/nf.psarc").json()["plays"] == 0
+
+
+def test_stats_rejects_non_finite_position(client):
+    r = client.post("/api/stats", json={"filename": "p.psarc", "lastPlayPosition": "inf"})
+    assert r.status_code == 400
+
+
+def test_stats_bad_typed_fields_are_400_not_500(client):
+    # Wrong-typed JSON for string fields must validate to 400, not raise.
+    assert client.post("/api/stats", json={"filename": 123, "score": 1, "accuracy": 0.5}).status_code == 400
+    assert client.post("/api/stats", json={"filename": ["x"]}).status_code == 400
+
+
+def test_position_touch_surfaces_in_recent_and_continue(client):
+    # A non-scored resume touch must stamp last_played_at so it shows up in
+    # both 'Jump back in' (recent) and Continue-Playing.
+    r = client.post("/api/stats", json={"filename": "resume.psarc", "arrangement": 2,
+                                        "lastPlayPosition": 42.0})
+    assert r.status_code == 200
+    recent = client.get("/api/stats/recent?limit=10").json()
+    assert "resume.psarc" in [x["filename"] for x in recent]
+    cont = client.get("/api/session/continue").json()
+    assert cont and cont["filename"] == "resume.psarc"
+    assert cont["arrangement"] == 2 and cont["last_position"] == pytest.approx(42.0)

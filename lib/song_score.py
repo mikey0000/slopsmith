@@ -11,6 +11,8 @@ in tests/test_song_score.py.
 
 from __future__ import annotations
 
+import math
+
 __all__ = ["accuracy", "score", "merge_stats"]
 
 
@@ -38,13 +40,16 @@ def merge_stats(existing: dict | None, session: dict) -> dict:
     def _i(v, d=0):
         try:
             return int(v)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return d
 
     def _f(v, d=0.0):
+        # Reject NaN/Inf as well as unparseable values: a stored non-finite
+        # would later break JSON serialization of /api/stats reads.
         try:
-            return float(v)
-        except (TypeError, ValueError):
+            f = float(v)
+            return f if math.isfinite(f) else d
+        except (TypeError, ValueError, OverflowError):
             return d
 
     new_score = _i(session.get("score"))

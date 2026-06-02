@@ -11,6 +11,12 @@
 (function () {
     'use strict';
 
+    // HTML-escape untrusted strings (plugin manifest id/label) before they go
+    // into innerHTML, so a hostile/buggy manifest can't inject markup or event
+    // attributes into the sidebar plugin nav.
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
+        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
     // ── Navigation registry ────────────────────────────────────────────────
     // Each entry maps a stable hash key → a screen id (showScreen target) and a
     // label. Legacy screens are reused: "Songs" = #home (library), "Favorites"
@@ -232,9 +238,9 @@
         let html = '<div class="px-3 mt-2 mb-1 text-[10px] uppercase tracking-wider font-semibold text-fb-textDim/70">PLUGINS</div><div class="space-y-0.5">';
         for (const p of withNav) {
             const label = (p.nav && p.nav.label) || p.name || p.id;
-            html += '<a href="#" data-v3-plugin="' + p.id + '" ' +
+            html += '<a href="#" data-v3-plugin="' + esc(p.id) + '" ' +
                 'class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-fb-textDim hover:text-fb-text hover:bg-fb-card/50 transition-colors">' +
-                iconSvg('plug') + '<span class="truncate">' + label + '</span></a>';
+                iconSvg('plug') + '<span class="truncate">' + esc(label) + '</span></a>';
         }
         html += '</div>';
         host.innerHTML = html;
