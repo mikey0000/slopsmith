@@ -53,11 +53,14 @@
     }
 
     // ── Continue-Playing resume ──────────────────────────────────────────---
-    function resume(filename, lastPosition) {
+    function resume(filename, lastPosition, arrangement) {
         if (typeof window.playSong !== 'function') return;
-        // playSong(filename, arrangement) has no start-time arg, so play then
-        // best-effort seek once the session is up (constitution: highway WS).
-        Promise.resolve(window.playSong(filename)).then(() => {
+        // playSong expects an encoded filename (it decodeURIComponent()s it for
+        // the highway WS) and takes the arrangement index as its 2nd arg — pass
+        // both so resume reopens the exact arrangement the user left, not the
+        // default. It has no start-time arg, so play then best-effort seek once
+        // the session is up (constitution: highway WS).
+        Promise.resolve(window.playSong(enc(filename), arrangement)).then(() => {
             if (lastPosition && sm && typeof sm.seek === 'function') {
                 setTimeout(() => { try { sm.seek(lastPosition, 'continue-playing'); } catch (e) { /* */ } }, 800);
             }
@@ -190,11 +193,11 @@
         // Wire interactions.
         const startBtn = root.querySelector('#v3-start');
         if (startBtn) startBtn.addEventListener('click', () => {
-            if (cont && cont.filename) resume(cont.filename, cont.last_position);
+            if (cont && cont.filename) resume(cont.filename, cont.last_position, cont.arrangement);
             else if (pick) window.playSong && window.playSong(enc(pick.filename));
             else window.showScreen && window.showScreen('v3-songs');
         });
-        root.querySelector('#v3-continue')?.addEventListener('click', () => resume(cont.filename, cont.last_position));
+        root.querySelector('#v3-continue')?.addEventListener('click', () => resume(cont.filename, cont.last_position, cont.arrangement));
         root.querySelector('#v3-pick')?.addEventListener('click', () => window.playSong && window.playSong(enc(pick.filename)));
         root.querySelector('#v3-continue-pick')?.addEventListener('click', () => window.showScreen && window.showScreen('v3-songs'));
         root.querySelector('#v3-lessons-btn')?.addEventListener('click', () => window.showScreen && window.showScreen('v3-lessons'));
