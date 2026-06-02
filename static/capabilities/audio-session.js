@@ -25,6 +25,9 @@
     // so concatenated names like streamHandle / rawDeviceId / nativeHandleRef are caught, not just
     // underscore/exact-token forms.
     const LIVE_HANDLE_KEYS = /(^|_)(stream|mediastream|audionode|node|nativehandle|handle|buffer|buffers|sample|samples|waveform|rawlabel|label|device|deviceid|hardware|hardwareid|path|secret|token|password|api|apikey)(_|$)/;
+    // Explicitly redaction-safe label keys (normalized snake_case form) that bypass LIVE_HANDLE_KEYS
+    // so a provider can pass a safe display label through enumerate/_safeInputValue to _safeInputLabel.
+    const SAFE_INPUT_LABEL_KEYS = new Set(['safe_label', 'display_label', 'label_pseudonym', 'label_safe']);
 
     let sequence = 0;
     const knownMixParticipants = new Map();
@@ -180,7 +183,9 @@
                 // Normalize camelCase to snake_case so concatenated keys (streamHandle, rawDeviceId,
                 // nativeHandleRef) are caught by the segment-delimited LIVE_HANDLE_KEYS pattern.
                 const normalizedKey = _string(key).replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2').toLowerCase();
-                if (LIVE_HANDLE_KEYS.test(normalizedKey)) continue;
+                // Explicitly-safe label keys are allowed through (the `label` token would otherwise
+                // strip them) so providers can supply a redaction-safe display label via enumerate.
+                if (!SAFE_INPUT_LABEL_KEYS.has(normalizedKey) && LIVE_HANDLE_KEYS.test(normalizedKey)) continue;
                 if (typeof item === 'function') continue;
                 out[key] = _safeInputValue(item, depth + 1);
             }

@@ -496,6 +496,26 @@ test('inspect by a shared logical key returns the native winner, not a suppresse
     assert.equal(inspected.payload.source.sourceMode, 'native');
 });
 
+test('enumerate preserves a provider-supplied safeLabel through redaction', async () => {
+    const window = loadAudioSession();
+    const audioSession = window.slopsmith.audioSession;
+    const provider = makeInputProvider({
+        providerId: 'labelled',
+        sourceId: 'labelled-bootstrap',
+        logicalSourceKey: 'labelled:bootstrap',
+        sources: [{ sourceId: 'lbl-1', logicalSourceKey: 'lbl:one', kind: 'instrument', safeLabel: 'Studio Mic' }],
+    });
+    audioSession.registerInputSource(provider.source);
+
+    const enumerated = await audioSession.enumerateInputSources({ providerId: 'labelled', explicit: true, requesterId: 'settings' });
+
+    assert.equal(enumerated.outcome, 'handled');
+    const registered = enumerated.payload.sources.find(source => source.logicalSourceKey === 'lbl:one');
+    assert.ok(registered);
+    // The explicitly-safe label survives _safeInputValue instead of falling back to a pseudonym.
+    assert.equal(registered.label, 'Studio Mic');
+});
+
 test('enumerate returns no-handler when providers exist but none support source.enumerate', async () => {
     const window = loadAudioSession();
     const audioSession = window.slopsmith.audioSession;
