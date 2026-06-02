@@ -184,10 +184,25 @@
     }
 
     function _normalizeArrangement(source) {
-        const raw = source.arrangementRef || source.arrangementId || source.arrangementIndex || source.arrangement_index || source.arrangement;
-        if (raw == null || raw === '') return '';
-        if (typeof raw === 'number') return `arrangement-${raw}`;
-        return _boundedReason(raw).slice(0, 80);
+        // A numeric index is the canonical, non-identifying key — preserve 0
+        // ('||' would drop it as falsy).
+        const index = _number(source.arrangementIndex, _number(source.arrangement_index, null));
+        if (index != null) return `arrangement-${index}`;
+        // arrangementRef/arrangementId may already be our normalized form;
+        // pass one through only when it matches that exact shape
+        // (arrangement-<index|hash>), otherwise pseudonymize it.
+        const ref = source.arrangementRef || source.arrangementId;
+        if (typeof ref === 'number') return `arrangement-${ref}`;
+        if (typeof ref === 'string' && ref) {
+            const str = _boundedReason(ref).slice(0, 80);
+            return /^arrangement-[a-z0-9]+$/.test(str) ? str : `arrangement-${_hash(str)}`;
+        }
+        // A free-text arrangement label (e.g. "Lead") is user-visible, so always
+        // pseudonymize it — never emit it verbatim via target.arrangementRef.
+        const label = source.arrangement;
+        if (label == null || label === '') return '';
+        if (typeof label === 'number') return `arrangement-${label}`;
+        return `arrangement-${_hash(_boundedReason(label).slice(0, 80))}`;
     }
 
     function _normalizeTarget(target = {}, options = {}) {
@@ -771,6 +786,9 @@
         const requesterId = _requesterId(args.requesterId || ctx.requester || 'unknown');
         const stale = _denyIfStale('stop', args); if (stale) return stale;
         if (!currentSession.target) return _outcome('stop', 'no-target', 'no-target', 'No active playback session', { requesterId });
+        // Idempotent: an already-stopped session must not re-hit the transport
+        // adapter (whose stop() re-emits song:stop) or re-archive the session.
+        if (currentSession.state === 'stopped') return _outcome('stop', 'stopped', 'stopped', 'Playback is already stopped', { requesterId });
         commandSequence += 1;
         if (_priority(args) === 'user') lastUserAction = { command: 'stop', sequence: commandSequence, requesterId, createdAt: _now() };
         let failedReason = '';
@@ -778,11 +796,15 @@
         try { if (transportAdapter && typeof transportAdapter.stop === 'function') await transportAdapter.stop({ requesterId, reason: args.reason }); }
         catch (err) { failedReason = err && err.message ? err.message : String(err); }
         if (currentSession !== session) return _supersededOutcome('stop', session, requesterId);
-        _setState('stopped', { requesterId, priority: _priority(args), reason: args.reason || failedReason });
-        _recordOutcome('stop', failedReason ? 'failed' : 'stopped', { status: 'stopped', requesterId, reason: failedReason || args.reason });
-        _emitPlayback('stopped', { requesterId, reason: args.reason || failedReason });
+        // One bounded reason, used verbatim across state, event, outcome, and
+        // the returned value (failure reason takes precedence, else the
+        // caller's). Bounding up front keeps all four literally identical.
+        const reason = _boundedReason(failedReason || args.reason);
+        _setState('stopped', { requesterId, priority: _priority(args), reason });
+        _recordOutcome('stop', failedReason ? 'failed' : 'stopped', { status: 'stopped', requesterId, reason });
+        _emitPlayback('stopped', { requesterId, reason });
         _finalizeStoppedSession();
-        return { outcome: failedReason ? 'failed' : 'stopped', status: 'stopped', reason: _boundedReason(failedReason), payload: snapshot({ exportMode: 'exported' }) };
+        return { outcome: failedReason ? 'failed' : 'stopped', status: 'stopped', reason, payload: snapshot({ exportMode: 'exported' }) };
     }
 
     async function _seek(ctx) {
