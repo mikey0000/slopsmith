@@ -171,8 +171,8 @@ Plugins that need live instrument input should declare requester/observer intent
     },
     "audio-monitoring": {
       "roles": ["requester", "observer"],
-      "requests": ["start", "stop", "inspect"],
-      "observes": ["monitoring-started", "monitoring-unavailable", "monitoring-stopped"],
+      "requests": ["inspect", "list-providers", "select-provider", "start", "stop", "set-direct-monitor"],
+      "observes": ["provider-registered", "provider-selected", "provider-selection-required", "monitoring-started", "monitoring-degraded", "monitoring-unavailable", "monitoring-failed", "monitoring-denied", "monitoring-stopped", "direct-monitor-changed"],
       "mode": "active",
       "compatibility": "shim-allowed",
       "ownership": "requester-only",
@@ -196,6 +196,32 @@ const opened = await api.dispatch({
 });
 // Keep provider-owned streams/nodes private. Diagnostics receive only opened.payload summaries.
 await api.dispatch({ capability: 'audio-input', command: 'close-source', source: 'note_detect', payload: { openSessionId: opened.payload.openSessionId } });
+```
+
+Monitoring is a separate lifecycle layered on top of input readiness. A fresh live monitoring start must come from an explicit user action; background requesters can attach only when an already-active compatible session exists.
+
+```js
+const monitoring = await api.dispatch({
+  capability: 'audio-monitoring',
+  command: 'start',
+  source: 'note_detect',
+  payload: {
+    authorization: 'user-action',
+    requiredChannelShape: 'mono',
+    directMonitorRequirement: 'muted'
+  },
+});
+
+if (monitoring.outcome === 'user-action-required') {
+  // Show your own UI affordance; do not trigger a device prompt in the background.
+}
+
+await api.dispatch({
+  capability: 'audio-monitoring',
+  command: 'stop',
+  source: 'note_detect',
+  payload: { monitoringId: monitoring.payload && monitoring.payload.monitoringId },
+});
 ```
 
 ## Audio Input Provider
@@ -223,6 +249,31 @@ Native input providers register redaction-safe source summaries with stable logi
 
 Provider source records should include `sourceId`, `providerId`, `logicalSourceKey`, `kind`, safe label or diagnostics pseudonym, availability, `channelSummary`, and supported operations/handlers. Do not put browser `MediaStream`, `AudioNode`, native handles, buffers, samples, waveform data, raw device labels, stable hardware ids, paths, or secrets in returned payloads; keep those in provider-private state.
 
+## Audio Monitoring Provider
+
+Native monitoring providers register a stable `logicalMonitoringKey` and keep actual audio streams, native handles, and device labels provider-private. The core host coordinates selected provider, requester sharing, direct-monitor policy, and diagnostics, but the provider owns the actual live monitor graph.
+
+```json
+{
+  "id": "desktop_audio",
+  "name": "Desktop Audio",
+  "standards": ["capability-pipelines.v1"],
+  "capabilities": {
+    "audio-monitoring": {
+      "roles": ["provider", "observer"],
+      "operations": ["monitoring.start", "monitoring.stop", "monitoring.status", "monitoring.set-direct-monitor"],
+      "events": ["provider-registered", "monitoring-started", "monitoring-stopped", "direct-monitor-changed"],
+      "mode": "active",
+      "compatibility": "none",
+      "safety": "sensitive",
+      "version": 1
+    }
+  }
+}
+```
+
+Provider records should include `providerId`, `logicalMonitoringKey`, safe label or diagnostics pseudonym, `availability`, `sourceMode`, supported operations, `directMonitor` summary, and `latencySummary`. `monitoring.start` receives a redaction-safe `sourceRef`, `requesterId`, `requiredChannelShape`, `directMonitorPreference`, and optional `directMonitorRequirement`; it should return only status summaries such as active/degraded/denied/unavailable/failed. `monitoring.status` must be prompt-free and must not open audio input. `monitoring.set-direct-monitor` may apply the user's preference for active sessions; requester requirements must never mutate the user's stored preference.
+
 ## Stems Provider Behind Audio Session Coordination
 
 The Stems plugin remains the provider/owner of actual stem playback state. `core.audio.session` coordinates dispatch, claims, overrides, orphan detection, and diagnostics, but it does not replace the provider.
@@ -248,11 +299,59 @@ The Stems plugin remains the provider/owner of actual stem playback state. `core
 }
 ```
 
+## Playback Requester And Observer
+
+Plugins that need to inspect or coordinate song transport should declare `playback` requester/observer intent and use the capability dispatch surface instead of wrapping `window.playSong` or scraping the `<audio>` element. Raw media handles stay private to core; diagnostics expose only pseudonymous targets, sanitized timing, route, loop, requester, observer, and recent outcome summaries.
+
+```json
+{
+  "id": "practice_hud",
+  "name": "Practice HUD",
+  "standards": ["capability-pipelines.v1"],
+  "capabilities": {
+    "playback": {
+      "roles": ["requester", "observer"],
+      "requests": ["inspect", "pause", "resume", "seek", "set-loop", "clear-loop"],
+      "observes": ["ready", "started", "paused", "resumed", "seeking", "seeked", "stopped", "loop-set", "loop-cleared"],
+      "mode": "active",
+      "compatibility": "shim-allowed",
+      "ownership": "requester-only",
+      "safety": "safe",
+      "version": 1
+    }
+  }
+}
+```
+
+Fresh audible starts require a user action. Background plugins should call `inspect` first and attach to an existing compatible session; if a plugin needs to offer a play/start action, wire it to a visible user gesture and pass `authorization: "user-action"`.
+
+```js
+const api = window.slopsmith.capabilities;
+
+const state = await api.dispatch({
+  capability: 'playback',
+  command: 'inspect',
+  source: 'practice_hud',
+  args: {},
+});
+
+if (state.status !== 'idle') {
+  await api.dispatch({
+    capability: 'playback',
+    command: 'seek',
+    source: 'practice_hud',
+    args: { time: 42.0, reason: 'practice segment jump' },
+  });
+}
+```
+
+During migration, legacy uses of `window.playSong`, `song:*` events, `window.slopsmith.seek`, and loop helpers remain available and are recorded as playback bridge hits. Treat bridge hits as migration telemetry: native capability requests should eventually cover normal plugin workflows so unexpected legacy hits disappear from diagnostics.
+
 ## Future Expansion Domains
 
 Some domain names are reserved for expected future contracts, but they are not registered in the runtime graph yet. For example, `ui.player-panels` is documented as a likely panel-host surface, but Slopsmith does not currently expose a capability command for panel contributions. See [capability-roadmap.md](capability-roadmap.md) for the PR1 domain set and deferred-domain checklist.
 
-Plugins should not declare future expansion domains until the corresponding host workflow ships. For PR1 integrations, prefer active domains such as `library`; after the audio graph/session slice, audio participants may also declare `audio-mix`, `audio-input`, `audio-monitoring`, or `stems` intent matching the recipes above.
+Plugins should not declare future expansion domains until the corresponding host workflow ships. For current integrations, prefer active domains such as `library`, `playback`, `audio-mix`, `audio-input`, `audio-monitoring`, or `stems` intent matching the recipes above.
 
 Invalid capability metadata is excluded from the capability graph, but legacy manifest fields still load through their existing app paths. The `library` workflow is native in PR1 and does not use compatibility shim metadata. Unsupported `capability-pipelines` versions are reported as incompatible and their runtime handlers must not execute.
 
