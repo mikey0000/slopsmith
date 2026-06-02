@@ -4700,7 +4700,11 @@ function _installPlaybackTransportAdapter() {
                 audio.pause();
                 _markPlaybackPaused();
             } else {
-                audio.pause();
+                // HTML5 only. In JUCE mode jucePlayer.stop() already stopped the
+                // engine; the audio.pause() shim would just queue a redundant
+                // jucePlayer.pause() and a duplicate (or, when not playing,
+                // spurious) song:pause.
+                if (!window._juceMode) audio.pause();
                 if (wasPlaying) _markPlaybackPaused();
                 else { isPlaying = false; window.slopsmith.isPlaying = false; setPlayButtonState(false); }
             }
