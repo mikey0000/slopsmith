@@ -16,13 +16,14 @@
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
         { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-    function avatarImg(url, sizeCls) {
+    function avatarImg(url, sizeCls, shape) {
+        shape = shape || 'rounded-full';
         if (url) {
-            return '<img src="' + esc(url) + '" alt="" class="' + sizeCls +
-                ' rounded-full object-cover bg-fb-card border border-fb-border/50">';
+            return '<img src="' + esc(url) + '" alt="" class="' + sizeCls + ' ' + shape +
+                ' object-cover bg-fb-card border border-fb-border/50">';
         }
         // Neutral fallback glyph.
-        return '<span class="' + sizeCls + ' rounded-full bg-fb-card border border-fb-border/50 ' +
+        return '<span class="' + sizeCls + ' ' + shape + ' bg-fb-card border border-fb-border/50 ' +
             'inline-flex items-center justify-center text-fb-textDim">' +
             '<svg class="w-1/2 h-1/2" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">' +
             '<path stroke-linecap="round" stroke-linejoin="round" d="M12 12a4 4 0 100-8 4 4 0 000 8zm-7 8a7 7 0 0114 0"/></svg></span>';
@@ -44,19 +45,26 @@
         if (!host) return;
         if (!_profile || !_profile.onboarded) { host.innerHTML = ''; return; }
         const p = _progress || { level: 1, xp_in_level: 0, xp_to_next: 100, current_streak: 0 };
+        // Segmented level bar (Google Stitch profile-card design): N segments
+        // filled by xp-in-level, with a blue→yellow→orange heat ramp; the rest
+        // gray. Mirrors reference/stitch-dashboard.html lines 170–188.
+        const SEGS = 4;
         const band = (p.xp_in_level || 0) + (p.xp_to_next || 0);
-        const pct = band > 0 ? Math.round((p.xp_in_level / band) * 100) : 0;
+        const filled = band > 0 ? Math.max(0, Math.min(SEGS, Math.round((p.xp_in_level / band) * SEGS))) : 0;
+        const ramp = ['bg-blue-500', 'bg-yellow-500', 'bg-orange-500', 'bg-fb-good'];
+        const bars = Array.from({ length: SEGS }, (_, i) =>
+            '<div class="w-2 h-4 rounded-sm ' + (i < filled ? ramp[i] : 'bg-gray-600') + '"></div>').join('');
         host.innerHTML =
-            '<button type="button" data-v3-open-profile class="flex items-center gap-2 pl-1 pr-3 py-1 rounded-full ' +
-            'bg-fb-card/60 hover:bg-fb-card border border-fb-border/50 transition-colors" title="Profile">' +
-            avatarImg(_profile.avatar_url, 'w-8 h-8') +
-            '<span class="hidden sm:flex flex-col items-start leading-tight">' +
-            '<span class="text-xs text-fb-text font-medium flex items-center gap-1">' +
-            '<span class="text-fb-accent" title="' + (p.current_streak || 0) + ' day streak">🔥 ' + (p.current_streak || 0) + '</span>' +
-            '<span class="text-fb-textDim">·</span><span>Lvl ' + (p.level || 1) + '</span></span>' +
-            '<span class="w-20 h-1 rounded-full bg-black/40 overflow-hidden mt-0.5">' +
-            '<span class="block h-full bg-fb-primary" style="width:' + pct + '%"></span></span>' +
-            '</span></button>';
+            '<button type="button" data-v3-open-profile class="bg-fb-card/80 backdrop-blur rounded-lg p-2 border border-fb-border/50 ' +
+            'hover:border-fb-primary/40 flex items-center transition-colors" title="Profile">' +
+            avatarImg(_profile.avatar_url, 'w-10 h-10 mr-3', 'rounded-md') +
+            '<div class="text-left">' +
+            '<div class="text-xs text-fb-accent font-bold flex items-center mb-1">🔥&nbsp;' + (p.current_streak || 0) + ' DAYS</div>' +
+            '<div class="flex items-center">' +
+            '<span class="text-xs text-fb-textDim mr-1">Level:</span>' +
+            '<span class="font-bold text-fb-text mr-2">' + (p.level || 1) + '</span>' +
+            '<div class="flex gap-1">' + bars + '</div>' +
+            '</div></div></button>';
         const btn = host.querySelector('[data-v3-open-profile]');
         if (btn) btn.addEventListener('click', () => window.showScreen && window.showScreen('v3-profile'));
     }
