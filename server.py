@@ -3820,6 +3820,52 @@ def save_settings(data: dict):
                 return {"error": "psarc_platform must be 'both', 'pc', or 'mac'"}
             updates["psarc_platform"] = raw
 
+    # fee[dB]ack v0.3.0 — tuner reference pitch + instrument selection.
+    # These drive the topbar tuner/instrument badges and (when installed) the
+    # note_detect scoring tuning tables. null is a no-op per the merge contract.
+    if "reference_pitch" in data:
+        raw = data["reference_pitch"]
+        if raw is not None:
+            if isinstance(raw, bool):
+                return {"error": "reference_pitch must be a number between 430 and 450"}
+            try:
+                updates["reference_pitch"] = max(430.0, min(450.0, float(raw)))
+            except (TypeError, ValueError, OverflowError):
+                return {"error": "reference_pitch must be a number between 430 and 450"}
+    if "instrument" in data:
+        raw = data["instrument"]
+        if raw is not None:
+            if not isinstance(raw, str) or raw not in ("guitar", "bass"):
+                return {"error": "instrument must be 'guitar' or 'bass'"}
+            updates["instrument"] = raw
+    if "string_count" in data:
+        raw = data["string_count"]
+        if raw is not None:
+            if isinstance(raw, bool):
+                return {"error": "string_count must be an integer 4–8"}
+            try:
+                sc = int(raw)
+            except (TypeError, ValueError):
+                return {"error": "string_count must be an integer 4–8"}
+            if sc < 4 or sc > 8:
+                return {"error": "string_count must be an integer 4–8"}
+            updates["string_count"] = sc
+    if "tuning" in data:
+        raw = data["tuning"]
+        # Accept a tuning NAME (string ≤64) or a list of up to 8 semitone
+        # offsets (ints −12..12). null is a no-op.
+        if raw is not None:
+            if isinstance(raw, str):
+                if len(raw) > 64:
+                    return {"error": "tuning name too long"}
+                updates["tuning"] = raw
+            elif isinstance(raw, list):
+                if len(raw) > 8 or any(isinstance(o, bool) or not isinstance(o, int) or o < -12 or o > 12 for o in raw):
+                    return {"error": "tuning offsets must be ≤8 integers between -12 and 12"}
+                updates["tuning"] = raw
+            else:
+                return {"error": "tuning must be a name (string) or a list of semitone offsets"}
+
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     # Critical section — the read-merge-write must be atomic. FastAPI runs
     # sync handlers in a threadpool, so two concurrent partial POSTs (e.g.
