@@ -119,9 +119,17 @@
                 '<a href="' + esc(changelogUrl) + '" target="_blank" rel="noopener" class="text-fb-primary hover:text-fb-primaryHi">Patch Notes for ' + esc(ver) + '</a>?</p>' : '') +
             // Featured grid: hero + continue
             '<div class="grid lg:grid-cols-3 gap-6 mt-6">' +
-            '<div class="lg:col-span-2 relative rounded-xl overflow-hidden min-h-[200px] flex items-center" ' +
-            'style="background-image:linear-gradient(135deg,rgba(15,23,42,0.92) 0%,rgba(14,165,233,0.35) 100%);">' +
-            '<div class="p-8 max-w-md">' +
+            '<div class="lg:col-span-2 relative rounded-xl overflow-hidden min-h-[200px] flex items-center bg-fb-bg">' +
+            // Hero artwork (neon note-highway), right-anchored. Placeholder
+            // cropped from the design mock — swap static/v3/brand/hero.png for
+            // the designer's high-res original (same path) when available.
+            '<img src="/static/v3/brand/hero.png" alt="" aria-hidden="true" ' +
+            'class="absolute inset-y-0 right-0 h-full w-2/3 object-cover object-right" ' +
+            'onerror="this.style.display=\'none\'">' +
+            // 135° gradient overlay: solid navy on the left for text legibility,
+            // fading to transparent so the artwork shows through on the right.
+            '<div class="absolute inset-0" style="background-image:linear-gradient(135deg,#0f172a 0%,#0f172a 40%,rgba(15,23,42,0.55) 65%,rgba(15,23,42,0.15) 100%);"></div>' +
+            '<div class="relative p-8 max-w-md">' +
             '<h3 class="text-4xl font-bold leading-tight text-fb-text">Turn any song into practice.</h3>' +
             '<p class="text-fb-textDim mt-2">Play along to your library, track your accuracy, and level up.</p>' +
             '<div class="flex gap-3 mt-5">' +
