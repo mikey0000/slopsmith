@@ -31,7 +31,7 @@
         provider: 'local', view: 'grid', sort: 'artist', format: '', q: '',
         filters: { arr_has: [], arr_lacks: [], stem_has: [], stem_lacks: [], lyrics: '', tunings: [] },
         page: 0, total: 0, loading: false, built: false, accuracy: {}, tuningNames: [],
-        observer: null,
+        scrollBound: false,
     };
 
     function activeFilterCount() {
@@ -129,23 +129,36 @@
         const loaded = grid.querySelectorAll('[data-fn]').length;
         const sentinel = document.getElementById('v3-songs-sentinel');
         if (sentinel) sentinel.style.display = loaded < state.total ? 'block' : 'none';
+        // Auto-fill: if the grid doesn't yet overflow the scroller, keep loading
+        // (so a short first page still becomes scrollable without user action).
+        maybeFill();
     }
 
-    function ensureObserver() {
-        if (!('IntersectionObserver' in window)) return;
-        const sentinel = document.getElementById('v3-songs-sentinel');
-        if (!sentinel) return;
-        // render() rebuilds the sentinel each visit, so re-create the observer
-        // and bind it to the actual scroll container (#v3-main), not the viewport.
-        if (state.observer) state.observer.disconnect();
-        const root = document.getElementById('v3-main') || null;
-        state.observer = new IntersectionObserver((entries) => {
-            if (entries[0].isIntersecting && !state.loading && state.view === 'grid') {
-                const loaded = document.querySelectorAll('#v3-songs-grid [data-fn]').length;
-                if (loaded < state.total) { state.page++; loadGrid(false); }
-            }
-        }, { root, rootMargin: '600px' });
-        state.observer.observe(sentinel);
+    function loadedCount() { return document.querySelectorAll('#v3-songs-grid [data-fn]').length; }
+
+    function loadNext() {
+        if (state.loading || state.view !== 'grid') return;
+        if (loadedCount() < state.total) { state.page++; loadGrid(false); }
+    }
+
+    function maybeFill() {
+        const main = document.getElementById('v3-main');
+        if (!main || state.view !== 'grid' || state.loading) return;
+        // Not tall enough to scroll yet, and more remain → pull the next page.
+        if (main.scrollHeight <= main.clientHeight + 80 && loadedCount() < state.total) loadNext();
+    }
+
+    // Robust infinite scroll: a scroll listener on the real scroll container
+    // (#v3-main), bound once. Avoids the IntersectionObserver "already in view
+    // at observe-time" race that stuck the grid on page 0.
+    function bindScroll() {
+        const main = document.getElementById('v3-main');
+        if (!main || state.scrollBound) return;
+        state.scrollBound = true;
+        main.addEventListener('scroll', () => {
+            if (state.view !== 'grid' || state.loading) return;
+            if (main.scrollTop + main.clientHeight >= main.scrollHeight - 600) loadNext();
+        }, { passive: true });
     }
 
     // ── Tree ────────────────────────────────────────────────────────────────
@@ -306,7 +319,7 @@
         byId('v3-songs-grid-btn').addEventListener('click', () => setView('grid'));
         byId('v3-songs-tree-btn').addEventListener('click', () => setView('tree'));
         setView(state.view);
-        ensureObserver();
+        bindScroll();
         updateFilterBadge();
         // Re-attach upload refresh: when the legacy uploader finishes it doesn't
         // know about us; refresh the grid shortly after an upload click-through.
