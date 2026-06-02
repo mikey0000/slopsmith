@@ -1,24 +1,304 @@
 /*
- * fee[dB]ack v0.3.0 — app shell (sidebar nav, topbar, routing).
+ * fee[dB]ack v0.3.0 — app shell: sidebar, topbar, client routing.
  *
- * Stub. Wired up in prompt 12 (app shell). Keep this file source-served
- * vanilla JS: no framework, no bundler, no build step on the serve path
- * (constitution P-II). New UI state lives in localStorage or a backend
- * endpoint, with localStorage keys prefixed `v3:`.
+ * Vanilla JS, no framework/bundler (constitution P-II). Reuses the engine
+ * from app.js: navigation is the shared window.showScreen across both the new
+ * #v3-* screens and the reused legacy/#plugin-* screens. UI placement is a
+ * DEFERRED capability domain, so plugin nav/screens are consumed via the
+ * legacy plugin loader + /api/plugins, NOT via capability dispatch
+ * (design/05-capability-pipelines.md). All v3 UI state uses the `v3:` prefix.
  */
 (function () {
     'use strict';
-    // Render the sidebar wordmark through the shared brand helper so every
-    // surface stays consistent. The inline HTML in index.html is the no-JS
-    // fallback; this is idempotent (re-sets the same markup).
-    function paintBrand() {
-        if (window.fbBrand) {
-            window.fbBrand.renderWordmark(document.getElementById('v3-brand'), { size: 'text-xl' });
+
+    // ── Navigation registry ────────────────────────────────────────────────
+    // Each entry maps a stable hash key → a screen id (showScreen target) and a
+    // label. Legacy screens are reused: "Songs" = #home (library), "Favorites"
+    // = #favorites, "Settings" = #settings. New screens use #v3-* ids.
+    const NAV = [
+        { key: 'home',      screen: 'v3-home',      label: 'Home',            group: 'HOME',    icon: 'home' },
+        { key: 'plugins',   screen: 'v3-plugins',   label: 'Plugins',         group: 'HOME',    icon: 'plug' },
+        { key: 'settings',  screen: 'settings',     label: 'Settings',        group: 'HOME',    icon: 'gear' },
+        { key: 'playlists', screen: 'v3-playlists', label: 'Playlists',       group: 'LIBRARY', icon: 'list' },
+        { key: 'songs',     screen: 'home',         label: 'Songs',           group: 'LIBRARY', icon: 'disc' },
+        { key: 'favorites', screen: 'favorites',    label: 'Favorites',       group: 'LIBRARY', icon: 'star' },
+        { key: 'saved',     screen: 'v3-saved',     label: 'Saved for Later', group: 'LIBRARY', icon: 'bookmark' },
+        // Not in the sidebar groups, but routable (profile badge → here).
+        { key: 'profile',   screen: 'v3-profile',   label: 'Profile',         group: null,      icon: 'user' },
+    ];
+    const TOPBAR_KEYS = ['home', 'songs', 'plugins', 'settings'];
+    const SIDEBAR_GROUPS = ['HOME', 'LIBRARY'];
+
+    // Minimal inline icon set (currentColor 24x24 stroke paths).
+    const ICONS = {
+        home: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',
+        plug: 'M9 7V3m6 4V3M7 7h10v4a5 5 0 01-10 0V7zm5 9v5',
+        gear: 'M12 9a3 3 0 100 6 3 3 0 000-6zm8.4 3a8.4 8.4 0 00-.1-1.3l2-1.6-2-3.4-2.4 1a8 8 0 00-2.2-1.3l-.4-2.6H9.7l-.4 2.6A8 8 0 007.1 6l-2.4-1-2 3.4 2 1.6a8.4 8.4 0 000 2.6l-2 1.6 2 3.4 2.4-1a8 8 0 002.2 1.3l.4 2.6h4.6l.4-2.6a8 8 0 002.2-1.3l2.4 1 2-3.4-2-1.6c.1-.4.1-.9.1-1.3z',
+        list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
+        disc: 'M12 3a9 9 0 100 18 9 9 0 000-18zm0 6a3 3 0 100 6 3 3 0 000-6z',
+        star: 'M12 3l2.9 6 6.6.9-4.8 4.6 1.1 6.5L12 18.8 6.2 21l1.1-6.5L2.5 9.9 9.1 9 12 3z',
+        bookmark: 'M6 3h12a1 1 0 011 1v17l-7-4-7 4V4a1 1 0 011-1z',
+        user: 'M12 12a4 4 0 100-8 4 4 0 000 8zm-7 8a7 7 0 0114 0',
+    };
+    function iconSvg(name) {
+        const d = ICONS[name] || ICONS.disc;
+        return '<svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+            'viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="' + d + '"/></svg>';
+    }
+
+    const byKey = (k) => NAV.find((n) => n.key === k);
+    const byScreen = (s) => NAV.find((n) => n.screen === s);
+
+    // ── Active-state sync ───────────────────────────────────────────────────
+    function syncActive(screenId) {
+        const entry = byScreen(screenId);
+        document.querySelectorAll('[data-v3-nav]').forEach((el) => {
+            const on = entry && el.getAttribute('data-v3-nav') === entry.key;
+            el.classList.toggle('bg-fb-card', on);
+            el.classList.toggle('text-fb-text', on);
+            el.classList.toggle('text-fb-textDim', !on);
+        });
+        document.querySelectorAll('[data-v3-top]').forEach((el) => {
+            const on = entry && el.getAttribute('data-v3-top') === entry.key;
+            el.classList.toggle('border-fb-primary', on);
+            el.classList.toggle('text-fb-text', on);
+            el.classList.toggle('border-transparent', !on);
+            el.classList.toggle('text-fb-textDim', !on);
+        });
+        // NOTE: we deliberately do NOT reflect the screen into location.hash on
+        // every navigation. app.js's audio 'error' handler suppresses empty-src
+        // errors only when `audio.src === window.location.href`; a `#/...`
+        // fragment makes href differ from the fragment-less resolved empty src,
+        // so screen-switch audio cleanup would log a spurious media error (and
+        // pollute the diagnostics console capture). Deep-linking IN is still
+        // supported on load (see boot()); live reflection OUT is intentionally
+        // omitted — it's optional per the prompt, console cleanliness is not.
+    }
+
+    // ── Navigation ──────────────────────────────────────────────────────────
+    function go(screenId) {
+        if (typeof window.showScreen !== 'function') return;
+        // Guard plugin screens that may not be injected yet (loadPlugins runs
+        // async at app.js boot). showScreen() throws on a missing element.
+        if (screenId.indexOf('plugin-') === 0 && !document.getElementById(screenId)) {
+            window.showScreen('v3-plugins');
+            return;
+        }
+        window.showScreen(screenId);   // wrapper below re-syncs active state
+        closeMobileSidebar();
+    }
+
+    // ── Sidebar ───────────────────────────────────────────────────────────--
+    function navItemHTML(entry) {
+        return '<a href="#/' + entry.key + '" data-v3-nav="' + entry.key + '" ' +
+            'class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-fb-textDim ' +
+            'hover:text-fb-text hover:bg-fb-card/50 transition-colors">' +
+            iconSvg(entry.icon) + '<span>' + entry.label + '</span></a>';
+    }
+    function renderSidebar() {
+        const nav = document.getElementById('v3-nav');
+        if (!nav) return;
+        let html = '';
+        for (const group of SIDEBAR_GROUPS) {
+            const items = NAV.filter((n) => n.group === group);
+            if (!items.length) continue;
+            html += '<div><div class="px-3 mb-1 text-[10px] uppercase tracking-wider font-semibold text-fb-textDim/70">' +
+                group + '</div><div class="space-y-0.5">' + items.map(navItemHTML).join('') + '</div></div>';
+        }
+        // Plugins group is appended later by renderPluginNav().
+        html += '<div id="v3-nav-plugins"></div>';
+        nav.innerHTML = html;
+        nav.querySelectorAll('a[data-v3-nav]').forEach((a) => {
+            a.addEventListener('click', (e) => {
+                e.preventDefault();
+                go(byKey(a.getAttribute('data-v3-nav')).screen);
+            });
+        });
+    }
+
+    // ── Topbar ───────────────────────────────────────────────────────────---
+    const PATREON_URL = 'https://www.patreon.com/'; // TODO: project Patreon handle
+    function renderTopbar() {
+        const bar = document.getElementById('v3-topbar');
+        if (!bar) return;
+        bar.className = 'sticky top-0 z-20 flex items-center gap-4 px-4 md:px-6 py-3 ' +
+            'border-b border-fb-border/50 bg-fb-bg/80 backdrop-blur';
+        const topNav = TOPBAR_KEYS.map((k) => {
+            const e = byKey(k);
+            return '<a href="#/' + e.key + '" data-v3-top="' + e.key + '" ' +
+                'class="px-1 py-1 text-sm border-b-2 border-transparent text-fb-textDim ' +
+                'hover:text-fb-text transition-colors">' + e.label + '</a>';
+        }).join('');
+        bar.innerHTML =
+            // Hamburger (mobile only)
+            '<button id="v3-hamburger" class="md:hidden text-fb-textDim hover:text-fb-text" aria-label="Menu">' +
+            '<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg></button>' +
+            // Secondary text nav
+            '<nav class="hidden md:flex items-center gap-6" aria-label="Secondary">' + topNav + '</nav>' +
+            // Search (wired to the library filter in prompt 21)
+            '<div class="flex-1 max-w-md mx-auto relative">' +
+            '<svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-fb-textDim" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="M21 21l-4-4"/></svg>' +
+            '<input id="v3-search" type="search" placeholder="Search songs…" ' +
+            'class="w-full bg-gray-800/50 border border-gray-700 rounded-md pl-10 pr-4 py-2 text-sm ' +
+            'text-fb-text placeholder-fb-textDim focus:border-fb-primary focus:ring-1 focus:ring-fb-primary outline-none"></div>' +
+            // Support Us!
+            '<a href="' + PATREON_URL + '" target="_blank" rel="noopener" ' +
+            'class="hidden sm:inline-flex items-center gap-2 bg-fb-accent hover:bg-red-600 text-white text-sm font-medium px-4 py-2 rounded-md shadow-lg shadow-fb-accent/20 transition-colors">' +
+            '<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M14.8 3c-3 0-5.4 2.4-5.4 5.4S11.8 13.9 14.8 13.9 20.2 11.5 20.2 8.4 17.8 3 14.8 3zM3.8 3h3.4v18H3.8z"/></svg>' +
+            'Support Us!</a>' +
+            // Badge cluster mount points (filled by prompts 15 & 17)
+            '<div class="flex items-center gap-2">' +
+            '<span id="v3-badge-tuner" class="contents"></span>' +
+            '<span id="v3-badge-instrument" class="contents"></span>' +
+            '<span id="v3-badge-profile" class="contents"></span>' +
+            '</div>';
+
+        bar.querySelectorAll('a[data-v3-top]').forEach((a) => {
+            a.addEventListener('click', (e) => {
+                e.preventDefault();
+                go(byKey(a.getAttribute('data-v3-top')).screen);
+            });
+        });
+        const burger = document.getElementById('v3-hamburger');
+        if (burger) burger.addEventListener('click', toggleMobileSidebar);
+
+        // Best-effort search → reuse the legacy library filter (prompt 21 owns
+        // the real wiring); degrade silently if those globals aren't ready.
+        const search = document.getElementById('v3-search');
+        if (search) {
+            search.addEventListener('input', () => {
+                const legacy = document.getElementById('lib-filter');
+                if (legacy) { legacy.value = search.value; }
+                if (typeof window.filterLibrary === 'function') {
+                    try { window.filterLibrary(); } catch (e) { /* not ready */ }
+                }
+            });
+            search.addEventListener('focus', () => go('home'));
         }
     }
+
+    // ── Responsive sidebar ───────────────────────────────────────────────---
+    function ensureBackdrop() {
+        let bd = document.getElementById('v3-sidebar-backdrop');
+        if (!bd) {
+            bd = document.createElement('div');
+            bd.id = 'v3-sidebar-backdrop';
+            bd.className = 'fixed inset-0 bg-black/60 z-40 md:hidden hidden';
+            bd.addEventListener('click', closeMobileSidebar);
+            document.body.appendChild(bd);
+        }
+        return bd;
+    }
+    function toggleMobileSidebar() {
+        const sb = document.getElementById('v3-sidebar');
+        const bd = ensureBackdrop();
+        if (!sb) return;
+        const opening = sb.classList.contains('hidden');
+        sb.classList.toggle('hidden', !opening);
+        // On mobile, float the sidebar over content.
+        sb.classList.toggle('flex', opening);
+        sb.classList.toggle('fixed', opening);
+        sb.classList.toggle('inset-y-0', opening);
+        sb.classList.toggle('left-0', opening);
+        sb.classList.toggle('z-50', opening);
+        bd.classList.toggle('hidden', !opening);
+    }
+    function closeMobileSidebar() {
+        if (window.matchMedia && window.matchMedia('(min-width: 768px)').matches) return;
+        const sb = document.getElementById('v3-sidebar');
+        const bd = document.getElementById('v3-sidebar-backdrop');
+        if (sb) {
+            sb.classList.add('hidden');
+            sb.classList.remove('flex', 'fixed', 'inset-y-0', 'left-0', 'z-50');
+        }
+        if (bd) bd.classList.add('hidden');
+    }
+
+    // ── Plugin nav (legacy loader is the source; UI domain is deferred) ──────
+    async function renderPluginNav() {
+        const host = document.getElementById('v3-nav-plugins');
+        if (!host) return;
+        let plugins = [];
+        try {
+            const res = await fetch('/api/plugins');
+            if (res.ok) plugins = await res.json();
+        } catch (e) { return; } // degrade: no plugin group
+        const withNav = (Array.isArray(plugins) ? plugins : []).filter((p) => p && p.nav && (p.nav.label || p.name));
+        if (!withNav.length) return;
+        let html = '<div class="px-3 mt-2 mb-1 text-[10px] uppercase tracking-wider font-semibold text-fb-textDim/70">PLUGINS</div><div class="space-y-0.5">';
+        for (const p of withNav) {
+            const label = (p.nav && p.nav.label) || p.name || p.id;
+            html += '<a href="#" data-v3-plugin="' + p.id + '" ' +
+                'class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-fb-textDim hover:text-fb-text hover:bg-fb-card/50 transition-colors">' +
+                iconSvg('plug') + '<span class="truncate">' + label + '</span></a>';
+        }
+        html += '</div>';
+        host.innerHTML = html;
+        host.querySelectorAll('a[data-v3-plugin]').forEach((a) => {
+            a.addEventListener('click', (e) => {
+                e.preventDefault();
+                go('plugin-' + a.getAttribute('data-v3-plugin'));
+            });
+        });
+    }
+
+    // ── showScreen wrapper (idempotent rehydration — design/05 §Rehydration) ─
+    function installShowScreenHook() {
+        const hooks = window.__slopsmithV3ShellHooks || (window.__slopsmithV3ShellHooks = {});
+        hooks.syncActive = syncActive; // always point at the latest impl
+        if (hooks.installed) return;
+        hooks.installed = true;
+        hooks.baseShowScreen = window.showScreen;
+        window.showScreen = function (id) {
+            const r = hooks.baseShowScreen ? hooks.baseShowScreen.apply(this, arguments) : undefined;
+            try { hooks.syncActive && hooks.syncActive(id); } catch (e) { /* non-fatal */ }
+            return r;
+        };
+    }
+
+    // ── Boot ────────────────────────────────────────────────────────────────
+    async function boot() {
+        if (window.fbBrand) window.fbBrand.renderWordmark(document.getElementById('v3-brand'), { size: 'text-xl' });
+        renderSidebar();
+        renderTopbar();
+        ensureBackdrop();
+        installShowScreenHook();
+        renderPluginNav(); // async, non-blocking
+
+        // First-run gate: onboarding overlay is owned by prompt 15. Until it
+        // exists, degrade gracefully and go straight to the dashboard.
+        let profile = null;
+        try {
+            const res = await fetch('/api/profile');
+            if (res.ok) profile = await res.json();
+        } catch (e) { /* profile endpoint lands in prompt 15 */ }
+        if (profile && profile.onboarded === false && window.v3Onboarding && typeof window.v3Onboarding.show === 'function') {
+            try { window.v3Onboarding.show(profile); } catch (e) { /* fall through */ }
+        }
+
+        // Deep-link IN on load: honor a #/key fragment, then strip it so
+        // subsequent screen-switch audio cleanup doesn't trip app.js's
+        // href-based empty-src guard (see syncActive). #v3-home is already
+        // `.active` in the HTML, so when that's the target we only sync the
+        // chrome — calling showScreen() redundantly would run its non-player
+        // teardown branch and log a spurious "Empty src" media error.
+        const m = (location.hash || '').match(/^#\/([\w-]+)/);
+        const entry = m && byKey(m[1]);
+        if (location.hash) {
+            try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* file:// */ }
+        }
+        const target = entry ? entry.screen : 'v3-home';
+        const el = document.getElementById(target);
+        if (el && el.classList.contains('active')) {
+            syncActive(target);
+        } else {
+            go(target);
+        }
+    }
+
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', paintBrand, { once: true });
+        document.addEventListener('DOMContentLoaded', boot, { once: true });
     } else {
-        paintBrand();
+        boot();
     }
 })();
