@@ -25,7 +25,7 @@ test('playback registers as an active core owner', async () => {
 
     assert.ok(playback, 'playback pipeline exists');
     assert.equal(playback.review.lifecycle, 'active');
-    assert.ok(playback.participants.some(participant => participant.pluginId === 'core' && participant.roles.includes('owner')));
+    assert.ok(playback.participants.some(participant => participant.pluginId === 'core.playback' && participant.roles.includes('owner')));
     assert.ok(playback.participants[0].commands.includes('start'));
     assert.ok(playback.participants[0].events.includes('seeked'));
 });

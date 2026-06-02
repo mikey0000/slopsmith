@@ -12,6 +12,10 @@ function createHighway() {
     // reconnect can detect they are stale and bail out before mutating
     // shared state.
     let _wsGen = 0;
+    // getAudioElement() is a plugin polling accessor, so record its legacy
+    // bridge hit only once per highway instead of on every call — otherwise a
+    // per-frame poller floods playback:bridge-hit events and diagnostics.
+    let _audioElementBridgeRecorded = false;
     // Pending JUCE routing promise for the current connection's song_info.
     // The 'ready' handler awaits this so _juceMode is settled before
     // _onReady / song:ready fire, without blocking note/chord processing.
@@ -3259,13 +3263,20 @@ function createHighway() {
         // `audio.play/pause` route to the JUCE backing engine — so the
         // returned element behaves uniformly regardless of mode.
         getAudioElement() {
-            if (typeof window !== 'undefined') {
-                window.slopsmith?.playback?.recordBridgeHit?.({
-                    bridgeId: 'playback.audio-element-shim',
-                    legacySurface: 'highway.getAudioElement',
-                    source: 'core.highway',
-                    reason: 'legacy audio element bridge requested',
-                });
+            if (typeof window !== 'undefined' && !_audioElementBridgeRecorded) {
+                const playback = window.slopsmith && window.slopsmith.playback;
+                if (playback && typeof playback.recordBridgeHit === 'function') {
+                    // Only consume the one-shot once the hit is actually
+                    // recorded, so an early poll before the playback domain is
+                    // ready doesn't swallow it.
+                    _audioElementBridgeRecorded = true;
+                    playback.recordBridgeHit({
+                        bridgeId: 'playback.audio-element-shim',
+                        legacySurface: 'highway.getAudioElement',
+                        source: 'core.highway',
+                        reason: 'legacy audio element bridge requested',
+                    });
+                }
             }
             return document.getElementById('audio');
         },

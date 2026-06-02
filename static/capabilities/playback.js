@@ -1050,7 +1050,7 @@
     }
 
     capabilities.registerOwner('playback', {
-        pluginId: 'core',
+        pluginId: OWNER_ID,
         commands: COMMANDS,
         events: EVENT_NAMES,
         kind: 'command',
