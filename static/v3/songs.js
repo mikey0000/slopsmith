@@ -132,6 +132,8 @@
 
     function wireCards(scope) {
         scope.querySelectorAll('[data-fn]').forEach((el) => {
+            if (el.dataset.wired) return;   // don't double-bind on append/auto-fill
+            el.dataset.wired = '1';
             const fn = el.getAttribute('data-fn');
             const song = state.songsById[fn] || { filename: fn };
             el.querySelectorAll('[data-play]').forEach((pe) => pe.addEventListener('click', (e) => {
@@ -443,6 +445,20 @@
             if (legacy) legacy.click();  // reuse the legacy hidden input + uploadSongs()
         });
         byId('v3-songs-select').addEventListener('click', () => setSelectMode(!state.selectMode));
+
+        // Bulletproof multi-select: in select mode, a capture-phase click on the
+        // grid toggles the card and STOPS the event, so nothing (a per-card
+        // handler, a stray/legacy listener, an arrangement chip) can start
+        // playback. Fixes "checkbox click opens the song / access-denied".
+        const gridEl = byId('v3-songs-grid');
+        if (gridEl) gridEl.addEventListener('click', (e) => {
+            if (!state.selectMode) return;
+            const card = e.target.closest('[data-fn]');
+            if (!card || !gridEl.contains(card)) return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            toggleSelect(card.getAttribute('data-fn'), card);
+        }, true);
         const setView = (v) => {
             state.view = v;
             byId('v3-songs-grid-btn').className = 'px-3 py-2 text-sm ' + (v === 'grid' ? 'bg-fb-primary text-white' : 'text-fb-textDim');

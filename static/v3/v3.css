@@ -4,6 +4,9 @@
  * `fb` palette in tailwind.config.js (see design/01-design-system.md §1, §3).
  */
 
+/* The v3 tuner card replaces the tuner plugin's floating launcher — hide it. */
+#tuner-toggle-btn { display: none !important; }
+
 /* The navy radial wash lives on the SIDEBAR (the content area is the solid
    darker tone). Brighter toward the top. */
 #v3-sidebar {

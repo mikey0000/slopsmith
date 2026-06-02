@@ -70,6 +70,18 @@
         <div id="v3-profile" class="screen"></div>
         <div id="v3-playlists" class="screen"></div>
         <div id="v3-saved" class="screen"></div>
+        <!-- Lessons: native v3 tutorials screen lands in a later prompt; until
+             the tutorials plugin is installed this shows a placeholder rather
+             than dumping to the Plugins page. -->
+        <div id="v3-lessons" class="screen">
+            <div class="max-w-3xl mx-auto px-6 md:px-8 pb-8">
+                <div class="bg-fb-card/80 backdrop-blur rounded-xl p-8 border border-fb-border/50 text-center">
+                    <div class="text-4xl mb-3">🎓</div>
+                    <h3 class="text-xl font-bold text-fb-text mb-1">Lessons</h3>
+                    <p class="text-fb-textDim text-sm">Guided lessons are coming soon. They’ll appear here once the tutorials plugin is installed.</p>
+                </div>
+            </div>
+        </div>
 
     <!-- Legacy top navbar — hidden in v3 (the sidebar/topbar replace it) but kept
          in the DOM so app.js's #nav-plugins / #mobile-nav-plugins injection and the

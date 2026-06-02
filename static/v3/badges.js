@@ -94,14 +94,16 @@
         const hz = Math.round(settings.reference_pitch || 440);
         // Vertical heat meter (orange→green→orange), middle segment is the
         // active/in-tune glow. Scaled down for the header row.
-        const seg = (cls) => '<div class="w-4 h-[3px] rounded-full ' + cls + '"></div>';
+        const seg = (cls) => '<div class="w-5 h-[3px] rounded-full ' + cls + '"></div>';
+        // Stitch's 10-segment heat meter (orange edges → green centre); the
+        // middle segment is the active/in-tune glow.
         const meter =
-            seg('bg-orange-900') + seg('bg-yellow-700') +
+            seg('bg-orange-900') + seg('bg-orange-800') + seg('bg-yellow-900') + seg('bg-yellow-700') +
             seg('bg-emerald-500 shadow-[0_0_8px_1px_rgba(74,222,128,0.8)]') +
-            seg('bg-emerald-800') + seg('bg-orange-900');
+            seg('bg-emerald-800') + seg('bg-emerald-900') + seg('bg-yellow-900') + seg('bg-orange-900') + seg('bg-orange-950');
         host.innerHTML =
             '<button type="button" data-open-tuner title="Open tuner" ' +
-            'class="bg-[#333130] rounded-2xl h-14 px-3 flex items-center gap-2 hover:ring-1 hover:ring-fb-primary/40 transition">' +
+            'class="bg-[#333130] rounded-2xl h-[92px] px-4 flex items-center gap-3 hover:ring-1 hover:ring-fb-primary/40 transition">' +
             '<div class="flex flex-col gap-[3px] items-center justify-center">' + meter + '</div>' +
             '<div class="text-white text-center leading-none">' +
             '<div class="text-2xl font-black italic tracking-tighter leading-none">' + esc(note) + '</div>' +
@@ -121,7 +123,7 @@
         host.innerHTML =
             '<div class="relative">' +
             '<button type="button" data-inst-toggle title="Instrument: ' + esc(settings.string_count + '-str ' + settings.tuning) + '" ' +
-            'class="bg-[#333130] rounded-2xl h-14 w-14 flex flex-col items-center justify-center gap-1 hover:ring-1 hover:ring-fb-primary/40 transition">' +
+            'class="bg-[#333130] rounded-2xl h-[92px] w-16 flex flex-col items-center justify-center gap-2 hover:ring-1 hover:ring-fb-primary/40 transition">' +
             guitarIcon +
             '<svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5"/></svg>' +
             '</button>' +
