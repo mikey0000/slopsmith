@@ -174,7 +174,7 @@
             '<p class="text-fb-textDim mt-2">Play along to your library, track your accuracy, and level up.</p>' +
             '<div class="flex gap-3 mt-5">' +
             '<button id="v3-start" class="bg-fb-primary hover:bg-fb-primaryHi text-white px-6 py-2 rounded-md font-medium shadow-lg shadow-fb-primary/20">Start Playing</button>' +
-            '<button id="v3-lobby-btn" class="bg-transparent border border-fb-textDim hover:border-white text-white px-6 py-2 rounded-md font-medium">Create Lobby</button>' +
+            '<button id="v3-lessons-btn" class="bg-transparent border border-fb-textDim hover:border-white text-white px-6 py-2 rounded-md font-medium">Lessons</button>' +
             '</div></div></div>' +
             continueCard +
             '</div>' +
@@ -197,7 +197,7 @@
         root.querySelector('#v3-continue')?.addEventListener('click', () => resume(cont.filename, cont.last_position));
         root.querySelector('#v3-pick')?.addEventListener('click', () => window.playSong && window.playSong(enc(pick.filename)));
         root.querySelector('#v3-continue-pick')?.addEventListener('click', () => window.showScreen && window.showScreen('v3-songs'));
-        root.querySelector('#v3-lobby-btn')?.addEventListener('click', openLobby);
+        root.querySelector('#v3-lessons-btn')?.addEventListener('click', () => window.showScreen && window.showScreen('v3-lessons'));
         root.querySelectorAll('[data-recent]').forEach((b) =>
             b.addEventListener('click', () => window.playSong && window.playSong(enc(b.getAttribute('data-recent')))));
 
@@ -224,14 +224,6 @@
             '<span>VST/NAM/IR</span><span class="flex-1 border-t border-dashed border-fb-border"></span>' +
             '<span class="w-2 h-2 rounded-full bg-gray-500"></span><span>Output</span></div>' +
             '<div class="mt-2 text-sm font-medium text-fb-textDim">Not Connected</div></div>';
-    }
-
-    function openLobby() {
-        // Prompt 20 builds #v3-lobby. Until then, route to the multiplayer
-        // plugin screen if installed; otherwise no-op (don't crash showScreen).
-        if (document.getElementById('v3-lobby')) { window.showScreen('v3-lobby'); return; }
-        if (document.getElementById('plugin-multiplayer')) { window.showScreen('plugin-multiplayer'); return; }
-        /* Create Lobby lands in prompt 20. */
     }
 
     window.v3Dashboard = { render: render };
