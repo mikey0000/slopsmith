@@ -614,7 +614,10 @@
 
     function _inspect(ctx) {
         const args = _commandArgs(ctx);
-        registerRequester({ requesterId: args.requesterId || 'inspect', kind: args.requesterId ? 'plugin' : 'core', authorization: 'none' });
+        // Don't force kind here — _commandArgs always injects the authenticated
+        // requesterId, so hard-coding 'plugin' misclassifies core.* callers.
+        // Omit kind and let _normalizeParticipant derive it from the id.
+        registerRequester({ requesterId: args.requesterId || 'inspect', authorization: 'none' });
         _mergeTransportSnapshot(_snapshotTransport());
         _recordOutcome('inspect', 'handled', { status: currentSession.state, requesterId: args.requesterId || ctx.requester });
         return _handled('inspect', currentSession.state === 'idle' ? 'idle' : currentSession.transport.readiness, snapshot({ exportMode: args.includeLocalDisplay ? 'local-inspector' : 'exported' }));

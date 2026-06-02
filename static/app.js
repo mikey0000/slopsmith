@@ -4648,10 +4648,17 @@ function _installPlaybackTransportAdapter() {
             const target = args && args.target || {};
             const filename = target.filename || target.id || target.songKey || (target.localDisplay && target.localDisplay.filename) || currentFilename;
             if (!filename) throw new Error('No playback filename available');
+            // playSong() and the highway WS decodeURIComponent the filename, so a
+            // raw name with a literal '%' (e.g. "Song 50%.psarc") would throw
+            // URIError. Normalize to the encoded form playSong expects: pass it
+            // through if it already decodes cleanly, otherwise encode it.
+            let playbackFilename = filename;
+            try { decodeURIComponent(playbackFilename); }
+            catch (_) { playbackFilename = encodeURIComponent(filename); }
             const shouldSeekStart = Number.isFinite(Number(args && args.startTime));
             const expectedSeekGen = _audioSeekGen + 1;
             const ready = shouldSeekStart ? _waitForSongReady(expectedSeekGen) : null;
-            await playSong(filename, args && args.arrangement, { bridge: false });
+            await playSong(playbackFilename, args && args.arrangement, { bridge: false });
             const becameReady = ready ? await ready : true;
             if (shouldSeekStart && !becameReady) {
                 throw new Error('Playback did not become ready before applying startTime');
