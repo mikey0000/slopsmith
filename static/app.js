@@ -4663,10 +4663,17 @@ function _installPlaybackTransportAdapter() {
         },
         async pause() {
             const wasPlaying = isPlaying;
-            if (window._juceMode) await jucePlayer.pause();
-            else audio.pause();
-            if (wasPlaying) _markPlaybackPaused();
-            else { isPlaying = false; window.slopsmith.isPlaying = false; setPlayButtonState(false); }
+            if (!window._juceMode && wasPlaying) {
+                isPlaying = false;
+                window.slopsmith.isPlaying = false;
+                audio.pause();
+                _markPlaybackPaused();
+            } else {
+                if (window._juceMode) await jucePlayer.pause();
+                else audio.pause();
+                if (wasPlaying) _markPlaybackPaused();
+                else { isPlaying = false; window.slopsmith.isPlaying = false; setPlayButtonState(false); }
+            }
             return _currentPlaybackSnapshot();
         },
         async resume() {
@@ -4687,9 +4694,16 @@ function _installPlaybackTransportAdapter() {
             const hadPlayableSong = !!audio.src || !!window._juceAudioUrl || isPlaying;
             const wasPlaying = isPlaying;
             if (window._juceMode) await jucePlayer.stop().catch(() => {});
-            audio.pause();
-            if (wasPlaying) _markPlaybackPaused();
-            else { isPlaying = false; window.slopsmith.isPlaying = false; setPlayButtonState(false); }
+            if (!window._juceMode && wasPlaying) {
+                isPlaying = false;
+                window.slopsmith.isPlaying = false;
+                audio.pause();
+                _markPlaybackPaused();
+            } else {
+                audio.pause();
+                if (wasPlaying) _markPlaybackPaused();
+                else { isPlaying = false; window.slopsmith.isPlaying = false; setPlayButtonState(false); }
+            }
             if (hadPlayableSong) _emitPlaybackStopped(stopTime);
             return _currentPlaybackSnapshot();
         },

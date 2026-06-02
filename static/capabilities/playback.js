@@ -167,7 +167,7 @@
 
     function _targetSeed(target) {
         const source = _plainObject(target);
-        return source.targetId || source.songKey || source.id || source.filename || source.url || source.title || source.name || currentSession.target?.targetId || 'unknown';
+        return source.songKey || source.libraryKey || source.id || source.filename || source.url || source.title || source.name || currentSession.target?.targetId || source.targetId || 'unknown';
     }
 
     function _settingsSeed(target) {
@@ -195,7 +195,7 @@
         const seed = _targetSeed(source);
         const arrangementRef = _normalizeArrangement(source) || _normalizeArrangement(options);
         const normalized = {
-            targetId: source.targetId && /^target-[A-Za-z0-9_.:-]+$/.test(String(source.targetId)) ? String(source.targetId).slice(0, 96) : `target-${_hash(`${seed}:${arrangementRef}`)}`,
+            targetId: `target-${_hash(`${seed}:${arrangementRef}`)}`,
             settingsKey: _settingsKey(source),
             sourceKind: _boundedReason(source.sourceKind || source.source || source.format || 'unknown').slice(0, 40) || 'unknown',
             arrangementRef: arrangementRef || null,
@@ -316,7 +316,7 @@
             ..._safeValue(payload, 0, 'exported'),
             sessionId: currentSession.sessionId,
             state: currentSession.state,
-            target: _publicTarget(currentSession.target, payload.exportMode || 'exported'),
+            target: _publicTarget(currentSession.target, 'exported'),
             media: _publicMedia(currentSession.media),
             loop: _clone(currentSession.loop),
             route: _clone(currentSession.route),
@@ -752,13 +752,16 @@
         if (requestedTime == null) return _outcome('seek', 'failed', 'failed', 'Seek target must be finite', { requesterId });
         const fromTime = currentSession.media.currentTime;
         const wasPlaying = currentSession.transport.isPlaying;
+        if (!transportAdapter || typeof transportAdapter.seek !== 'function') return _outcome('seek', 'unsupported-command', 'unsupported-command', 'Playback route does not support seek', { requesterId, requestedTime, fromTime });
         _setState('seeking', { requesterId, priority: _priority(args), reason: args.reason });
         _emitPlayback('seeking', { requesterId, requestedTime, fromTime, reason: args.reason });
         let result = null;
         try {
-            if (!transportAdapter || typeof transportAdapter.seek !== 'function') return _outcome('seek', 'unsupported-command', 'unsupported-command', 'Playback route does not support seek', { requesterId, requestedTime, fromTime });
             result = await transportAdapter.seek({ time: requestedTime, requesterId, reason: args.reason });
-        } catch (err) { return _outcome('seek', 'failed', 'failed', err && err.message ? err.message : String(err), { requesterId, requestedTime, fromTime }); }
+        } catch (err) {
+            _setState(wasPlaying ? 'playing' : 'paused', { requesterId, reason: 'seek failed' });
+            return _outcome('seek', 'failed', 'failed', err && err.message ? err.message : String(err), { requesterId, requestedTime, fromTime });
+        }
         const completed = result && result.completed !== false;
         const landedTime = _number(result && result.to, _number(result && result.landedTime, null));
         const actualFrom = _number(result && result.from, fromTime);
@@ -791,7 +794,6 @@
         const startTime = _number(args.startTime, null);
         const endTime = _number(args.endTime, null);
         if (startTime == null || endTime == null || endTime <= startTime) {
-            _updateLoopFromSnapshot({ state: currentSession.loop && currentSession.loop.state || 'inactive' });
             _emitPlayback('loop-rejected', { requesterId, reason: 'invalid loop boundaries' });
             return _outcome('set-loop', 'failed', 'rejected', 'Invalid loop boundaries', { requesterId });
         }

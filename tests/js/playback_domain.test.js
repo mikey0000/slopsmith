@@ -84,6 +84,21 @@ test('unsafe caller-supplied settings keys are hashed before exposure', async ()
     assert.doesNotMatch(encoded, /private-song-name/);
 });
 
+test('unsafe caller-supplied target ids are hashed before exposure', async () => {
+    const window = loadPlayback();
+    window.slopsmith.playback.registerTransportAdapter(makeAdapter());
+
+    await dispatch(window, 'start', {
+        requesterId: 'core.player.controls',
+        authorization: 'user-action',
+        target: makeTarget({ targetId: 'target-private-song-name' }),
+    });
+    const encoded = JSON.stringify(diagnosticsSnapshot(window));
+
+    assert.match(diagnosticsSnapshot(window).state.target.targetId, /^target-[a-z0-9]+$/);
+    assert.doesNotMatch(encoded, /private-song-name/);
+});
+
 test('dispatch requester owns playback command attribution', async () => {
     const window = loadPlayback();
     window.slopsmith.playback.registerTransportAdapter(makeAdapter());
@@ -160,6 +175,14 @@ test('ended transport events and seek failure/rollback outcomes are distinguisha
     const failed = await dispatch(failedWindow, 'seek', { requesterId: 'core.player.controls', time: 3 });
     assert.equal(failed.status, 'failed');
     assert.equal(failed.outcome, 'failed');
+    assert.equal(diagnosticsSnapshot(failedWindow).state.state, 'paused');
+
+    const unsupportedWindow = loadPlayback();
+    unsupportedWindow.slopsmith.playback.registerTransportAdapter({ inspect: () => ({ currentTime: 0, duration: 120, isPlaying: true }), start: () => ({ currentTime: 0, duration: 120, isPlaying: true }) });
+    await dispatch(unsupportedWindow, 'start', { authorization: 'user-action', requesterId: 'core.player.controls', target: makeTarget() });
+    const unsupported = await dispatch(unsupportedWindow, 'seek', { requesterId: 'core.player.controls', time: 3 });
+    assert.equal(unsupported.status, 'unsupported-command');
+    assert.equal(diagnosticsSnapshot(unsupportedWindow).state.state, 'playing');
 
     const malformedWindow = loadPlayback();
     malformedWindow.slopsmith.playback.registerTransportAdapter(makeAdapter({ seekResult: { completed: true, from: 2, to: NaN } }));
@@ -170,6 +193,21 @@ test('ended transport events and seek failure/rollback outcomes are distinguisha
 
     window.slopsmith.playback.transportEvent('ended', { requesterId: 'core.player.controls', currentTime: 120 });
     assert.equal(diagnosticsSnapshot(window).state.state, 'ended');
+});
+
+test('invalid loop boundaries do not mutate an active loop', async () => {
+    const window = loadPlayback();
+    window.slopsmith.playback.registerTransportAdapter(makeAdapter());
+    await dispatch(window, 'start', { authorization: 'user-action', requesterId: 'core.player.controls', target: makeTarget() });
+    await dispatch(window, 'set-loop', { requesterId: 'core.player.controls', startTime: 2, endTime: 4 });
+
+    const rejected = await dispatch(window, 'set-loop', { requesterId: 'core.player.controls', startTime: 8, endTime: 4 });
+    const loop = diagnosticsSnapshot(window).state.loop;
+
+    assert.equal(rejected.status, 'rejected');
+    assert.equal(loop.state, 'active');
+    assert.equal(loop.startTime, 2);
+    assert.equal(loop.endTime, 4);
 });
 
 test('normal resume is denied after a user-priority pause until a user action resumes', async () => {

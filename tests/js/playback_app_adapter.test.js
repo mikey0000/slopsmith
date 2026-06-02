@@ -79,3 +79,10 @@ test('playback adapter scopes startTime readiness and validates seek targets', (
     assert.match(fn, /throw new Error\(`Invalid seek time:/);
     assert.match(fn, /return _audioSeek\(seconds, reason \|\| 'playback-command'\);/);
 });
+
+test('playback adapter suppresses duplicate HTML5 pause events before emitting canonical pause', () => {
+    const src = fs.readFileSync(APP_JS, 'utf8');
+    const fn = extractFunction(src, 'function _installPlaybackTransportAdapter()');
+
+    assert.match(fn, /if \(!window\._juceMode && wasPlaying\) \{\s*isPlaying = false;\s*window\.slopsmith\.isPlaying = false;\s*audio\.pause\(\);\s*_markPlaybackPaused\(\);\s*\}/);
+});
