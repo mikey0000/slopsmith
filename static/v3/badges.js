@@ -1,18 +1,19 @@
 /*
- * fee[dB]ack v0.3.0 — topbar Tuner + Instrument badges.
+ * fee[dB]ack v0.3.0 — topbar Tuner + Instrument Selector cards.
  *
- * Instrument badge: guitar/bass + string count + tuning + reference pitch,
- * persisted via /api/settings; emits `instrument:changed` so note_detect (when
- * installed) re-tunes its scoring tables. Tuner badge: idle until the user
- * enables the mic (explicit gesture), then a lightweight YIN readout
- * (static/v3/tuner-core.js) with a cents needle; clicking opens the full tuner
- * plugin (slopsmith-plugin-tuner) when installed.
+ * Implements the Google Stitch "Tuner and Instrument Selector Components"
+ * (project 2627687099825089475): charcoal rounded cards — a tuner display
+ * (vertical heat-gradient meter + active-green segment + big italic note +
+ * Hz) and an instrument selector (guitar icon + chevron dropdown), scaled to
+ * the header row.
  *
- * Mic uses getUserMedia directly (the universal baseline). The audio-input
- * capability domain is the "proper" path when a native input provider exists,
- * but the plain web app registers no provider, so a self-contained gesture-
- * gated capture is correct here (design/05 — degrade gracefully). Nothing
- * sensitive (device labels/streams) is persisted or surfaced.
+ * Behaviour:
+ *  - Clicking the tuner card opens the SAME tuner as the plugin's floating
+ *    "Tuner" button (window.tuner.toggle() / #tuner-toggle-btn).
+ *  - The instrument selector persists instrument/strings/tuning/reference in
+ *    /api/settings, emits `instrument:changed`, AND pushes the selection into
+ *    the tuner plugin (POST /api/plugins/tuner/config + window._tunerReloadConfig)
+ *    so the tuner auto-switches its tuning.
  */
 (function () {
     'use strict';
@@ -25,6 +26,13 @@
         guitar: ['E Standard', 'Eb Standard', 'Drop D', 'D Standard', 'Drop C', 'Open G', 'Open D'],
         bass: ['E Standard', 'Eb Standard', 'Drop D', 'D Standard'],
     };
+    // Lowest-string note per tuning, for the tuner card's note readout.
+    const TUNING_NOTE = {
+        'E Standard': 'E', 'Eb Standard': 'Eb', 'Drop D': 'D', 'D Standard': 'D',
+        'Drop C': 'C', 'Open G': 'D', 'Open D': 'D',
+    };
+    // The tuner plugin keys tunings by short names; map ours to those.
+    const TUNER_NAME = { 'E Standard': 'Standard' };
 
     let settings = { instrument: 'guitar', string_count: 6, tuning: 'E Standard', reference_pitch: 440 };
 
@@ -40,7 +48,7 @@
                     reference_pitch: Number(s.reference_pitch) || 440,
                 };
             }
-        } catch (e) { /* settings endpoint always present, but degrade anyway */ }
+        } catch (e) { /* settings endpoint always present */ }
     }
 
     async function saveSettings(patch) {
@@ -53,18 +61,70 @@
         if (sm && sm.emit) sm.emit('instrument:changed', {
             instrument: settings.instrument, stringCount: settings.string_count, tuning: settings.tuning,
         });
+        pushToTuner();
+        renderTuner(); // reflect new tuning on the tuner card
     }
 
-    // ── Instrument badge ──────────────────────────────────────────────────--
+    // Drive the tuner plugin's instrument + tuning from the selection.
+    async function pushToTuner() {
+        try {
+            const lastInstrument = settings.instrument + '-' + settings.string_count; // e.g. guitar-6, bass-4
+            const lastTuning = TUNER_NAME[settings.tuning] || settings.tuning;
+            await fetch('/api/plugins/tuner/config', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ lastInstrument, lastTuning }),
+            });
+            if (typeof window._tunerReloadConfig === 'function') await window._tunerReloadConfig();
+        } catch (e) { /* tuner plugin may be absent */ }
+    }
+
+    function openTuner() {
+        // Same action as the plugin's floating "Tuner" button.
+        if (window.tuner && typeof window.tuner.toggle === 'function') { window.tuner.toggle(); return; }
+        const btn = document.getElementById('tuner-toggle-btn');
+        if (btn) btn.click();
+        // else: tuner plugin not installed — no-op.
+    }
+
+    // ── Tuner card (Stitch LeftTunerComponent) ────────────────────────────--
+    function renderTuner() {
+        const host = document.getElementById('v3-badge-tuner');
+        if (!host) return;
+        const note = TUNING_NOTE[settings.tuning] || 'E';
+        const hz = Math.round(settings.reference_pitch || 440);
+        // Vertical heat meter (orange→green→orange), middle segment is the
+        // active/in-tune glow. Scaled down for the header row.
+        const seg = (cls) => '<div class="w-4 h-[3px] rounded-full ' + cls + '"></div>';
+        const meter =
+            seg('bg-orange-900') + seg('bg-yellow-700') +
+            seg('bg-emerald-500 shadow-[0_0_8px_1px_rgba(74,222,128,0.8)]') +
+            seg('bg-emerald-800') + seg('bg-orange-900');
+        host.innerHTML =
+            '<button type="button" data-open-tuner title="Open tuner" ' +
+            'class="bg-[#333130] rounded-2xl h-14 px-3 flex items-center gap-2 hover:ring-1 hover:ring-fb-primary/40 transition">' +
+            '<div class="flex flex-col gap-[3px] items-center justify-center">' + meter + '</div>' +
+            '<div class="text-white text-center leading-none">' +
+            '<div class="text-2xl font-black italic tracking-tighter leading-none">' + esc(note) + '</div>' +
+            '<div class="text-[9px] text-gray-400 mt-0.5 tracking-wider">' + hz + 'hz</div>' +
+            '</div></button>';
+        host.querySelector('[data-open-tuner]').addEventListener('click', openTuner);
+    }
+
+    // ── Instrument selector card (Stitch RightInstrumentSelector) ──────────--
+    const guitarIcon =
+        '<svg class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">' +
+        '<path d="M21.66 3.34a1.2 1.2 0 0 0-1.7 0l-2.1 2.1-.7-.7a1 1 0 0 0-1.42 1.42l.3.3-6.06 6.05a4.5 4.5 0 1 0 1.42 1.42l6.05-6.06.3.3a1 1 0 0 0 1.42-1.42l-.7-.7 2.1-2.1a1.2 1.2 0 0 0 0-1.7zM7 19a2 2 0 1 1 0-4 2 2 0 0 1 0 4z"/></svg>';
+
     function renderInstrument() {
         const host = document.getElementById('v3-badge-instrument');
         if (!host) return;
-        const icon = settings.instrument === 'bass' ? '🎸' : '🎸';
         host.innerHTML =
             '<div class="relative">' +
-            '<button type="button" data-inst-toggle class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-fb-card/60 hover:bg-fb-card border border-fb-border/50 text-xs text-fb-text transition-colors" title="Instrument">' +
-            '<span>' + icon + '</span><span class="hidden sm:inline">' + settings.string_count + '-str · ' + esc(settings.tuning) + '</span>' +
-            '<svg class="w-3 h-3 text-fb-textDim" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 9l6 6 6-6"/></svg></button>' +
+            '<button type="button" data-inst-toggle title="Instrument: ' + esc(settings.string_count + '-str ' + settings.tuning) + '" ' +
+            'class="bg-[#333130] rounded-2xl h-14 w-14 flex flex-col items-center justify-center gap-1 hover:ring-1 hover:ring-fb-primary/40 transition">' +
+            guitarIcon +
+            '<svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5"/></svg>' +
+            '</button>' +
             '<div data-inst-menu class="hidden absolute right-0 mt-2 w-60 bg-fb-card border border-fb-border/50 rounded-xl shadow-xl p-3 z-50 space-y-3">' +
             instRow('Instrument', ['guitar', 'bass'].map((v) =>
                 pill('inst', v, v[0].toUpperCase() + v.slice(1), settings.instrument === v)).join('')) +
@@ -82,17 +142,15 @@
         toggle.addEventListener('click', (e) => { e.stopPropagation(); menu.classList.toggle('hidden'); });
         document.addEventListener('click', () => menu.classList.add('hidden'), { once: true });
         menu.addEventListener('click', (e) => e.stopPropagation());
-
+        const keepOpen = () => document.getElementById('v3-badge-instrument').querySelector('[data-inst-menu]').classList.remove('hidden');
         menu.querySelectorAll('[data-pill="inst"]').forEach((b) => b.addEventListener('click', async () => {
             const v = b.getAttribute('data-val');
             const counts = STRING_COUNTS[v];
             await saveSettings({ instrument: v, string_count: counts.includes(settings.string_count) ? settings.string_count : counts[0] });
-            renderInstrument();
-            document.getElementById('v3-badge-instrument').querySelector('[data-inst-menu]').classList.remove('hidden');
+            renderInstrument(); keepOpen();
         }));
         menu.querySelectorAll('[data-pill="strings"]').forEach((b) => b.addEventListener('click', async () => {
-            await saveSettings({ string_count: Number(b.getAttribute('data-val')) }); renderInstrument();
-            document.getElementById('v3-badge-instrument').querySelector('[data-inst-menu]').classList.remove('hidden');
+            await saveSettings({ string_count: Number(b.getAttribute('data-val')) }); renderInstrument(); keepOpen();
         }));
         menu.querySelector('[data-inst-tuning]').addEventListener('change', (e) => saveSettings({ tuning: e.target.value }));
         const ref = menu.querySelector('[data-inst-ref]');
@@ -107,119 +165,13 @@
             (active ? 'bg-fb-primary text-white' : 'bg-gray-800/50 text-fb-textDim hover:text-fb-text') + '">' + esc(label) + '</button>';
     }
 
-    // ── Tuner badge ───────────────────────────────────────────────────────--
-    let tuner = { active: false, ctx: null, analyser: null, stream: null, raf: 0, buf: null, last: 0 };
-    const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    function renderTunerIdle(label) {
-        const host = document.getElementById('v3-badge-tuner');
-        if (!host) return;
-        host.innerHTML =
-            '<button type="button" data-tuner-enable class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-fb-card/60 hover:bg-fb-card border border-fb-border/50 text-xs text-fb-textDim transition-colors" title="' + esc(label || 'Enable tuner') + '">' +
-            '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v18M8 6v12M16 6v12M4 9v6M20 9v6"/></svg>' +
-            '<span class="hidden sm:inline">' + esc(label || 'Tune') + '</span></button>';
-        host.querySelector('[data-tuner-enable]').addEventListener('click', enableTuner);
-    }
-
-    function renderTunerActive() {
-        const host = document.getElementById('v3-badge-tuner');
-        if (!host) return;
-        host.innerHTML =
-            '<button type="button" data-tuner-open class="flex items-center gap-2 px-2.5 py-1.5 rounded-full bg-fb-card/60 hover:bg-fb-card border border-fb-border/50 transition-colors" title="Open full tuner">' +
-            '<span data-tuner-note class="text-sm font-bold text-fb-textDim w-7 text-center">–</span>' +
-            '<span class="relative w-16 h-1.5 rounded-full bg-black/40 overflow-hidden">' +
-            '<span class="absolute top-1/2 left-1/2 w-px h-2 -translate-y-1/2 bg-fb-textDim/60"></span>' +
-            '<span data-tuner-needle class="absolute top-1/2 left-1/2 w-1 h-1.5 -translate-y-1/2 -translate-x-1/2 rounded-full bg-fb-textDim"></span></span>' +
-            '<span data-tuner-cents class="text-[10px] text-fb-textDim w-8 text-right tabular-nums"></span></button>';
-        host.querySelector('[data-tuner-open]').addEventListener('click', openFullTuner);
-    }
-
-    async function enableTuner() {
-        if (tuner.active) return;
-        try {
-            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { renderTunerIdle('No mic'); return; }
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-            const Ctx = window.AudioContext || window.webkitAudioContext;
-            const ctx = new Ctx();
-            const src = ctx.createMediaStreamSource(stream);
-            const analyser = ctx.createAnalyser();
-            analyser.fftSize = 4096;
-            src.connect(analyser);
-            tuner.active = true; tuner.ctx = ctx; tuner.analyser = analyser; tuner.stream = stream;
-            tuner.buf = new Float32Array(analyser.fftSize);
-            renderTunerActive();
-            loop();
-        } catch (e) {
-            renderTunerIdle('Mic blocked');
-        }
-    }
-
-    function stopTuner() {
-        tuner.active = false;
-        if (tuner.raf) cancelAnimationFrame(tuner.raf);
-        tuner.raf = 0;
-        try { tuner.stream && tuner.stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* */ }
-        try { tuner.ctx && tuner.ctx.close(); } catch (e) { /* */ }
-        tuner.ctx = tuner.analyser = tuner.stream = tuner.buf = null;
-    }
-
-    function loop() {
-        if (!tuner.active || !tuner.analyser) return;
-        const now = (window.performance && performance.now()) || 0;
-        // Throttle to ~20 Hz to keep CPU low.
-        if (now - tuner.last >= 50) {
-            tuner.last = now;
-            tuner.analyser.getFloatTimeDomainData(tuner.buf);
-            const res = window.tunerCore.yinDetect(tuner.buf, tuner.ctx.sampleRate);
-            paint(res);
-        }
-        tuner.raf = requestAnimationFrame(loop);
-    }
-
-    function paint(res) {
-        const host = document.getElementById('v3-badge-tuner');
-        if (!host) return;
-        const noteEl = host.querySelector('[data-tuner-note]');
-        const needle = host.querySelector('[data-tuner-needle]');
-        const centsEl = host.querySelector('[data-tuner-cents]');
-        if (!noteEl) return;
-        if (!res.frequency || res.confidence < 0.85) {
-            noteEl.textContent = '–'; noteEl.className = 'text-sm font-bold text-fb-textDim w-7 text-center';
-            if (centsEl) centsEl.textContent = '';
-            if (needle) { needle.style.left = '50%'; needle.className = needle.className.replace(/bg-fb-\w+/, 'bg-fb-textDim'); }
-            return;
-        }
-        const n = window.tunerCore.freqToNote(res.frequency, settings.reference_pitch);
-        if (!n) return;
-        const inTune = Math.abs(n.cents) <= 5;
-        noteEl.textContent = n.name;
-        noteEl.className = 'text-sm font-bold w-7 text-center ' + (inTune ? 'text-fb-good' : 'text-fb-text');
-        if (centsEl) centsEl.textContent = (n.cents > 0 ? '+' : '') + n.cents + '¢';
-        if (needle) {
-            const clamped = Math.max(-50, Math.min(50, n.cents));
-            needle.style.left = (50 + clamped) + '%';
-            if (!reduceMotion) needle.style.transition = 'left 80ms linear';
-            needle.className = needle.className.replace(/bg-fb-\w+/, inTune ? 'bg-fb-good' : 'bg-fb-primary');
-        }
-    }
-
-    function openFullTuner() {
-        if (document.getElementById('plugin-tuner') && window.showScreen) { window.showScreen('plugin-tuner'); return; }
-        // Tuner plugin not installed — keep the live mini-tuner running.
-    }
-
-    // Pause the mic loop when the tab is hidden (save CPU/battery).
-    document.addEventListener('visibilitychange', () => {
-        if (document.hidden && tuner.raf) { cancelAnimationFrame(tuner.raf); tuner.raf = 0; }
-        else if (!document.hidden && tuner.active && !tuner.raf) loop();
-    });
-
-    window.v3Badges = { stopTuner: stopTuner, reload: async () => { await loadSettings(); renderInstrument(); } };
+    window.v3Badges = { reload: async () => { await loadSettings(); renderInstrument(); renderTuner(); } };
 
     async function boot() {
         await loadSettings();
         renderInstrument();
-        renderTunerIdle('Tune');
+        renderTuner();
+        pushToTuner(); // sync the tuner to the persisted selection on load
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true });
     else boot();
