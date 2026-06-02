@@ -395,6 +395,31 @@ test('open-source and close-source ignore a payload requesterId so callers canno
     assert.equal(spoofClose.payload.requesters.some(item => item.requesterId === 'note_detect'), true);
 });
 
+test('open-source and close-source propagate a provider non-handled outcome exactly', async () => {
+    const window = loadAudioSession();
+    const api = window.slopsmith.capabilities;
+
+    // source.open returns an explicit non-denied/failed outcome -> must propagate, not collapse to degraded.
+    await registerSource(api, { sourceId: 'po-raw', logicalSourceKey: 'test:po', operationHandlers: {
+        'source.open': () => ({ outcome: 'unsupported-command', reason: 'no can do' }),
+        'source.close': () => ({ outcome: 'handled', status: 'closed' }),
+    } });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'test:po' } });
+    const openUnsupported = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect' } });
+    assert.equal(openUnsupported.outcome, 'unsupported-command');
+
+    // source.close returns an explicit non-failed outcome -> propagate exactly.
+    await registerSource(api, { sourceId: 'pc-raw', logicalSourceKey: 'test:pc', providerId: 'pc_provider', operationHandlers: {
+        'source.open': () => ({ outcome: 'handled', status: 'open' }),
+        'source.close': () => ({ outcome: 'unsupported-command', reason: 'nope' }),
+    } });
+    await api.dispatch({ capability: 'audio-input', command: 'select-source', source: 'user', payload: { logicalSourceKey: 'test:pc' } });
+    const open = await api.dispatch({ capability: 'audio-input', command: 'open-source', source: 'note_detect', payload: { requesterId: 'note_detect' } });
+    assert.equal(open.outcome, 'handled');
+    const closeUnsupported = await api.dispatch({ capability: 'audio-input', command: 'close-source', source: 'note_detect', payload: { requesterId: 'note_detect', openSessionId: open.payload.openSessionId } });
+    assert.equal(closeUnsupported.outcome, 'unsupported-command');
+});
+
 test('close-source accepts logicalKey/sourceKey aliases like the other audio-input paths', async () => {
     const window = loadAudioSession();
     const api = window.slopsmith.capabilities;

@@ -1327,7 +1327,9 @@
             _touch();
             if (providerResult.outcome === 'denied') return _denied(providerResult.reason || 'Input permission denied', summary);
             if (providerResult.outcome === 'failed') return _failed(providerResult.reason || 'Input provider failed', summary);
-            return _degraded(providerResult.reason || `Input open returned ${providerResult.outcome}`, summary);
+            // Preserve the provider's exact non-handled outcome (no-handler/no-owner/unsupported-command/
+            // incompatible-version/overridden/degraded) instead of collapsing it to a generic degrade.
+            return { outcome: providerResult.outcome, reason: providerResult.reason || `Input open returned ${providerResult.outcome}`, payload: summary };
         } catch (err) {
             const timedOut = !!(err && err.timedOut);
             openSession.state = 'failed';
@@ -1409,7 +1411,9 @@
                 const summary = _redactedOpenSession(session, _newPseudonymizer());
                 _recordOutcome({ domain: 'audio-input', operation: 'close-source', participantId: requesterId, requesterId, providerId: session.providerId, sourceId: session.sourceId, logicalSourceKey: session.logicalSourceKey, openSessionId: session.openSessionId, outcome: providerResult.outcome, status: session.state, reason: providerResult.reason });
                 _touch();
-                return providerResult.outcome === 'failed' ? _failed(providerResult.reason || 'Input close failed', summary) : _degraded(providerResult.reason || `Input close returned ${providerResult.outcome}`, summary);
+                if (providerResult.outcome === 'failed') return _failed(providerResult.reason || 'Input close failed', summary);
+                // Preserve the provider's exact non-handled outcome instead of collapsing it to degraded.
+                return { outcome: providerResult.outcome, reason: providerResult.reason || `Input close returned ${providerResult.outcome}`, payload: summary };
             }
             session.state = 'closed';
             session.closedAt = _now();
