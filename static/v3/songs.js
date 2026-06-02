@@ -78,7 +78,9 @@
 
     function songCard(song) {
         const fav = song.favorite;
-        const tuning = song.tuning_name ? '<span class="absolute top-2 left-2 bg-fb-mid text-black text-[10px] font-bold px-1.5 py-0.5 rounded-sm">' + esc(song.tuning_name) + '</span>' : '';
+        // In select mode the checkbox occupies top-2 left-2, so shift the
+        // tuning chip right (left-9) to avoid overlapping it.
+        const tuning = song.tuning_name ? '<span class="absolute top-2 ' + (state.selectMode ? 'left-9' : 'left-2') + ' bg-fb-mid text-black text-[10px] font-bold px-1.5 py-0.5 rounded-sm">' + esc(song.tuning_name) + '</span>' : '';
         // Display-only (pointer-events-none) so a click falls through to the
         // card's data-v3-play handler, which owns the toggle — avoids double-toggle.
         const checkbox = state.selectMode
