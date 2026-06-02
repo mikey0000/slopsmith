@@ -682,6 +682,14 @@ class MetadataDB:
         ).fetchall()
         return [dict(zip(self._STATS_COLS, r)) for r in rows]
 
+    def best_accuracy_map(self) -> dict:
+        """{filename: best_accuracy} across all arrangements, for batch-badging
+        the library grid in one request. Only songs with a recorded best."""
+        rows = self.conn.execute(
+            "SELECT filename, MAX(best_accuracy) FROM song_stats GROUP BY filename"
+        ).fetchall()
+        return {r[0]: r[1] for r in rows if r[1] and r[1] > 0}
+
     # ── Playlists ─────────────────────────────────────────────────────────--
     SAVED_KEY = "saved_for_later"
 
@@ -3538,6 +3546,13 @@ def api_recent_stats(limit: int = 12):
             "art_url": f"/api/song/{quote(r['filename'])}/art",
         })
     return out
+
+
+@app.get("/api/stats/best")
+def api_stats_best():
+    """{filename: best_accuracy} for all songs with a recorded best — one call
+    to badge the library grid (defined before the {filename} catch-all)."""
+    return meta_db.best_accuracy_map()
 
 
 @app.get("/api/stats/{filename:path}")

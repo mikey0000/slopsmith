@@ -20,7 +20,7 @@
         { key: 'plugins',   screen: 'v3-plugins',   label: 'Plugins',         group: 'HOME',    icon: 'plug' },
         { key: 'settings',  screen: 'settings',     label: 'Settings',        group: 'HOME',    icon: 'gear' },
         { key: 'playlists', screen: 'v3-playlists', label: 'Playlists',       group: 'LIBRARY', icon: 'list' },
-        { key: 'songs',     screen: 'home',         label: 'Songs',           group: 'LIBRARY', icon: 'disc' },
+        { key: 'songs',     screen: 'v3-songs',     label: 'Songs',           group: 'LIBRARY', icon: 'disc' },
         { key: 'favorites', screen: 'favorites',    label: 'Favorites',       group: 'LIBRARY', icon: 'star' },
         { key: 'saved',     screen: 'v3-saved',     label: 'Saved for Later', group: 'LIBRARY', icon: 'bookmark' },
         // Not in the sidebar groups, but routable (profile badge → here).
@@ -162,18 +162,18 @@
         const burger = document.getElementById('v3-hamburger');
         if (burger) burger.addEventListener('click', toggleMobileSidebar);
 
-        // Best-effort search → reuse the legacy library filter (prompt 21 owns
-        // the real wiring); degrade silently if those globals aren't ready.
+        // Search drives the native Songs screen (prompt 21). Debounced so we
+        // don't refetch on every keystroke. Degrades silently if v3Songs isn't
+        // loaded yet.
         const search = document.getElementById('v3-search');
         if (search) {
+            let t = 0;
             search.addEventListener('input', () => {
-                const legacy = document.getElementById('lib-filter');
-                if (legacy) { legacy.value = search.value; }
-                if (typeof window.filterLibrary === 'function') {
-                    try { window.filterLibrary(); } catch (e) { /* not ready */ }
-                }
+                if (t) clearTimeout(t);
+                t = setTimeout(() => {
+                    if (window.v3Songs && typeof window.v3Songs.search === 'function') window.v3Songs.search(search.value);
+                }, 250);
             });
-            search.addEventListener('focus', () => go('home'));
         }
     }
 
