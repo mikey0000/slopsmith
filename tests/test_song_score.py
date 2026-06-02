@@ -21,6 +21,9 @@ def test_accuracy(hits, misses, acc):
     (10, 0, 1000),     # round(10*100*1.0)
     (3, 1, 225),       # round(3*100*0.75)
     (9, 1, 810),       # round(9*100*0.9)
+    # .5 boundary: 3*100*(3/8) = 112.5 → JS Math.round → 113 (half away from
+    # zero), NOT Python banker's-rounding's 112. Guards against client drift.
+    (3, 5, 113),
 ])
 def test_score(hits, misses, expected):
     assert score(hits, misses) == expected

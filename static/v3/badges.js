@@ -52,12 +52,22 @@
     }
 
     async function saveSettings(patch) {
-        Object.assign(settings, patch);
+        // Only adopt the patch once the server accepts it. /api/settings returns
+        // {error: ...} with HTTP 200 on a validation failure, so a rejected
+        // patch must NOT mutate local state, emit instrument:changed, or push to
+        // the tuner — otherwise the UI/tuner desync from the persisted config.
+        let accepted = false;
         try {
-            await fetch('/api/settings', {
+            const r = await fetch('/api/settings', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
             });
-        } catch (e) { /* non-fatal */ }
+            if (r.ok) {
+                const body = await r.json().catch(() => ({}));
+                accepted = !(body && body.error);
+            }
+        } catch (e) { /* non-fatal — leave settings unchanged */ }
+        if (!accepted) return;
+        Object.assign(settings, patch);
         if (sm && sm.emit) sm.emit('instrument:changed', {
             instrument: settings.instrument, stringCount: settings.string_count, tuning: settings.tuning,
         });

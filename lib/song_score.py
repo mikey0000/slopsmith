@@ -23,9 +23,13 @@ def accuracy(hits: int, misses: int) -> float:
 
 
 def score(hits: int, misses: int) -> int:
-    """Deterministic, monotonic-in-accuracy integer score."""
+    """Deterministic, monotonic-in-accuracy integer score.
+
+    Rounds half-AWAY-from-zero to match the frontend recorder's JS
+    Math.round() (e.g. hits=3, misses=5 → 112.5 → 113), not Python's
+    banker's rounding which would give 112 and disagree with the client."""
     hits = max(0, int(hits or 0))
-    return int(round(hits * 100 * accuracy(hits, misses)))
+    return int(math.floor(hits * 100 * accuracy(hits, misses) + 0.5))
 
 
 def merge_stats(existing: dict | None, session: dict) -> dict:
