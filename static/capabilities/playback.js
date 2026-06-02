@@ -14,6 +14,11 @@
     const MAX_STOPPED_SESSIONS = 5;
     const MAX_STOPPED_SESSION_ITEMS = 20;
     const MAX_BRIDGES = 50;
+    // Generic redaction backstop for arbitrary nested arrays. Kept >= the
+    // accounted history caps above so _safeValue never silently re-trims an
+    // already-bounded history array (which would make redaction.droppedCounts
+    // under-report); it only bounds otherwise-unbounded arrays (e.g. participants).
+    const MAX_SAFE_ARRAY = 50;
     const MAX_REASON = 240;
     const MAX_SNAPSHOT_BYTES = 64 * 1024;
     const ACTIVE_STATES = new Set(['loading', 'ready', 'playing', 'paused', 'seeking', 'degraded']);
@@ -154,10 +159,11 @@
         if (typeof value === 'string') return _boundedReason(value);
         if (value == null || typeof value === 'number' || typeof value === 'boolean') return value;
         if (depth > 6) return '[truncated]';
-        // Keep the most recent 30 (slice(-30)) — these are bounded history
-        // arrays (recent outcomes/events), so dropping the oldest is correct;
-        // slice(0, 30) would discard the latest activity.
-        if (Array.isArray(value)) return value.slice(-30).map(item => _safeValue(item, depth + 1, exportMode));
+        // Keep the most recent items as a backstop for unbounded arrays. The
+        // cap is >= the explicit history caps, so accounted history (already
+        // bounded + budget-trimmed with droppedCounts) passes through untouched;
+        // slice(-N) keeps the latest activity rather than the oldest.
+        if (Array.isArray(value)) return value.slice(-MAX_SAFE_ARRAY).map(item => _safeValue(item, depth + 1, exportMode));
         if (typeof value === 'object') {
             const out = {};
             for (const [key, item] of Object.entries(value).slice(0, 40)) {
