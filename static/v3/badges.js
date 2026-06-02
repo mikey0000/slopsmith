@@ -41,11 +41,20 @@
             const r = await fetch('/api/settings');
             if (r.ok) {
                 const s = await r.json();
+                // Clamp persisted values to valid ranges — config.json could
+                // hold out-of-range data (hand-edited or from an import), and the
+                // badge/tuner must render consistent state, not a bad number.
+                const instrument = s.instrument === 'bass' ? 'bass' : 'guitar';
+                const counts = STRING_COUNTS[instrument];
+                const sc = Number(s.string_count);
+                const tunings = TUNINGS[instrument];
+                let ref = Number(s.reference_pitch);
+                if (!Number.isFinite(ref)) ref = 440;
                 settings = {
-                    instrument: s.instrument === 'bass' ? 'bass' : 'guitar',
-                    string_count: Number(s.string_count) || (s.instrument === 'bass' ? 4 : 6),
-                    tuning: typeof s.tuning === 'string' && s.tuning ? s.tuning : 'E Standard',
-                    reference_pitch: Number(s.reference_pitch) || 440,
+                    instrument: instrument,
+                    string_count: counts.includes(sc) ? sc : counts[0],
+                    tuning: (typeof s.tuning === 'string' && tunings.includes(s.tuning)) ? s.tuning : tunings[0],
+                    reference_pitch: Math.min(450, Math.max(430, ref)),
                 };
             }
         } catch (e) { /* settings endpoint always present */ }

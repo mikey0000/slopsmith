@@ -75,6 +75,10 @@
                 e.preventDefault();
                 const order = Array.from(listEl.querySelectorAll('li[data-fn]')).map((x) => x.getAttribute('data-fn'));
                 await jsend('POST', '/api/playlists/' + pid + '/reorder', { order });
+                // Re-sync from the server: if /reorder was rejected (concurrent
+                // change) or the request failed, the optimistic DOM order would
+                // otherwise diverge from what was actually persisted.
+                onChange();
             });
         });
     }
