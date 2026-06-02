@@ -820,16 +820,30 @@ class MetadataDB:
         return True
 
     def toggle_saved(self, filename: str) -> bool:
-        """Add/remove a song on the Saved-for-Later playlist. Returns new state."""
+        """Add/remove a song on the Saved-for-Later playlist. Returns new state.
+        The presence check and the add/remove run under one lock so two
+        concurrent toggles of the same song can't both take the add path (or
+        both remove) and leave an inconsistent saved state."""
         pid = self.saved_playlist_id()
-        present = self.conn.execute(
-            "SELECT 1 FROM playlist_songs WHERE playlist_id = ? AND filename = ?", (pid, filename)
-        ).fetchone() is not None
-        if present:
-            self.remove_playlist_song(pid, filename)
-            return False
-        self.add_playlist_song(pid, filename)
-        return True
+        with self._lock:
+            present = self.conn.execute(
+                "SELECT 1 FROM playlist_songs WHERE playlist_id = ? AND filename = ?", (pid, filename)
+            ).fetchone() is not None
+            if present:
+                self.conn.execute(
+                    "DELETE FROM playlist_songs WHERE playlist_id = ? AND filename = ?", (pid, filename))
+                new_state = False
+            else:
+                nxt = self.conn.execute(
+                    "SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_songs WHERE playlist_id = ?", (pid,)
+                ).fetchone()[0]
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO playlist_songs (playlist_id, filename, position) VALUES (?, ?, ?)",
+                    (pid, filename, nxt))
+                new_state = True
+            self.conn.execute("UPDATE playlists SET updated_at = datetime('now') WHERE id = ?", (pid,))
+            self.conn.commit()
+        return new_state
 
     def continue_session(self) -> dict | None:
         """Most-recently-played song (from song_stats) + metadata, for the
@@ -3495,12 +3509,17 @@ def api_award_xp(data: dict):
     """Award XP into the unified store. Body: {source, amount}. Returns the
     new progress payload. The single XP authority — song-play, minigames, and
     tutorials all feed this (no second curve)."""
+    raw = data.get("amount", 0)
+    if isinstance(raw, bool):   # bool is an int subclass — reject True/False
+        return JSONResponse({"error": "amount must be an integer"}, status_code=400)
     try:
-        amount = int(data.get("amount", 0))
+        amount = int(raw)
     except (TypeError, ValueError):
         return JSONResponse({"error": "amount must be an integer"}, status_code=400)
-    if amount < 0:
-        return JSONResponse({"error": "amount must be >= 0"}, status_code=400)
+    # Upper-bound it: an unbounded value overflows SQLite's 64-bit INTEGER on
+    # bind (→ 500) and no real run awards anywhere near this.
+    if not (0 <= amount <= 10_000_000):
+        return JSONResponse({"error": "amount must be between 0 and 10,000,000"}, status_code=400)
     meta_db.award_xp(amount)
     return meta_db.get_progress()
 
@@ -3524,6 +3543,11 @@ def api_record_stats(data: dict):
     accuracy = data.get("accuracy")
     last_pos = data.get("lastPlayPosition", data.get("last_position"))
 
+    # A scored session needs BOTH score and accuracy. Exactly one provided is
+    # ambiguous — don't silently fall through to the position-only branch.
+    if (score is None) != (accuracy is None):
+        return JSONResponse({"error": "score and accuracy must be provided together"}, status_code=400)
+
     if score is not None and accuracy is not None:
         # Reject NaN/Inf too: round(inf) raises OverflowError (→ 500), and a
         # stored Inf/NaN later breaks JSON serialization of /api/stats reads.
@@ -3535,6 +3559,19 @@ def api_record_stats(data: dict):
             score = int(round(score))
         except (TypeError, ValueError, OverflowError):
             return JSONResponse({"error": "score/accuracy must be finite numbers"}, status_code=400)
+        # A huge-but-finite score passes isfinite() yet overflows SQLite's
+        # 64-bit INTEGER on bind (→ 500). Bound it to the int64 range.
+        if not (0 <= score < 2**63):
+            return JSONResponse({"error": "score out of range"}, status_code=400)
+        # Validate the optional resume position in this branch too (the
+        # position-only branch below already rejects non-finite).
+        if last_pos is not None:
+            try:
+                last_pos = float(last_pos)
+                if not math.isfinite(last_pos):
+                    raise ValueError("non-finite")
+            except (TypeError, ValueError, OverflowError):
+                return JSONResponse({"error": "lastPlayPosition must be a finite number"}, status_code=400)
         row = meta_db.record_session(filename, arrangement, score=score,
                                      accuracy=accuracy, last_position=last_pos)
         # Unified XP + streak side-effects — never let these drop the stat write.
@@ -3667,12 +3704,22 @@ def api_remove_playlist_song(pid: int, filename: str):
 
 @app.post("/api/playlists/{pid}/reorder")
 def api_reorder_playlist(pid: int, data: dict):
-    if meta_db.get_playlist(pid) is None:
+    pl = meta_db.get_playlist(pid)
+    if pl is None:
         return JSONResponse({"error": "not found"}, status_code=404)
     order = data.get("order")
-    if not isinstance(order, list):
+    if not isinstance(order, list) or not all(isinstance(f, str) for f in order):
         return JSONResponse({"error": "order must be a list of filenames"}, status_code=400)
-    meta_db.reorder_playlist(pid, [str(f) for f in order])
+    # Require an exact permutation of the playlist's current songs: a list with
+    # duplicates, omissions, or extras would otherwise produce duplicate
+    # positions / a partial reorder while still returning 200.
+    current = [s["filename"] for s in pl["songs"]]
+    if len(order) != len(current) or sorted(order) != sorted(current):
+        return JSONResponse(
+            {"error": "order must be a permutation of the playlist's current songs"},
+            status_code=400,
+        )
+    meta_db.reorder_playlist(pid, order)
     return meta_db.get_playlist(pid)
 
 

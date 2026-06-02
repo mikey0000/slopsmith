@@ -143,3 +143,35 @@ def test_position_touch_surfaces_in_recent_and_continue(client):
     cont = client.get("/api/session/continue").json()
     assert cont and cont["filename"] == "resume.psarc"
     assert cont["arrangement"] == 2 and cont["last_position"] == pytest.approx(42.0)
+
+
+def test_stats_requires_score_and_accuracy_together(client):
+    # Exactly one of score/accuracy (with or without a position) is ambiguous.
+    assert client.post("/api/stats", json={"filename": "x.psarc", "score": 100}).status_code == 400
+    assert client.post("/api/stats", json={"filename": "x.psarc", "accuracy": 0.5,
+                                           "lastPlayPosition": 10.0}).status_code == 400
+
+
+def test_stats_rejects_out_of_range_score(client):
+    # A huge but finite score passes isfinite() yet overflows SQLite INTEGER.
+    r = client.post("/api/stats", json={"filename": "big.psarc", "score": 1e308, "accuracy": 0.5})
+    assert r.status_code == 400
+    assert client.get("/api/stats/big.psarc").json()["plays"] == 0
+
+
+def test_xp_award_rejects_bool_and_overflow(client):
+    assert client.post("/api/xp/award", json={"amount": True}).status_code == 400
+    assert client.post("/api/xp/award", json={"amount": 10**30}).status_code == 400
+    assert client.post("/api/xp/award", json={"amount": 50}).status_code == 200
+
+
+def test_reorder_rejects_non_permutation(client):
+    pid = client.post("/api/playlists", json={"name": "P"}).json()["id"]
+    client.post(f"/api/playlists/{pid}/songs", json={"filename": "a.psarc"})
+    client.post(f"/api/playlists/{pid}/songs", json={"filename": "b.psarc"})
+    # Extra / missing / duplicate entries are all rejected.
+    assert client.post(f"/api/playlists/{pid}/reorder", json={"order": ["a.psarc"]}).status_code == 400
+    assert client.post(f"/api/playlists/{pid}/reorder",
+                       json={"order": ["a.psarc", "a.psarc"]}).status_code == 400
+    assert client.post(f"/api/playlists/{pid}/reorder",
+                       json={"order": ["b.psarc", "a.psarc"]}).status_code == 200

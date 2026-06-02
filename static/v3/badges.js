@@ -141,8 +141,16 @@
 
         const toggle = host.querySelector('[data-inst-toggle]');
         const menu = host.querySelector('[data-inst-menu]');
-        toggle.addEventListener('click', (e) => { e.stopPropagation(); menu.classList.toggle('hidden'); });
-        document.addEventListener('click', () => menu.classList.add('hidden'), { once: true });
+        // Register the outside-click closer only when the menu OPENS. Doing it
+        // at render time meant the first unrelated document click consumed the
+        // {once} listener while the menu was still hidden, so later opens
+        // wouldn't close on an outside click.
+        toggle.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const opening = menu.classList.contains('hidden');
+            menu.classList.toggle('hidden');
+            if (opening) document.addEventListener('click', () => menu.classList.add('hidden'), { once: true });
+        });
         menu.addEventListener('click', (e) => e.stopPropagation());
         const keepOpen = () => document.getElementById('v3-badge-instrument').querySelector('[data-inst-menu]').classList.remove('hidden');
         menu.querySelectorAll('[data-pill="inst"]').forEach((b) => b.addEventListener('click', async () => {

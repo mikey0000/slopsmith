@@ -44,7 +44,10 @@
         listEl.querySelectorAll('li[data-fn]').forEach((li) => {
             const fn = li.getAttribute('data-fn');
             li.querySelector('[data-v3-play]')?.addEventListener('click', () => {
-                if (typeof window.playSong === 'function') window.playSong(fn);
+                // playSong decodeURIComponent()s its arg for the highway WS, so
+                // pass an encoded filename (like the rest of v3) — a raw name
+                // with %/#/?/ in it would otherwise misroute or throw.
+                if (typeof window.playSong === 'function') window.playSong(encodeURIComponent(fn));
             });
             li.querySelector('[data-remove]')?.addEventListener('click', async () => {
                 await fetch('/api/playlists/' + pid + '/songs/' + encodeURIComponent(fn), { method: 'DELETE' });
