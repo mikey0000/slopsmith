@@ -6,7 +6,8 @@
  * actions flow through one pipeline (the Songs grid renders whatever is
  * registered). These call the legacy globals (openEditModal / retuneSong)
  * exposed by app.js in the v3 shell — detection/playback stay on documented
- * globals (design/05). Idempotent (re-running replaces the registration).
+ * globals (design/05). Re-running is a no-op: libraryCardActions.register()
+ * rejects duplicate ids, so the first registration stands.
  */
 (function () {
     'use strict';

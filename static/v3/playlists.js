@@ -14,13 +14,18 @@
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
         { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-    async function jget(u) { const r = await fetch(u); return r.ok ? r.json() : null; }
+    // Return null (don't throw) on a network/connection failure so a fetch
+    // rejection can't abort rendering — matches the "degrades gracefully"
+    // contract and the other v3 modules' jget/jsend.
+    async function jget(u) { try { const r = await fetch(u); return r.ok ? r.json() : null; } catch (e) { return null; } }
     async function jsend(method, u, body) {
-        const r = await fetch(u, {
-            method, headers: { 'Content-Type': 'application/json' },
-            body: body == null ? undefined : JSON.stringify(body),
-        });
-        return r.ok ? r.json() : null;
+        try {
+            const r = await fetch(u, {
+                method, headers: { 'Content-Type': 'application/json' },
+                body: body == null ? undefined : JSON.stringify(body),
+            });
+            return r.ok ? r.json() : null;
+        } catch (e) { return null; }
     }
 
     function songRow(s, opts) {

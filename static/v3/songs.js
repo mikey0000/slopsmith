@@ -106,7 +106,10 @@
     function openCardMenu(cardEl, song, anchorBtn) {
         document.querySelectorAll('.v3-card-menu').forEach((m) => m.remove());
         const reg = sm && sm.libraryCardActions;
-        const items = reg ? reg.list(song) : [];
+        // Only show actions intended for the overflow menu — actions placed
+        // 'inline'/'overlay' shouldn't appear here. Undefined placement
+        // defaults to the menu.
+        const items = (reg ? reg.list(song) : []).filter((a) => !a.placement || a.placement === 'menu');
         const menu = document.createElement('div');
         menu.className = 'v3-card-menu absolute top-10 right-2 z-30 min-w-[10rem] bg-fb-card border border-fb-border/60 rounded-lg shadow-xl py-1 text-sm';
         const rows = [
