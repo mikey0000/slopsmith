@@ -153,10 +153,9 @@
         }
 
         root.innerHTML =
-            '<div class="max-w-7xl mx-auto p-6 md:p-8">' +
-            // Welcome
-            '<h2 class="text-3xl font-bold text-fb-text">Welcome back, ' + esc(name) + '!</h2>' +
-            (ver ? '<p class="text-sm text-fb-textDim mt-1">Have you read the latest changes in the ' +
+            '<div class="max-w-7xl mx-auto px-6 md:px-8 pb-8">' +
+            // (Title "Welcome back, {name}!" lives in the topbar header row.)
+            (ver ? '<p class="text-sm text-fb-textDim">Have you read the latest changes in the ' +
                 '<a href="' + esc(changelogUrl) + '" target="_blank" rel="noopener" class="text-fb-primary hover:text-fb-primaryHi">Patch Notes for ' + esc(ver) + '</a>?</p>' : '') +
             // Featured grid: hero + continue
             '<div class="grid lg:grid-cols-3 gap-6 mt-6">' +

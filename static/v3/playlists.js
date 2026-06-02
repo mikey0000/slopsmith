@@ -77,9 +77,8 @@
         if (!root) return;
         const lists = (await jget('/api/playlists')) || [];
         root.innerHTML =
-            '<div class="max-w-5xl mx-auto p-6 md:p-8">' +
-            '<div class="flex items-center justify-between mb-6">' +
-            '<h2 class="text-3xl font-bold text-fb-text">Playlists</h2>' +
+            '<div class="max-w-5xl mx-auto px-6 md:px-8 pb-8">' +
+            '<div class="flex items-center justify-end mb-6">' +
             '<button id="v3-pl-new" class="bg-fb-primary hover:bg-fb-primaryHi text-white px-4 py-2 rounded-md text-sm font-medium shadow-lg shadow-fb-primary/20">New playlist</button>' +
             '</div>' +
             (lists.length
@@ -146,8 +145,7 @@
         const saved = lists.find((p) => p.system_key === 'saved_for_later');
         const pl = saved ? await jget('/api/playlists/' + saved.id) : null;
         root.innerHTML =
-            '<div class="max-w-3xl mx-auto p-6 md:p-8">' +
-            '<h2 class="text-3xl font-bold text-fb-text mb-6">Saved for Later</h2>' +
+            '<div class="max-w-3xl mx-auto px-6 md:px-8 pb-8">' +
             (pl && pl.songs.length
                 ? '<ul id="v3-saved-songs" class="space-y-1">' + pl.songs.map((s) => songRow(s, {})).join('') + '</ul>'
                 : '<p class="text-fb-textDim">Nothing saved yet. Use “Save for later” on a song to add it here.</p>') +

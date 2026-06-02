@@ -82,9 +82,9 @@
         const inspectorPresent = plugins.some((p) => p.id === 'capability_inspector');
 
         root.innerHTML =
-            '<div class="max-w-7xl mx-auto p-6 md:p-8">' +
+            '<div class="max-w-7xl mx-auto px-6 md:px-8 pb-8">' +
             '<div class="flex items-center justify-between gap-3 mb-6 flex-wrap">' +
-            '<h2 class="text-3xl font-bold text-fb-text">Plugins <span class="text-base font-medium text-fb-good">' + active + ' active</span></h2>' +
+            '<span class="text-lg font-medium text-fb-good">' + active + ' active</span>' +
             (inspectorPresent
                 ? '<button id="v3-open-inspector" class="text-sm bg-fb-card/60 hover:bg-fb-card border border-fb-border/50 text-fb-text px-3 py-1.5 rounded-md">Capability Inspector →</button>'
                 : '') +

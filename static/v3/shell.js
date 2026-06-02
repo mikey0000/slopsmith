@@ -52,6 +52,23 @@
 
     const byKey = (k) => NAV.find((n) => n.key === k);
     const byScreen = (s) => NAV.find((n) => n.screen === s);
+    const currentScreenId = () => (document.querySelector('.screen.active') || {}).id || 'v3-home';
+
+    // The topbar IS each page's header row, so its title mirrors the screen.
+    function titleFor(screenId) {
+        if (screenId === 'v3-home') {
+            const p = (window.v3Profile && window.v3Profile.get && window.v3Profile.get()) || null;
+            return 'Welcome back, ' + ((p && p.display_name) || 'there') + '!';
+        }
+        const entry = byScreen(screenId);
+        if (entry) return entry.label;
+        if (screenId && screenId.indexOf('plugin-') === 0) return 'Plugins';
+        return '';
+    }
+    function setTopbarTitle(text) {
+        const el = document.getElementById('v3-topbar-title');
+        if (el) el.textContent = text || '';   // textContent → no escaping needed
+    }
 
     // ── Active-state sync ───────────────────────────────────────────────────
     function syncActive(screenId) {
@@ -62,13 +79,7 @@
             el.classList.toggle('text-fb-text', on);
             el.classList.toggle('text-fb-textDim', !on);
         });
-        document.querySelectorAll('[data-v3-top]').forEach((el) => {
-            const on = entry && el.getAttribute('data-v3-top') === entry.key;
-            el.classList.toggle('border-fb-primary', on);
-            el.classList.toggle('text-fb-text', on);
-            el.classList.toggle('border-transparent', !on);
-            el.classList.toggle('text-fb-textDim', !on);
-        });
+        setTopbarTitle(titleFor(screenId));
         // NOTE: we deliberately do NOT reflect the screen into location.hash on
         // every navigation. app.js's audio 'error' handler suppresses empty-src
         // errors only when `audio.src === window.location.href`; a `#/...`
@@ -125,22 +136,16 @@
     function renderTopbar() {
         const bar = document.getElementById('v3-topbar');
         if (!bar) return;
-        bar.className = 'sticky top-0 z-20 flex items-center gap-4 px-4 md:px-6 py-3 ' +
-            'border-b border-fb-border/50 bg-fb-bg/80 backdrop-blur';
-        const topNav = TOPBAR_KEYS.map((k) => {
-            const e = byKey(k);
-            return '<a href="#/' + e.key + '" data-v3-top="' + e.key + '" ' +
-                'class="px-1 py-1 text-sm border-b-2 border-transparent text-fb-textDim ' +
-                'hover:text-fb-text transition-colors">' + e.label + '</a>';
-        }).join('');
+        bar.className = 'sticky top-0 z-20 flex items-center gap-4 px-4 md:px-8 pt-6 pb-4 bg-fb-sidebar/80 backdrop-blur';
         bar.innerHTML =
             // Hamburger (mobile only)
-            '<button id="v3-hamburger" class="md:hidden text-fb-textDim hover:text-fb-text" aria-label="Menu">' +
+            '<button id="v3-hamburger" class="md:hidden text-fb-textDim hover:text-fb-text shrink-0" aria-label="Menu">' +
             '<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg></button>' +
-            // Secondary text nav
-            '<nav class="hidden md:flex items-center gap-6" aria-label="Secondary">' + topNav + '</nav>' +
-            // Search (wired to the library filter in prompt 21)
-            '<div class="flex-1 max-w-md mx-auto relative">' +
+            // Page title — this row IS each page's header, so the badge cluster
+            // (search/Support/tuner/instrument/profile) sits on the same line.
+            '<h1 id="v3-topbar-title" class="text-2xl md:text-3xl font-bold text-fb-text truncate min-w-0"></h1>' +
+            // Search
+            '<div class="flex-1 max-w-md ml-auto relative">' +
             '<svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-fb-textDim" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="M21 21l-4-4"/></svg>' +
             '<input id="v3-search" type="search" placeholder="Search songs…" ' +
             'class="w-full bg-gray-800/50 border border-gray-700 rounded-md pl-10 pr-4 py-2 text-sm ' +
@@ -157,14 +162,9 @@
             '<span id="v3-badge-profile" class="contents"></span>' +
             '</div>';
 
-        bar.querySelectorAll('a[data-v3-top]').forEach((a) => {
-            a.addEventListener('click', (e) => {
-                e.preventDefault();
-                go(byKey(a.getAttribute('data-v3-top')).screen);
-            });
-        });
         const burger = document.getElementById('v3-hamburger');
         if (burger) burger.addEventListener('click', toggleMobileSidebar);
+        setTopbarTitle(titleFor(currentScreenId()));
 
         // Search drives the native Songs screen (prompt 21). Debounced so we
         // don't refetch on every keystroke. Degrades silently if v3Songs isn't
@@ -302,6 +302,14 @@
         } else {
             go(target);
         }
+
+        // The "Welcome back, {name}!" title needs the profile, which loads
+        // async — refresh once it's in (and whenever it changes).
+        function refreshHomeTitle() { if (currentScreenId() === 'v3-home') setTopbarTitle(titleFor('v3-home')); }
+        if (window.slopsmith && typeof window.slopsmith.on === 'function') {
+            window.slopsmith.on('v3:profile-updated', refreshHomeTitle);
+        }
+        setTimeout(refreshHomeTitle, 700);
     }
 
     if (document.readyState === 'loading') {

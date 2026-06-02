@@ -407,9 +407,9 @@
         const ctrl = btnCtrl;
 
         root.innerHTML =
-            '<div class="max-w-7xl mx-auto p-6 md:p-8">' +
+            '<div class="max-w-7xl mx-auto px-6 md:px-8 pb-8">' +
             '<div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">' +
-            '<div><h2 class="text-3xl font-bold text-fb-text">Songs</h2><p class="text-fb-textDim text-sm mt-1" id="v3-songs-count"></p></div>' +
+            '<div><p class="text-fb-textDim text-sm" id="v3-songs-count"></p></div>' +
             '<div class="flex flex-wrap gap-2">' +
             (providers.length > 1 ? '<select id="v3-songs-provider" class="' + ctrl + '">' + provOpts + '</select>' : '') +
             '<div class="flex rounded-md overflow-hidden border border-gray-700"><button id="v3-songs-grid-btn" class="px-3 py-2 text-sm">▦</button><button id="v3-songs-tree-btn" class="px-3 py-2 text-sm">≣</button></div>' +
