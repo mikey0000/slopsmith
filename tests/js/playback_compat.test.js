@@ -78,6 +78,7 @@ test('legacy song events update playback state without exposing raw filenames', 
 
     assert.equal(playback.state.state, 'playing');
     assert.equal(playback.state.media.currentTime, 12);
+    assert.match(playback.state.target.settingsKey, /^settings-v1-[a-z0-9]{7}$/);
     assert.ok(playback.bridges.some(bridge => bridge.bridgeId === 'playback.song-events'));
     assert.doesNotMatch(encoded, /Secret Folder/);
     assert.doesNotMatch(encoded, /Artist - Song_p\.psarc/);

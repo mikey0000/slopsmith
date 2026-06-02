@@ -170,6 +170,19 @@
         return source.targetId || source.songKey || source.id || source.filename || source.url || source.title || source.name || currentSession.target?.targetId || 'unknown';
     }
 
+    function _settingsSeed(target) {
+        const source = _plainObject(target);
+        return source.songKey || source.libraryKey || source.id || source.filename || source.url || source.title || source.name || source.settingsKey || source.localSettingsKey || source.playbackSettingsKey || currentSession.target?.settingsKey || currentSession.target?.targetId || 'unknown';
+    }
+
+    function _settingsKey(target) {
+        const source = _plainObject(target);
+        const explicit = _string(source.settingsKey || source.localSettingsKey || source.playbackSettingsKey);
+        if (/^settings-v1-[a-z0-9]{7}$/.test(explicit)) return explicit;
+        const sourceKind = _boundedReason(source.sourceKind || source.source || source.format || 'unknown').slice(0, 40) || 'unknown';
+        return `settings-v1-${_hash(`${sourceKind}:${_settingsSeed(source)}`).padStart(7, '0').slice(-7)}`;
+    }
+
     function _normalizeArrangement(source) {
         const raw = source.arrangementRef || source.arrangementId || source.arrangementIndex || source.arrangement_index || source.arrangement;
         if (raw == null || raw === '') return '';
@@ -183,6 +196,7 @@
         const arrangementRef = _normalizeArrangement(source) || _normalizeArrangement(options);
         const normalized = {
             targetId: source.targetId && /^target-[A-Za-z0-9_.:-]+$/.test(String(source.targetId)) ? String(source.targetId).slice(0, 96) : `target-${_hash(`${seed}:${arrangementRef}`)}`,
+            settingsKey: _settingsKey(source),
             sourceKind: _boundedReason(source.sourceKind || source.source || source.format || 'unknown').slice(0, 40) || 'unknown',
             arrangementRef: arrangementRef || null,
             format: _boundedReason(source.format || source.sourceKind || 'unknown').slice(0, 40) || 'unknown',
@@ -401,6 +415,7 @@
         if (!target) return null;
         const out = {
             targetId: target.targetId,
+            settingsKey: target.settingsKey,
             sourceKind: target.sourceKind,
             arrangementRef: target.arrangementRef,
             format: target.format,

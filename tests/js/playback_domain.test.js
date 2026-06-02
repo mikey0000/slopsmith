@@ -50,6 +50,38 @@ test('start requires a target and explicit user authorization for fresh audible 
     const state = diagnosticsSnapshot(window).state;
     assert.equal(state.state, 'ready');
     assert.equal(state.target.targetId.startsWith('target-'), true);
+    assert.match(state.target.settingsKey, /^settings-v1-[a-z0-9]{7}$/);
+    assert.equal(events[0].payload.target.settingsKey, state.target.settingsKey);
+});
+
+test('settings key is stable across arrangements while target id remains arrangement scoped', async () => {
+    const window = loadPlayback();
+    window.slopsmith.playback.registerTransportAdapter(makeAdapter());
+    const base = makeTarget({ filename: '/Users/example/DLC/Artist - Song_p.psarc', arrangement: 'Lead', arrangementIndex: 0 });
+
+    await dispatch(window, 'start', { requesterId: 'core.player.controls', authorization: 'user-action', target: base });
+    const leadTarget = diagnosticsSnapshot(window).state.target;
+    await dispatch(window, 'start', { requesterId: 'core.player.controls', authorization: 'user-action', target: { ...base, arrangement: 'Bass', arrangementIndex: 1 } });
+    const bassTarget = diagnosticsSnapshot(window).state.target;
+
+    assert.match(leadTarget.settingsKey, /^settings-v1-[a-z0-9]{7}$/);
+    assert.equal(bassTarget.settingsKey, leadTarget.settingsKey);
+    assert.notEqual(bassTarget.targetId, leadTarget.targetId);
+});
+
+test('unsafe caller-supplied settings keys are hashed before exposure', async () => {
+    const window = loadPlayback();
+    window.slopsmith.playback.registerTransportAdapter(makeAdapter());
+
+    await dispatch(window, 'start', {
+        requesterId: 'core.player.controls',
+        authorization: 'user-action',
+        target: makeTarget({ settingsKey: 'settings-private-song-name' }),
+    });
+    const encoded = JSON.stringify(diagnosticsSnapshot(window));
+
+    assert.match(diagnosticsSnapshot(window).state.target.settingsKey, /^settings-v1-[a-z0-9]{7}$/);
+    assert.doesNotMatch(encoded, /private-song-name/);
 });
 
 test('dispatch requester owns playback command attribution', async () => {

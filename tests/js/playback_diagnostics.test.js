@@ -21,10 +21,12 @@ test('exported diagnostics pseudonymize targets while local inspector may show d
     const exportedText = JSON.stringify(exported);
 
     assert.match(exported.state.target.targetId, /^target-/);
+    assert.match(exported.state.target.settingsKey, /^settings-v1-[a-z0-9]{7}$/);
     assert.equal(exported.state.target.localDisplay, undefined);
     assert.doesNotMatch(exportedText, /Private Song/);
     assert.doesNotMatch(exportedText, /Private Artist/);
     assert.doesNotMatch(exportedText, /DLC/);
+    assert.equal(local.state.target.settingsKey, exported.state.target.settingsKey);
     assert.equal(local.state.target.localDisplay.title, 'Private Song');
     assert.equal(local.state.target.localDisplay.artist, 'Private Artist');
 });
@@ -60,6 +62,7 @@ test('diagnostics contribution is exported under playback schema', async () => {
     assert.equal(contribution.schema, 'slopsmith.playback.diagnostics.v1');
     assert.equal(contribution.domain, 'playback');
     assert.equal(contribution.exportMode, 'exported');
+    assert.match(contribution.state.target.settingsKey, /^settings-v1-[a-z0-9]{7}$/);
     assert.equal(contribution.state.target.localDisplay, undefined);
 });
 
