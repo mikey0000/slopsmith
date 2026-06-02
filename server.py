@@ -434,6 +434,25 @@ class MetadataDB:
             )
         """)
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_song_stats_recent ON song_stats(last_played_at DESC)")
+        # Playlists + the reserved "Saved for Later" system playlist. Additive.
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS playlists (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                system_key TEXT,            -- 'saved_for_later' for reserved playlists, else NULL
+                created_at TEXT,
+                updated_at TEXT
+            )
+        """)
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS playlist_songs (
+                playlist_id INTEGER NOT NULL,
+                filename TEXT NOT NULL,
+                position INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (playlist_id, filename)
+            )
+        """)
+        self.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_playlists_system_key ON playlists(system_key) WHERE system_key IS NOT NULL")
         # Ensure the singleton rows exist so reads never special-case "no row".
         self.conn.execute("INSERT OR IGNORE INTO profile (id, onboarded, created_at) VALUES (1, 0, datetime('now'))")
         self.conn.execute("INSERT OR IGNORE INTO profile_progress (id) VALUES (1)")
@@ -662,6 +681,152 @@ class MetadataDB:
             (limit,),
         ).fetchall()
         return [dict(zip(self._STATS_COLS, r)) for r in rows]
+
+    # ── Playlists ─────────────────────────────────────────────────────────--
+    SAVED_KEY = "saved_for_later"
+
+    def _playlist_count(self, pid: int) -> int:
+        return self.conn.execute(
+            "SELECT COUNT(*) FROM playlist_songs WHERE playlist_id = ?", (pid,)
+        ).fetchone()[0]
+
+    def list_playlists(self) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT id, name, system_key, created_at, updated_at FROM playlists "
+            "ORDER BY (system_key IS NULL), name COLLATE NOCASE"
+        ).fetchall()
+        return [{
+            "id": r[0], "name": r[1], "system_key": r[2],
+            "created_at": r[3], "updated_at": r[4], "count": self._playlist_count(r[0]),
+        } for r in rows]
+
+    def create_playlist(self, name: str, system_key: str | None = None) -> dict:
+        with self._lock:
+            cur = self.conn.execute(
+                "INSERT INTO playlists (name, system_key, created_at, updated_at) "
+                "VALUES (?, ?, datetime('now'), datetime('now'))",
+                (name, system_key),
+            )
+            self.conn.commit()
+            pid = cur.lastrowid
+        return self.get_playlist(pid)
+
+    def saved_playlist_id(self) -> int:
+        """Id of the reserved Saved-for-Later playlist, created on first use."""
+        row = self.conn.execute(
+            "SELECT id FROM playlists WHERE system_key = ?", (self.SAVED_KEY,)
+        ).fetchone()
+        if row:
+            return row[0]
+        return self.create_playlist("Saved for Later", self.SAVED_KEY)["id"]
+
+    def rename_playlist(self, pid: int, name: str) -> bool:
+        with self._lock:
+            cur = self.conn.execute(
+                "UPDATE playlists SET name = ?, updated_at = datetime('now') WHERE id = ?",
+                (name, pid),
+            )
+            self.conn.commit()
+            return cur.rowcount > 0
+
+    def delete_playlist(self, pid: int) -> bool:
+        """Delete a user playlist (system playlists are protected — caller checks)."""
+        with self._lock:
+            self.conn.execute("DELETE FROM playlist_songs WHERE playlist_id = ?", (pid,))
+            cur = self.conn.execute("DELETE FROM playlists WHERE id = ?", (pid,))
+            self.conn.commit()
+            return cur.rowcount > 0
+
+    def get_playlist(self, pid: int) -> dict | None:
+        head = self.conn.execute(
+            "SELECT id, name, system_key, created_at, updated_at FROM playlists WHERE id = ?", (pid,)
+        ).fetchone()
+        if not head:
+            return None
+        rows = self.conn.execute(
+            """SELECT ps.filename, ps.position, s.title, s.artist, s.tuning_name
+               FROM playlist_songs ps LEFT JOIN songs s ON s.filename = ps.filename
+               WHERE ps.playlist_id = ? ORDER BY ps.position, ps.filename""",
+            (pid,),
+        ).fetchall()
+        from urllib.parse import quote
+        songs = [{
+            "filename": r[0], "position": r[1],
+            "title": r[2] or r[0], "artist": r[3] or "", "tuning_name": r[4] or "",
+            "art_url": f"/api/song/{quote(r[0])}/art",
+        } for r in rows]
+        return {
+            "id": head[0], "name": head[1], "system_key": head[2],
+            "created_at": head[3], "updated_at": head[4], "songs": songs,
+        }
+
+    def add_playlist_song(self, pid: int, filename: str) -> bool:
+        with self._lock:
+            nxt = self.conn.execute(
+                "SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_songs WHERE playlist_id = ?", (pid,)
+            ).fetchone()[0]
+            cur = self.conn.execute(
+                "INSERT OR IGNORE INTO playlist_songs (playlist_id, filename, position) VALUES (?, ?, ?)",
+                (pid, filename, nxt),
+            )
+            self.conn.execute("UPDATE playlists SET updated_at = datetime('now') WHERE id = ?", (pid,))
+            self.conn.commit()
+            return cur.rowcount > 0
+
+    def remove_playlist_song(self, pid: int, filename: str) -> bool:
+        with self._lock:
+            cur = self.conn.execute(
+                "DELETE FROM playlist_songs WHERE playlist_id = ? AND filename = ?", (pid, filename)
+            )
+            self.conn.execute("UPDATE playlists SET updated_at = datetime('now') WHERE id = ?", (pid,))
+            self.conn.commit()
+            return cur.rowcount > 0
+
+    def reorder_playlist(self, pid: int, ordered_filenames: list[str]) -> bool:
+        with self._lock:
+            for pos, fn in enumerate(ordered_filenames):
+                self.conn.execute(
+                    "UPDATE playlist_songs SET position = ? WHERE playlist_id = ? AND filename = ?",
+                    (pos, pid, fn),
+                )
+            self.conn.execute("UPDATE playlists SET updated_at = datetime('now') WHERE id = ?", (pid,))
+            self.conn.commit()
+        return True
+
+    def toggle_saved(self, filename: str) -> bool:
+        """Add/remove a song on the Saved-for-Later playlist. Returns new state."""
+        pid = self.saved_playlist_id()
+        present = self.conn.execute(
+            "SELECT 1 FROM playlist_songs WHERE playlist_id = ? AND filename = ?", (pid, filename)
+        ).fetchone() is not None
+        if present:
+            self.remove_playlist_song(pid, filename)
+            return False
+        self.add_playlist_song(pid, filename)
+        return True
+
+    def continue_session(self) -> dict | None:
+        """Most-recently-played song (from song_stats) + metadata, for the
+        Continue-Playing card. Null when nothing has been played."""
+        row = self.conn.execute(
+            "SELECT filename, arrangement, last_position FROM song_stats "
+            "WHERE last_played_at IS NOT NULL ORDER BY last_played_at DESC LIMIT 1"
+        ).fetchone()
+        if not row:
+            return None
+        filename, arrangement, last_position = row
+        meta = self.conn.execute(
+            "SELECT title, artist, tuning_name, duration FROM songs WHERE filename = ?", (filename,)
+        ).fetchone()
+        title, artist, tuning_name, duration = meta if meta else (None, None, None, None)
+        from urllib.parse import quote
+        return {
+            "filename": filename, "arrangement": arrangement,
+            "title": title or filename, "artist": artist or "",
+            "tuning_name": tuning_name or "", "duration": duration or 0,
+            "last_position": last_position,
+            "art_url": f"/api/song/{quote(filename)}/art",
+        }
 
     def favorite_set(self) -> set[str]:
         return {r[0] for r in self.conn.execute("SELECT filename FROM favorites").fetchall()}
@@ -3378,6 +3543,99 @@ def api_recent_stats(limit: int = 12):
 @app.get("/api/stats/{filename:path}")
 def api_song_stats(filename: str):
     return meta_db.get_song_stats(filename)
+
+
+# ── Playlists / Saved for Later / Continue-Playing (fee[dB]ack v0.3.0) ────────
+
+@app.get("/api/playlists")
+def api_list_playlists():
+    return meta_db.list_playlists()
+
+
+@app.post("/api/playlists")
+def api_create_playlist(data: dict):
+    name = (data.get("name") or "").strip()
+    if not (1 <= len(name) <= 100):
+        return JSONResponse({"error": "Playlist name must be 1–100 characters."}, status_code=400)
+    return meta_db.create_playlist(name)
+
+
+@app.get("/api/playlists/{pid}")
+def api_get_playlist(pid: int):
+    pl = meta_db.get_playlist(pid)
+    if pl is None:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    return pl
+
+
+@app.patch("/api/playlists/{pid}")
+def api_rename_playlist(pid: int, data: dict):
+    pl = meta_db.get_playlist(pid)
+    if pl is None:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    if pl["system_key"]:
+        return JSONResponse({"error": "System playlists cannot be renamed."}, status_code=400)
+    name = (data.get("name") or "").strip()
+    if not (1 <= len(name) <= 100):
+        return JSONResponse({"error": "Playlist name must be 1–100 characters."}, status_code=400)
+    meta_db.rename_playlist(pid, name)
+    return meta_db.get_playlist(pid)
+
+
+@app.delete("/api/playlists/{pid}")
+def api_delete_playlist(pid: int):
+    pl = meta_db.get_playlist(pid)
+    if pl is None:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    if pl["system_key"]:
+        return JSONResponse({"error": "System playlists cannot be deleted."}, status_code=400)
+    meta_db.delete_playlist(pid)
+    return {"ok": True}
+
+
+@app.post("/api/playlists/{pid}/songs")
+def api_add_playlist_song(pid: int, data: dict):
+    if meta_db.get_playlist(pid) is None:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    filename = (data.get("filename") or "").strip()
+    if not filename:
+        return JSONResponse({"error": "filename required"}, status_code=400)
+    meta_db.add_playlist_song(pid, filename)
+    return meta_db.get_playlist(pid)
+
+
+@app.delete("/api/playlists/{pid}/songs/{filename:path}")
+def api_remove_playlist_song(pid: int, filename: str):
+    if meta_db.get_playlist(pid) is None:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    meta_db.remove_playlist_song(pid, filename)
+    return meta_db.get_playlist(pid)
+
+
+@app.post("/api/playlists/{pid}/reorder")
+def api_reorder_playlist(pid: int, data: dict):
+    if meta_db.get_playlist(pid) is None:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    order = data.get("order")
+    if not isinstance(order, list):
+        return JSONResponse({"error": "order must be a list of filenames"}, status_code=400)
+    meta_db.reorder_playlist(pid, [str(f) for f in order])
+    return meta_db.get_playlist(pid)
+
+
+@app.post("/api/saved/toggle")
+def api_toggle_saved(data: dict):
+    """Add/remove a song on the reserved Saved-for-Later playlist."""
+    filename = (data.get("filename") or "").strip()
+    if not filename:
+        return JSONResponse({"error": "filename required"}, status_code=400)
+    return {"saved": meta_db.toggle_saved(filename)}
+
+
+@app.get("/api/session/continue")
+def api_session_continue():
+    """The Continue-Playing card's song (most recent play) or null."""
+    return meta_db.continue_session()
 
 
 # ── Loops API ────────────────────────────────────────────────────────────────
