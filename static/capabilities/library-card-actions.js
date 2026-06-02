@@ -92,9 +92,16 @@
     async function run(id, song, ctx) {
         const a = actions.get(String(id));
         if (!a) return { ok: false, outcome: 'no-action' };
+        // Mirror list()'s defensive semantics for the predicate checks: an
+        // applies() error means not-applicable, an enabled() error is non-fatal
+        // (treat as enabled). Only a.run() throwing is a 'failed' outcome.
+        let applicable = true;
+        try { applicable = a.applies(song) !== false; } catch (e) { applicable = false; }
+        if (!applicable) return { ok: false, outcome: 'not-applicable' };
+        let enabled = true;
+        try { enabled = a.enabled(song) !== false; } catch (e) { enabled = true; }
+        if (!enabled) return { ok: false, outcome: 'disabled' };
         try {
-            if (a.applies(song) === false) return { ok: false, outcome: 'not-applicable' };
-            if (a.enabled(song) === false) return { ok: false, outcome: 'disabled' };
             const result = await a.run(song, ctx || {});
             _emit('action-result', { id: a.id, pluginId: a.pluginId, outcome: 'handled' });
             return { ok: true, outcome: 'handled', result };
