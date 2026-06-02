@@ -35,7 +35,7 @@
             '<img src="' + esc(s.art_url) + '" alt="" class="w-10 h-10 rounded object-cover bg-fb-card" onerror="this.style.visibility=\'hidden\'">' +
             '<span class="flex-1 min-w-0"><span class="block text-sm text-fb-text truncate">' + esc(s.title) + tuning + '</span>' +
             '<span class="block text-xs text-fb-textDim truncate">' + esc(s.artist) + '</span></span>' +
-            '<button data-play class="opacity-0 group-hover:opacity-100 text-fb-primary hover:text-fb-primaryHi text-sm px-2" title="Play">▶</button>' +
+            '<button data-v3-play class="opacity-0 group-hover:opacity-100 text-fb-primary hover:text-fb-primaryHi text-sm px-2" title="Play">▶</button>' +
             '<button data-remove class="opacity-0 group-hover:opacity-100 text-fb-textDim hover:text-fb-accent text-sm px-2" title="Remove">✕</button>' +
             '</li>';
     }
@@ -43,7 +43,7 @@
     function wireSongRows(listEl, pid, onChange) {
         listEl.querySelectorAll('li[data-fn]').forEach((li) => {
             const fn = li.getAttribute('data-fn');
-            li.querySelector('[data-play]')?.addEventListener('click', () => {
+            li.querySelector('[data-v3-play]')?.addEventListener('click', () => {
                 if (typeof window.playSong === 'function') window.playSong(fn);
             });
             li.querySelector('[data-remove]')?.addEventListener('click', async () => {

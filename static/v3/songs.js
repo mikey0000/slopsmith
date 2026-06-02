@@ -80,14 +80,14 @@
         const fav = song.favorite;
         const tuning = song.tuning_name ? '<span class="absolute top-2 left-2 bg-fb-mid text-black text-[10px] font-bold px-1.5 py-0.5 rounded-sm">' + esc(song.tuning_name) + '</span>' : '';
         // Display-only (pointer-events-none) so a click falls through to the
-        // card's data-play handler, which owns the toggle — avoids double-toggle.
+        // card's data-v3-play handler, which owns the toggle — avoids double-toggle.
         const checkbox = state.selectMode
             ? '<input type="checkbox" data-select class="absolute top-2 left-2 z-20 w-5 h-5 accent-fb-primary pointer-events-none"' + (state.selected.has(song.filename) ? ' checked' : '') + '>'
             : '';
         const arrChips = (song.arrangements || []).slice(0, 4).map((a) =>
             '<button data-arr="' + (a.index != null ? a.index : '') + '" title="Play ' + esc(a.name) + '" class="text-[10px] px-1.5 py-0.5 rounded bg-gray-800/60 text-fb-textDim hover:bg-fb-primary hover:text-white transition">' + esc(a.name) + '</button>').join('');
         return '<div class="group relative" data-fn="' + esc(song.filename) + '">' +
-            '<div class="relative aspect-square rounded-lg overflow-hidden bg-fb-card cursor-pointer" data-play>' +
+            '<div class="relative aspect-square rounded-lg overflow-hidden bg-fb-card cursor-pointer" data-v3-play>' +
             '<img src="' + esc(artUrl(song)) + '" alt="" class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" onerror="this.style.visibility=\'hidden\'">' +
             tuning + checkbox + accuracyBadge(song.filename) +
             '<div class="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition">' +
@@ -136,7 +136,7 @@
             el.dataset.wired = '1';
             const fn = el.getAttribute('data-fn');
             const song = state.songsById[fn] || { filename: fn };
-            el.querySelectorAll('[data-play]').forEach((pe) => pe.addEventListener('click', (e) => {
+            el.querySelectorAll('[data-v3-play]').forEach((pe) => pe.addEventListener('click', (e) => {
                 if (state.selectMode) { e.preventDefault(); toggleSelect(fn, el); return; }
                 window.playSong && window.playSong(enc(fn));
             }));
@@ -169,8 +169,8 @@
         if (state.selected.has(fn)) state.selected.delete(fn); else state.selected.add(fn);
         const on = state.selected.has(fn);
         const cb = el.querySelector('[data-select]'); if (cb) cb.checked = on;
-        el.querySelector('[data-play]')?.classList.toggle('ring-2', on);
-        el.querySelector('[data-play]')?.classList.toggle('ring-fb-primary', on);
+        el.querySelector('[data-v3-play]')?.classList.toggle('ring-2', on);
+        el.querySelector('[data-v3-play]')?.classList.toggle('ring-fb-primary', on);
         renderBatchBar();
     }
 
@@ -308,8 +308,8 @@
                 '<div><div class="text-xs uppercase tracking-wider text-fb-textDim/70 mt-2 mb-1">' + esc(al.name || 'Unknown') + '</div>' +
                 (al.songs || []).map((s) =>
                     '<div class="flex items-center gap-2 py-1 group" data-fn="' + esc(s.filename) + '">' +
-                    '<img src="' + esc(artUrl(s)) + '" alt="" class="w-8 h-8 rounded object-cover bg-fb-card cursor-pointer" data-play onerror="this.style.visibility=\'hidden\'">' +
-                    '<span class="flex-1 min-w-0 cursor-pointer" data-play><span class="block text-sm text-fb-text truncate">' + esc(s.title) + '</span></span>' +
+                    '<img src="' + esc(artUrl(s)) + '" alt="" class="w-8 h-8 rounded object-cover bg-fb-card cursor-pointer" data-v3-play onerror="this.style.visibility=\'hidden\'">' +
+                    '<span class="flex-1 min-w-0 cursor-pointer" data-v3-play><span class="block text-sm text-fb-text truncate">' + esc(s.title) + '</span></span>' +
                     (state.accuracy[s.filename] != null ? '<span class="text-xs font-bold ' + (state.accuracy[s.filename] >= 0.9 ? 'text-fb-good' : state.accuracy[s.filename] >= 0.5 ? 'text-fb-mid' : 'text-fb-low') + '">' + Math.round(state.accuracy[s.filename] * 100) + '%</span>' : '') +
                     '<button data-fav class="opacity-0 group-hover:opacity-100 px-1 ' + (s.favorite ? 'text-fb-accent' : 'text-fb-textDim') + '">' + (s.favorite ? '♥' : '♡') + '</button>' +
                     '</div>').join('') + '</div>').join('') + '</div></details>').join('');
