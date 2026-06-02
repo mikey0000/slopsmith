@@ -414,6 +414,26 @@ class MetadataDB:
                 updated_at TEXT
             )
         """)
+        # Per-song/arrangement practice stats (best score + accuracy, plays,
+        # last position for Continue-Playing). Fed by the highway note-detection
+        # scorer via POST /api/stats. Additive + idempotent; a 0.2.9 build
+        # tolerates it and the new build opens an old db without it.
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS song_stats (
+                filename TEXT NOT NULL,
+                arrangement INTEGER NOT NULL DEFAULT 0,
+                plays INTEGER NOT NULL DEFAULT 0,
+                best_score INTEGER NOT NULL DEFAULT 0,
+                best_accuracy REAL NOT NULL DEFAULT 0,
+                last_score INTEGER NOT NULL DEFAULT 0,
+                last_accuracy REAL NOT NULL DEFAULT 0,
+                last_position REAL NOT NULL DEFAULT 0,
+                last_played_at TEXT,
+                updated_at TEXT,
+                PRIMARY KEY (filename, arrangement)
+            )
+        """)
+        self.conn.execute("CREATE INDEX IF NOT EXISTS idx_song_stats_recent ON song_stats(last_played_at DESC)")
         # Ensure the singleton rows exist so reads never special-case "no row".
         self.conn.execute("INSERT OR IGNORE INTO profile (id, onboarded, created_at) VALUES (1, 0, datetime('now'))")
         self.conn.execute("INSERT OR IGNORE INTO profile_progress (id) VALUES (1)")
@@ -552,6 +572,96 @@ class MetadataDB:
         out = _xp_progress(self.get_xp())
         out.update({"current_streak": cur, "best_streak": best, "last_active_date": last})
         return out
+
+    # ── Per-song practice stats ───────────────────────────────────────────---
+    _STATS_COLS = (
+        "filename", "arrangement", "plays", "best_score", "best_accuracy",
+        "last_score", "last_accuracy", "last_position", "last_played_at", "updated_at",
+    )
+
+    def _stats_row(self, filename: str, arrangement: int) -> dict | None:
+        r = self.conn.execute(
+            "SELECT " + ", ".join(self._STATS_COLS) +
+            " FROM song_stats WHERE filename = ? AND arrangement = ?",
+            (filename, int(arrangement)),
+        ).fetchone()
+        return dict(zip(self._STATS_COLS, r)) if r else None
+
+    def record_session(self, filename: str, arrangement: int, *, score: int,
+                       accuracy: float, last_position=None) -> dict:
+        """Record a scored play: plays += 1, best_* = max, last_* = new."""
+        from song_score import merge_stats
+        with self._lock:
+            existing = self._stats_row(filename, int(arrangement))
+            merged = merge_stats(existing, {
+                "score": score, "accuracy": accuracy, "last_position": last_position,
+            })
+            self.conn.execute(
+                """INSERT INTO song_stats
+                       (filename, arrangement, plays, best_score, best_accuracy,
+                        last_score, last_accuracy, last_position, last_played_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?,
+                           strftime('%Y-%m-%d %H:%M:%f','now'), strftime('%Y-%m-%d %H:%M:%f','now'))
+                   ON CONFLICT(filename, arrangement) DO UPDATE SET
+                       plays = excluded.plays,
+                       best_score = excluded.best_score,
+                       best_accuracy = excluded.best_accuracy,
+                       last_score = excluded.last_score,
+                       last_accuracy = excluded.last_accuracy,
+                       last_position = excluded.last_position,
+                       last_played_at = excluded.last_played_at,
+                       updated_at = excluded.updated_at""",
+                (filename, int(arrangement), merged["plays"], merged["best_score"],
+                 merged["best_accuracy"], merged["last_score"], merged["last_accuracy"],
+                 merged["last_position"]),
+            )
+            self.conn.commit()
+        return self._stats_row(filename, int(arrangement))
+
+    def touch_position(self, filename: str, arrangement: int, last_position: float) -> dict:
+        """Persist just the resume position (no plays/score change), so
+        Continue-Playing works for non-scored plays."""
+        with self._lock:
+            self.conn.execute(
+                """INSERT INTO song_stats (filename, arrangement, last_position, updated_at)
+                   VALUES (?, ?, ?, strftime('%Y-%m-%d %H:%M:%f','now'))
+                   ON CONFLICT(filename, arrangement) DO UPDATE SET
+                       last_position = excluded.last_position,
+                       updated_at = excluded.updated_at""",
+                (filename, int(arrangement), float(last_position)),
+            )
+            self.conn.commit()
+        return self._stats_row(filename, int(arrangement))
+
+    def get_song_stats(self, filename: str) -> dict:
+        """Best/last/plays across all arrangements of a song, plus per-arrangement rows."""
+        rows = self.conn.execute(
+            "SELECT " + ", ".join(self._STATS_COLS) +
+            " FROM song_stats WHERE filename = ? ORDER BY arrangement",
+            (filename,),
+        ).fetchall()
+        arr = [dict(zip(self._STATS_COLS, r)) for r in rows]
+        best_acc = max((a["best_accuracy"] for a in arr), default=0.0)
+        best_score = max((a["best_score"] for a in arr), default=0)
+        plays = sum(a["plays"] for a in arr)
+        return {
+            "filename": filename,
+            "best_accuracy": best_acc,
+            "best_score": best_score,
+            "plays": plays,
+            "arrangements": arr,
+        }
+
+    def recent_stats(self, limit: int = 12) -> list[dict]:
+        """Recently-played rows (most recent first) for 'Jump back in'."""
+        limit = max(1, min(100, int(limit)))
+        rows = self.conn.execute(
+            "SELECT " + ", ".join(self._STATS_COLS) +
+            " FROM song_stats WHERE last_played_at IS NOT NULL "
+            "ORDER BY last_played_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return [dict(zip(self._STATS_COLS, r)) for r in rows]
 
     def favorite_set(self) -> set[str]:
         return {r[0] for r in self.conn.execute("SELECT filename FROM favorites").fetchall()}
@@ -3190,6 +3300,84 @@ def api_award_xp(data: dict):
         return JSONResponse({"error": "amount must be >= 0"}, status_code=400)
     meta_db.award_xp(amount)
     return meta_db.get_progress()
+
+
+# ── Per-song practice stats (fee[dB]ack v0.3.0) ───────────────────────────────
+
+@app.post("/api/stats")
+def api_record_stats(data: dict):
+    """Record a play. With `score`+`accuracy` → a scored session (plays += 1,
+    best_* = max, last_* = new) plus unified-XP + streak side-effects. With
+    only `lastPlayPosition`/`last_position` → a lightweight resume-position
+    touch (no plays change) so Continue-Playing works for non-scored plays."""
+    filename = (data.get("filename") or "").strip()
+    if not filename:
+        return JSONResponse({"error": "filename required"}, status_code=400)
+    try:
+        arrangement = int(data.get("arrangement", 0) or 0)
+    except (TypeError, ValueError):
+        arrangement = 0
+    score = data.get("score")
+    accuracy = data.get("accuracy")
+    last_pos = data.get("lastPlayPosition", data.get("last_position"))
+
+    if score is not None and accuracy is not None:
+        try:
+            score = int(round(float(score)))
+            accuracy = float(accuracy)
+        except (TypeError, ValueError):
+            return JSONResponse({"error": "score/accuracy must be numeric"}, status_code=400)
+        row = meta_db.record_session(filename, arrangement, score=score,
+                                     accuracy=accuracy, last_position=last_pos)
+        # Unified XP + streak side-effects — never let these drop the stat write.
+        progress = None
+        try:
+            from xp import xp_for_run
+            from datetime import date
+            meta_db.award_xp(xp_for_run(score))
+            meta_db.record_active_day(date.today().isoformat())
+            progress = meta_db.get_progress()
+        except Exception:
+            log.warning("stats side-effects (xp/streak) failed", exc_info=True)
+        return {"stats": row, "progress": progress}
+
+    # Position-only touch.
+    if last_pos is None:
+        return JSONResponse(
+            {"error": "provide score+accuracy (scored) or lastPlayPosition (resume)"},
+            status_code=400,
+        )
+    try:
+        row = meta_db.touch_position(filename, arrangement, float(last_pos))
+    except (TypeError, ValueError):
+        return JSONResponse({"error": "lastPlayPosition must be numeric"}, status_code=400)
+    return {"stats": row, "progress": None}
+
+
+@app.get("/api/stats/recent")
+def api_recent_stats(limit: int = 12):
+    """Recently-played rows joined to song metadata for 'Jump back in'."""
+    from urllib.parse import quote
+    out = []
+    for r in meta_db.recent_stats(limit):
+        meta = meta_db.conn.execute(
+            "SELECT title, artist, tuning_name FROM songs WHERE filename = ?",
+            (r["filename"],),
+        ).fetchone()
+        title, artist, tuning_name = meta if meta else (None, None, None)
+        out.append({
+            **r,
+            "title": title or r["filename"],
+            "artist": artist or "",
+            "tuning_name": tuning_name or "",
+            "art_url": f"/api/song/{quote(r['filename'])}/art",
+        })
+    return out
+
+
+@app.get("/api/stats/{filename:path}")
+def api_song_stats(filename: str):
+    return meta_db.get_song_stats(filename)
 
 
 # ── Loops API ────────────────────────────────────────────────────────────────
