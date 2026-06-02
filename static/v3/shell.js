@@ -16,13 +16,15 @@
     // label. Legacy screens are reused: "Songs" = #home (library), "Favorites"
     // = #favorites, "Settings" = #settings. New screens use #v3-* ids.
     const NAV = [
-        { key: 'home',      screen: 'v3-home',      label: 'Home',            group: 'HOME',    icon: 'home' },
-        { key: 'plugins',   screen: 'v3-plugins',   label: 'Plugins',         group: 'HOME',    icon: 'plug' },
-        { key: 'settings',  screen: 'settings',     label: 'Settings',        group: 'HOME',    icon: 'gear' },
-        { key: 'playlists', screen: 'v3-playlists', label: 'Playlists',       group: 'LIBRARY', icon: 'list' },
-        { key: 'songs',     screen: 'v3-songs',     label: 'Songs',           group: 'LIBRARY', icon: 'disc' },
-        { key: 'favorites', screen: 'favorites',    label: 'Favorites',       group: 'LIBRARY', icon: 'star' },
-        { key: 'saved',     screen: 'v3-saved',     label: 'Saved for Later', group: 'LIBRARY', icon: 'bookmark' },
+        { key: 'home',       screen: 'v3-home',          label: 'Home',            group: 'HOME',    icon: 'home' },
+        { key: 'feedbarcade', screen: 'plugin-minigames', label: 'FeedBarcade',    group: 'HOME',    icon: 'arcade' },
+        { key: 'plugins',    screen: 'v3-plugins',       label: 'Plugins',         group: 'HOME',    icon: 'plug' },
+        { key: 'settings',   screen: 'settings',         label: 'Settings',        group: 'HOME',    icon: 'gear' },
+        { key: 'playlists',  screen: 'v3-playlists',     label: 'Playlists',       group: 'LIBRARY', icon: 'list' },
+        { key: 'songs',      screen: 'v3-songs',         label: 'Songs',           group: 'LIBRARY', icon: 'disc' },
+        { key: 'lessons',    screen: 'plugin-tutorials', label: 'Lessons',         group: 'LIBRARY', icon: 'lessons' },
+        { key: 'favorites',  screen: 'favorites',        label: 'Favorites',       group: 'LIBRARY', icon: 'star' },
+        { key: 'saved',      screen: 'v3-saved',         label: 'Saved for Later', group: 'LIBRARY', icon: 'bookmark' },
         // Not in the sidebar groups, but routable (profile badge → here).
         { key: 'profile',   screen: 'v3-profile',   label: 'Profile',         group: null,      icon: 'user' },
     ];
@@ -39,6 +41,8 @@
         star: 'M12 3l2.9 6 6.6.9-4.8 4.6 1.1 6.5L12 18.8 6.2 21l1.1-6.5L2.5 9.9 9.1 9 12 3z',
         bookmark: 'M6 3h12a1 1 0 011 1v17l-7-4-7 4V4a1 1 0 011-1z',
         user: 'M12 12a4 4 0 100-8 4 4 0 000 8zm-7 8a7 7 0 0114 0',
+        arcade: 'M7 8h10a4 4 0 014 4 4 4 0 01-4 4H7a4 4 0 01-4-4 4 4 0 014-4zm0 4h3m-1.5-1.5v3M15 11h.01M17.5 13h.01',
+        lessons: 'M12 4L2 9l10 5 10-5-10-5zM6 11.5V16c0 1 2.7 2.5 6 2.5s6-1.5 6-2.5v-4.5',
     };
     function iconSvg(name) {
         const d = ICONS[name] || ICONS.disc;

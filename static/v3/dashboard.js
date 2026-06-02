@@ -72,7 +72,7 @@
         // Kick off independent fetches.
         const [profile, version, cont, libStats, plugins, recent] = await Promise.all([
             jget('/api/profile'), jget('/api/version'), jget('/api/session/continue'),
-            jget('/api/library/stats'), jget('/api/plugins'), jget('/api/stats/recent?limit=12'),
+            jget('/api/library/stats'), jget('/api/plugins'), jget('/api/stats/recent?limit=6'),
         ]);
 
         const name = (profile && profile.display_name) || 'there';
@@ -86,7 +86,7 @@
         // so the section is never empty on a fresh profile.
         let recentList = Array.isArray(recent) ? recent : [];
         if (!recentList.length) {
-            const lib = await jget('/api/library?sort=recent&size=12&page=0');
+            const lib = await jget('/api/library?sort=recent&size=6&page=0');
             recentList = ((lib && lib.songs) || []).map((s) => ({
                 filename: s.filename, title: s.title, artist: s.artist,
                 art_url: libArtUrl(s), best_accuracy: null,
@@ -160,7 +160,7 @@
                 '<a href="' + esc(changelogUrl) + '" target="_blank" rel="noopener" class="text-fb-primary hover:text-fb-primaryHi">Patch Notes for ' + esc(ver) + '</a>?</p>' : '') +
             // Featured grid: hero + continue
             '<div class="grid lg:grid-cols-3 gap-6 mt-6">' +
-            '<div class="lg:col-span-2 relative rounded-xl overflow-hidden min-h-[300px] flex items-center bg-fb-bg">' +
+            '<div class="lg:col-span-2 relative rounded-xl overflow-hidden min-h-[600px] flex items-center bg-fb-bg">' +
             // Hero artwork (neon note-highway), right-anchored. Placeholder
             // cropped from the design mock — swap static/v3/brand/hero.png for
             // the designer's high-res original (same path) when available.
