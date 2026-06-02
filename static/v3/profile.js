@@ -171,6 +171,10 @@
             submit.disabled = !(nameEl.value.trim().length >= 1 && haveAvatar);
         }
         nameEl.addEventListener('input', refreshSubmit);
+        // Reflect the pre-filled name + existing avatar immediately so an edit
+        // with no changes can still Save (button doesn't stay disabled until
+        // the user touches the form).
+        refreshSubmit();
 
         function selectTile(el, choice) {
             selected = choice;

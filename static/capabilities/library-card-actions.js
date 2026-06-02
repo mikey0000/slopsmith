@@ -68,7 +68,12 @@
         };
     }
 
-    function unregister(id) { if (actions.delete(String(id))) _emit('action-unregistered', { id: String(id) }); }
+    function unregister(id) {
+        // Include pluginId so the event payload matches the register()-returned
+        // unregister path (consumers can rely on pluginId always being present).
+        const a = actions.get(String(id));
+        if (actions.delete(String(id))) _emit('action-unregistered', { id: String(id), pluginId: a ? a.pluginId : undefined });
+    }
 
     function list(song) {
         const out = [];
