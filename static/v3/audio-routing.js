@@ -93,9 +93,11 @@
     try {
         const caps = sm && sm.capabilities;
         if (caps && typeof caps.subscribe === 'function') {
-            ['audio-mix', 'audio-input', 'audio-monitoring'].forEach((d) => {
-                try { caps.subscribe(d, () => render()); } catch (e) { /* event shape varies */ }
-            });
+            // subscribe() keys on an event name ("<capability>:<event>" or the
+            // "*" wildcard), NOT a bare domain — subscribing to "audio-mix" etc.
+            // never fired. Use the wildcard and re-render on any capability
+            // event (render() is cheap + idempotent).
+            try { caps.subscribe('*', () => render()); } catch (e) { /* event shape varies */ }
         }
     } catch (e) { /* */ }
 })();

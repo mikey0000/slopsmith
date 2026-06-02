@@ -224,6 +224,10 @@
         if (sm && typeof sm.navigate === 'function') {
             sm.navigate('plugin-tutorials', { packId: packId, lessonId: lessonId });
         } else if (typeof window.showScreen === 'function') {
+            // Fallback when navigate() is unavailable: stash the same nav params
+            // navigate() would set so the tutorials plugin can still deep-link
+            // instead of landing on the generic browse screen.
+            if (sm) sm._navParams = { packId: packId, lessonId: lessonId };
             window.showScreen('plugin-tutorials');
         }
     }

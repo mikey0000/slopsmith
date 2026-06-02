@@ -138,7 +138,7 @@
     }
 
     // ── Topbar ───────────────────────────────────────────────────────────---
-    const PATREON_URL = 'https://www.patreon.com/'; // TODO: project Patreon handle
+    const PATREON_URL = 'https://patreon.com/Slopsmith';
     function renderTopbar() {
         const bar = document.getElementById('v3-topbar');
         if (!bar) return;

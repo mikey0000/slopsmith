@@ -197,6 +197,19 @@ _DEMO_BLOCKED: list[tuple[str, re.Pattern]] = [
     # Bundled core plugin — video background upload/delete
     ("POST",   re.compile(r"^/api/plugins/highway_3d/files$")),
     ("DELETE", re.compile(r"^/api/plugins/highway_3d/files$")),
+    # fee[dB]ack v0.3.0 write endpoints — demo mode is read-only, so block the
+    # new profile / XP / stats / playlists / saved mutators too.
+    ("POST",   re.compile(r"^/api/profile$")),
+    ("POST",   re.compile(r"^/api/profile/avatar$")),
+    ("POST",   re.compile(r"^/api/xp/award$")),
+    ("POST",   re.compile(r"^/api/stats$")),
+    ("POST",   re.compile(r"^/api/playlists$")),
+    ("PATCH",  re.compile(r"^/api/playlists/[^/]+$")),
+    ("DELETE", re.compile(r"^/api/playlists/[^/]+$")),
+    ("POST",   re.compile(r"^/api/playlists/[^/]+/songs$")),
+    ("DELETE", re.compile(r"^/api/playlists/[^/]+/songs/.+$")),
+    ("POST",   re.compile(r"^/api/playlists/[^/]+/reorder$")),
+    ("POST",   re.compile(r"^/api/saved/toggle$")),
 ]
 
 
@@ -926,7 +939,12 @@ class MetadataDB:
             db_files = {r[0] for r in self.conn.execute("SELECT filename FROM songs").fetchall()}
             stale = db_files - current_filenames
             if stale:
-                self.conn.executemany("DELETE FROM songs WHERE filename = ?", [(f,) for f in stale])
+                params = [(f,) for f in stale]
+                self.conn.executemany("DELETE FROM songs WHERE filename = ?", params)
+                # Also drop the v3 filename-keyed rows so a removed song stops
+                # surfacing in stats / recent / continue / playlists.
+                self.conn.executemany("DELETE FROM song_stats WHERE filename = ?", params)
+                self.conn.executemany("DELETE FROM playlist_songs WHERE filename = ?", params)
                 self.conn.commit()
             return len(stale)
 
@@ -3540,12 +3558,18 @@ def api_record_stats(data: dict):
     filename = _clean_str(data.get("filename"))
     if not filename:
         return JSONResponse({"error": "filename required"}, status_code=400)
-    try:
-        arrangement = int(data.get("arrangement", 0) or 0)
-    except (TypeError, ValueError, OverflowError):   # OverflowError: int(inf)
+    arr_raw = data.get("arrangement", 0)
+    if arr_raw is None:
         arrangement = 0
-    if not (0 <= arrangement < 2**63):   # keep it bindable to SQLite INTEGER
-        arrangement = 0
+    else:
+        try:
+            arrangement = int(arr_raw)   # OverflowError: int(inf) from JSON 1e309
+        except (TypeError, ValueError, OverflowError):
+            return JSONResponse({"error": "arrangement must be a non-negative integer"}, status_code=400)
+    # Reject (don't silently coerce to 0) so a malformed/out-of-range index
+    # can't corrupt arrangement 0's stats; also keeps it bindable to INTEGER.
+    if not (0 <= arrangement < 2**63):
+        return JSONResponse({"error": "arrangement must be a non-negative integer"}, status_code=400)
     score = data.get("score")
     accuracy = data.get("accuracy")
     last_pos = data.get("lastPlayPosition", data.get("last_position"))
@@ -4060,6 +4084,30 @@ def _validate_server_config_types(cfg: dict) -> str | None:
         v = cfg["psarc_platform"]
         if v is not None and v not in ("both", "pc", "mac"):
             return "server_config.psarc_platform must be 'both', 'pc', or 'mac'"
+    # fee[dB]ack v0.3.0 tuner/instrument keys — keep in sync with POST /api/settings.
+    if "reference_pitch" in cfg:
+        v = cfg["reference_pitch"]
+        if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or not (430 <= v <= 450)):
+            return "server_config.reference_pitch must be a number between 430 and 450"
+    if "instrument" in cfg:
+        v = cfg["instrument"]
+        if v is not None and v not in ("guitar", "bass"):
+            return "server_config.instrument must be 'guitar' or 'bass'"
+    if "string_count" in cfg:
+        v = cfg["string_count"]
+        if v is not None and (isinstance(v, bool) or not isinstance(v, int) or not (4 <= v <= 8)):
+            return "server_config.string_count must be an integer between 4 and 8"
+    if "tuning" in cfg:
+        v = cfg["tuning"]
+        if v is not None:
+            if isinstance(v, str):
+                if len(v) > 64:
+                    return "server_config.tuning name too long"
+            elif isinstance(v, list):
+                if len(v) > 8 or any(isinstance(o, bool) or not isinstance(o, int) or o < -12 or o > 12 for o in v):
+                    return "server_config.tuning offsets must be ≤8 integers between -12 and 12"
+            else:
+                return "server_config.tuning must be a name (string) or a list of semitone offsets"
     return None
 
 

@@ -156,7 +156,15 @@
         menu.querySelectorAll('[data-pill="inst"]').forEach((b) => b.addEventListener('click', async () => {
             const v = b.getAttribute('data-val');
             const counts = STRING_COUNTS[v];
-            await saveSettings({ instrument: v, string_count: counts.includes(settings.string_count) ? settings.string_count : counts[0] });
+            // Clamp string_count AND tuning to ones valid for the new
+            // instrument, so switching can't persist (and push to the tuner) an
+            // unsupported instrument+tuning combo.
+            const tunings = TUNINGS[v] || [];
+            await saveSettings({
+                instrument: v,
+                string_count: counts.includes(settings.string_count) ? settings.string_count : counts[0],
+                tuning: tunings.includes(settings.tuning) ? settings.tuning : (tunings[0] || settings.tuning),
+            });
             renderInstrument(); keepOpen();
         }));
         menu.querySelectorAll('[data-pill="strings"]').forEach((b) => b.addEventListener('click', async () => {

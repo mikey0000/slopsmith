@@ -61,7 +61,8 @@ def test_reference_pitch_clamped(env):
 def test_invalid_values_rejected(env, body):
     srv, _ = env
     c = TestClient(srv.app)
-    assert c.post("/api/settings", json=body).status_code == 200 and "error" in c.post("/api/settings", json=body).json()
+    r = c.post("/api/settings", json=body)
+    assert r.status_code == 200 and "error" in r.json()
 
 
 def test_tuning_accepts_offsets_list(env):

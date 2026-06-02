@@ -184,11 +184,11 @@ def test_overflow_numeric_inputs_are_not_500(client):
     r = client.post("/api/xp/award", content=_json.dumps({"amount": 1e309}),
                     headers={"Content-Type": "application/json"})
     assert r.status_code == 400
-    # Huge/inf arrangement is clamped, not a 500.
+    # Huge/inf arrangement is rejected (400), never a 500.
     r2 = client.post("/api/stats", content=_json.dumps({"filename": "o.psarc", "arrangement": 1e309,
                                                         "score": 10, "accuracy": 0.5}),
                      headers={"Content-Type": "application/json"})
-    assert r2.status_code == 200
+    assert r2.status_code == 400
     # An out-of-int64-range playlist id is a 404, not a 500.
     assert client.get("/api/playlists/%d" % (10 ** 30)).status_code == 404
     assert client.post("/api/playlists/%d/songs" % (10 ** 30),

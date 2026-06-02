@@ -72,7 +72,9 @@
 
     function touchPosition(position) {
         if (!cur || !cur.filename) return;
-        if (!Number.isFinite(position) || position <= 0) return;
+        // Allow 0: restarting a song and stopping at the very beginning must be
+        // able to clear a stale Continue offset. Only negatives are invalid.
+        if (!Number.isFinite(position) || position < 0) return;
         post({ filename: cur.filename, arrangement: cur.arrangement, lastPlayPosition: position });
     }
 

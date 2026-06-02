@@ -245,13 +245,17 @@
 
     // ── Grid (paged + infinite scroll) ─────────────────────────────────────--
     async function loadGrid(reset) {
-        if (state.loading) return;
+        // A reset requested mid-fetch (provider/sort/filter/search change) must
+        // not be dropped — remember it and re-run once the in-flight load
+        // returns, otherwise the stale response repopulates the grid.
+        if (state.loading) { if (reset) state.pendingReset = true; return; }
         const grid = document.getElementById('v3-songs-grid');
         if (!grid) return;
         if (reset) { state.page = 0; state.total = 0; grid.innerHTML = ''; }
         state.loading = true;
         const data = await jget('/api/library?' + queryParams({ page: state.page, size: PAGE_SIZE }).toString());
         state.loading = false;
+        if (state.pendingReset) { state.pendingReset = false; return loadGrid(true); }
         if (!data) return;
         state.total = data.total || 0;
         (data.songs || []).forEach((s) => { state.songsById[s.filename] = s; grid.insertAdjacentHTML('beforeend', songCard(s)); });

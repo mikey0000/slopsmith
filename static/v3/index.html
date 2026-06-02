@@ -478,43 +478,56 @@
     <script>
     // Web Audio API fallback for iOS WKWebView which can't play WAV via <audio>
     (function() {
-        var _waCtx = null, _waSource = null, _waStartTime = 0, _waBuffer = null, _waPlaying = false, _waLoading = false;
+        var _waCtx = null, _waSource = null, _waStartTime = 0, _waBuffer = null, _waPlaying = false;
+        // Monotonic load token + the in-flight request, so a newer load()
+        // supersedes (and aborts) an older one rather than being dropped while
+        // the previous fetch/decode is still running.
+        var _waLoadSeq = 0, _waXhr = null;
         var audioEl = document.getElementById('audio');
 
         window._webAudioFallback = {
             load: function(url, cb) {
-                if (!url || _waLoading) return;
-                _waLoading = true;
+                if (!url) return;
                 if (!_waCtx) _waCtx = new (window.AudioContext || window.webkitAudioContext)();
+                var mySeq = ++_waLoadSeq;
+                if (_waXhr) { try { _waXhr.abort(); } catch (e) {} }
                 console.log('[WebAudio] Loading: ' + url);
                 var xhr = new XMLHttpRequest();
+                _waXhr = xhr;
                 xhr.open('GET', url, true);
                 xhr.responseType = 'arraybuffer';
                 xhr.onload = function() {
+                    if (mySeq !== _waLoadSeq) return;   // a newer load() superseded us
                     _waCtx.decodeAudioData(xhr.response, function(decoded) {
+                        if (mySeq !== _waLoadSeq) return;   // superseded during decode
                         _waBuffer = decoded;
-                        _waLoading = false;
+                        _waXhr = null;
                         console.log('[WebAudio] Decoded: ' + decoded.duration.toFixed(1) + 's');
                         if (cb) cb();
                     }, function(e) {
-                        _waLoading = false;
+                        if (mySeq === _waLoadSeq) _waXhr = null;
                         console.error('[WebAudio] Decode error:', e);
                     });
                 };
-                xhr.onerror = function() { _waLoading = false; };
+                xhr.onerror = function() { if (mySeq === _waLoadSeq) _waXhr = null; };
                 xhr.send();
             },
             play: function() {
                 if (!_waBuffer || !_waCtx) return false;
                 this.stop();
                 if (_waCtx.state === 'suspended') _waCtx.resume();
-                _waSource = _waCtx.createBufferSource();
-                _waSource.buffer = _waBuffer;
+                var src = _waCtx.createBufferSource();
+                _waSource = src;
+                src.buffer = _waBuffer;
                 // AudioBufferSourceNode has no preservesPitch equivalent so changing playbackRate here also changes pitch
-                _waSource.playbackRate.value = audioEl.playbackRate || 1;
-                _waSource.connect(_waCtx.destination);
+                src.playbackRate.value = audioEl.playbackRate || 1;
+                src.connect(_waCtx.destination);
+                // Clear playing state when the buffer ends naturally (stop() also
+                // clears it). Guard on identity so a stale source ending after a
+                // new one started can't flip the flag off.
+                src.onended = function() { if (_waSource === src) _waPlaying = false; };
                 _waStartTime = _waCtx.currentTime;
-                _waSource.start(0);
+                src.start(0);
                 _waPlaying = true;
                 console.log('[WebAudio] Playing');
                 return true;

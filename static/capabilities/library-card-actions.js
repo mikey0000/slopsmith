@@ -53,6 +53,14 @@
     function register(spec) {
         const a = _normalize(spec);
         if (!a) { return () => {}; }
+        // Reject ID collisions: silently overwriting would make unregister()/
+        // run() nondeterministic once two providers share an action id.
+        if (actions.has(a.id)) {
+            if (typeof console !== 'undefined' && console.warn) {
+                console.warn('[library-card-actions] duplicate action id ignored:', a.id);
+            }
+            return () => {};
+        }
         actions.set(a.id, a);
         _emit('action-registered', { id: a.id, pluginId: a.pluginId, placement: a.placement });
         return function unregister() {
@@ -115,7 +123,7 @@
                 description: 'Coordinates plugin-contributed library-card actions (placement, applicability, enabled state, action-result events).',
                 handlers: {
                     list: (ctx) => ({ outcome: 'handled', payload: list(ctx && ctx.payload && ctx.payload.song) }),
-                    run: (ctx) => run((ctx.payload || {}).id, (ctx.payload || {}).song, ctx).then((r) => ({ outcome: r.ok ? 'handled' : (r.outcome === 'failed' ? 'failed' : 'denied'), payload: r })),
+                    run: (ctx) => run(((ctx && ctx.payload) || {}).id, ((ctx && ctx.payload) || {}).song, ctx).then((r) => ({ outcome: r.ok ? 'handled' : (r.outcome === 'failed' ? 'failed' : 'denied'), payload: r })),
                     inspect: () => ({ outcome: 'handled', payload: snapshot() }),
                 },
             });
