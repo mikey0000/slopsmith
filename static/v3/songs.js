@@ -211,7 +211,7 @@
         const lists = (await jget('/api/playlists')) || [];
         const saved = lists.find((p) => p.system_key === 'saved_for_later');
         let present = new Set();
-        if (saved) { const pl = await jget('/api/playlists/' + saved.id); present = new Set((pl.songs || []).map((s) => s.filename)); }
+        if (saved) { const pl = await jget('/api/playlists/' + saved.id); present = new Set(((pl && pl.songs) || []).map((s) => s.filename)); }
         // Additive: only toggle (add) songs not already saved.
         for (const fn of state.selected) {
             if (!present.has(fn)) {

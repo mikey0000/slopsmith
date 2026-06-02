@@ -199,7 +199,7 @@
                 const match = Array.from(grid.querySelectorAll('[data-av]')).find((b) => b.dataset.url === profile.avatar_url);
                 if (match) selectTile(match, { type: 'default', value: match.dataset.name });
             }
-        });
+        }).catch(() => { /* offline / server restart — leave the avatar grid empty rather than throw */ });
 
         // Upload handler — base64 to /api/profile/avatar (mirrors art upload).
         overlay.querySelector('#v3-ob-upload-btn').addEventListener('click', () => fileEl.click());
