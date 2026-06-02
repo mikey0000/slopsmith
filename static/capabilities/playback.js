@@ -14,6 +14,10 @@
     const MAX_STOPPED_SESSIONS = 5;
     const MAX_STOPPED_SESSION_ITEMS = 20;
     const MAX_BRIDGES = 50;
+    // Max retained requesters / observers per role. The registration surface is
+    // otherwise unbounded, so without this a flood would grow the maps (memory)
+    // and the per-snapshot work without limit.
+    const MAX_PARTICIPANTS = 50;
     // Generic redaction backstop for arbitrary nested arrays. Kept >= the
     // accounted history caps above so _safeValue never silently re-trims an
     // already-bounded history array (which would make redaction.droppedCounts
@@ -438,24 +442,36 @@
         };
     }
 
+    function _rememberParticipant(map, normalized) {
+        const previous = map.get(normalized.id) || {};
+        // Re-insert so an updated participant counts as most-recently-seen, then
+        // evict the oldest beyond the cap to bound memory and snapshot work.
+        map.delete(normalized.id);
+        map.set(normalized.id, { ...previous, ...normalized, firstSeenAt: previous.firstSeenAt || normalized.lastSeenAt });
+        while (map.size > MAX_PARTICIPANTS) map.delete(map.keys().next().value);
+        return map.get(normalized.id);
+    }
+
     function registerRequester(requester) {
-        const normalized = _normalizeParticipant(requester, 'requester');
-        const previous = requesters.get(normalized.id) || {};
-        requesters.set(normalized.id, { ...previous, ...normalized, firstSeenAt: previous.firstSeenAt || normalized.lastSeenAt });
+        const result = _rememberParticipant(requesters, _normalizeParticipant(requester, 'requester'));
         _contributeDiagnostics();
-        return requesters.get(normalized.id);
+        return result;
     }
 
     function registerObserver(observer) {
-        const normalized = _normalizeParticipant(observer, 'observer');
-        const previous = observers.get(normalized.id) || {};
-        observers.set(normalized.id, { ...previous, ...normalized, firstSeenAt: previous.firstSeenAt || normalized.lastSeenAt });
+        const result = _rememberParticipant(observers, _normalizeParticipant(observer, 'observer'));
         _contributeDiagnostics();
-        return observers.get(normalized.id);
+        return result;
     }
 
     function _participants() {
-        return [...Array.from(requesters.values()), ...Array.from(observers.values())].map(item => {
+        // Take the most recent share from each role (the maps are themselves
+        // capped at registration) so the snapshot stays bounded and fair across
+        // requesters/observers before snapshot()'s JSON.stringify byte check —
+        // the budget-trim loops only shrink history, not participants.
+        const perRole = Math.floor(MAX_SAFE_ARRAY / 2);
+        const recent = values => Array.from(values).slice(-perRole);
+        return [...recent(requesters.values()), ...recent(observers.values())].map(item => {
             const copy = { ...item };
             delete copy.id;
             Object.keys(copy).forEach(key => copy[key] === undefined && delete copy[key]);
@@ -780,7 +796,8 @@
         const missing = _denyIfNoTarget('pause', args); if (missing) return missing;
         commandSequence += 1;
         if (_priority(args) === 'user') lastUserAction = { command: 'pause', sequence: commandSequence, requesterId, createdAt: _now() };
-        if (currentSession.state === 'stopped') return _outcome('pause', 'stopped', 'stopped', 'Playback is already stopped', { requesterId });
+        // A stopped (terminal) session is already rejected as 'no-target' by
+        // _denyIfNoTarget above, so no separate 'already stopped' branch here.
         const session = currentSession;
         try { if (transportAdapter && typeof transportAdapter.pause === 'function') await _driveAdapter(() => transportAdapter.pause({ requesterId })); }
         catch (err) {
