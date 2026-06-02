@@ -44,6 +44,20 @@ test('privileged enqueue requires approval before provider work starts', async (
     assert.equal(diagnosticsContributions(window).jobs.schema, 'slopsmith.jobs.diagnostics.v1');
 });
 
+test('approved continuation enqueue matches the stored approval scope key', async () => {
+    const window = loadJobs();
+    const { calls, provider } = makeProvider({ capacity: { maxRunning: 2, maxQueued: 10 } });
+    await dispatch(window, 'register-provider', { provider });
+    const request = enqueuePayload({ target: { path: '/Users/example/DLC/Song A.psarc' }, inputs: { token: 'secret-a' }, logicalJobKey: '' });
+    const first = await dispatch(window, 'enqueue', request);
+    const approvalScopeKey = window.slopsmith.jobs._test.jobs.get(first.payload.job.jobId).approvalScopeKey;
+
+    const continued = await dispatch(window, 'enqueue', { ...request, authorization: 'approved-continuation', approvalScopeKey });
+
+    assert.equal(continued.status, 'applied');
+    assert.equal(calls.length, 2);
+});
+
 test('approved enqueue queues and starts with redaction-safe public job fields', async () => {
     const window = loadJobs();
     const { calls, provider } = makeProvider({ capacity: { maxRunning: 1, maxQueued: 10 } });

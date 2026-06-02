@@ -128,6 +128,20 @@ test('async provider enqueue rejections become terminal provider failures', asyn
     assert.doesNotMatch(JSON.stringify(snapshot), /Users\/example|cache\.bin/);
 });
 
+test('retry accepts approved continuation using the stored scope key', async () => {
+    const window = loadJobs();
+    const { provider } = makeProvider({ providerId: 'provider.retry-continuation' });
+    await dispatch(window, 'register-provider', { provider });
+    const enqueued = await dispatch(window, 'enqueue', enqueuePayload({ providerId: provider.providerId, logicalJobKey: 'retry-continuation' }));
+    const jobId = enqueued.payload.job.jobId;
+    const approvalScopeKey = window.slopsmith.jobs._test.jobs.get(jobId).approvalScopeKey;
+
+    window.slopsmith.jobs.fail(provider.providerId, jobId, { category: 'provider-failure', safeReason: 'retryable failure', retryable: true });
+    const retried = await dispatch(window, 'retry', { jobId, authorization: 'approved-continuation', approvalScopeKey });
+
+    assert.equal(retried.status, 'retry-started');
+});
+
 test('cancel, pause, resume, retry, and stale transitions use canonical outcomes', async () => {
     const window = loadJobs();
     const { provider } = makeProvider({ capacity: { maxRunning: 1, maxQueued: 10 } });

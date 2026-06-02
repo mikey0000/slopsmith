@@ -39,6 +39,20 @@ test('caller-supplied refs and fingerprints are exported as safe correlation key
     assert.doesNotMatch(JSON.stringify(snapshot), /Secret Song|Secret Input|Private Library|\.psarc/);
 });
 
+test('raw-only target and input fields hash distinctly without exporting raw values', async () => {
+    const window = loadJobs();
+    const { provider } = makeProvider({ capacity: { maxRunning: 1, maxQueued: 10 } });
+    await dispatch(window, 'register-provider', { provider });
+
+    const first = await dispatch(window, 'enqueue', enqueuePayload({ target: { path: '/Users/example/DLC/Secret A.psarc' }, inputs: { token: 'secret-a' }, logicalJobKey: '' }));
+    const second = await dispatch(window, 'enqueue', enqueuePayload({ target: { path: '/Users/example/DLC/Secret B.psarc' }, inputs: { token: 'secret-b' }, logicalJobKey: '' }));
+    const json = JSON.stringify(diagnosticsSnapshot(window));
+
+    assert.notEqual(first.payload.job.targetRef, second.payload.job.targetRef);
+    assert.notEqual(first.payload.job.inputFingerprint, second.payload.job.inputFingerprint);
+    assert.doesNotMatch(json, /Secret A|Secret B|secret-a|secret-b|\.psarc/);
+});
+
 test('recoverable job references are the only active state persisted across reloads', async () => {
     const window = loadJobs();
     const { provider } = makeProvider({ providerId: 'provider.recover', recoverySupport: { queued: true, running: true, paused: false } });
@@ -56,6 +70,49 @@ test('recoverable job references are the only active state persisted across relo
     const snapshot = diagnosticsSnapshot(sameWindow);
     assert.equal(snapshot.jobs.active.length + snapshot.jobs.queued.length, 1);
     assert.equal(snapshot.jobs.active[0]?.safeLabel || snapshot.jobs.queued[0]?.safeLabel, 'Recoverable');
+});
+
+test('async recovery handlers are awaited before restoring jobs', async () => {
+    const window = loadJobs();
+    const initial = makeProvider({ providerId: 'provider.async-recover', recoverySupport: { queued: true, running: true, paused: true } });
+    await dispatch(window, 'register-provider', { provider: initial.provider });
+    await dispatch(window, 'enqueue', enqueuePayload({ logicalJobKey: 'async-recover', safeLabel: 'Async Recover' }));
+
+    window.slopsmith.jobs.resetForTests({ clearStorage: false });
+    const recovered = makeProvider({
+        providerId: 'provider.async-recover',
+        recoverySupport: { queued: true, running: true, paused: true },
+        operationHandlers: {
+            'job.recover': async () => ({ outcome: 'handled', state: 'paused' }),
+        },
+    });
+    await dispatch(window, 'register-provider', { provider: recovered.provider });
+    const snapshot = diagnosticsSnapshot(window);
+
+    assert.equal(snapshot.jobs.paused.length, 1);
+    assert.equal(snapshot.jobs.paused[0].safeLabel, 'Async Recover');
+});
+
+test('async recovery rejections become provider-unavailable terminal jobs', async () => {
+    const window = loadJobs();
+    const initial = makeProvider({ providerId: 'provider.recover-reject', recoverySupport: { queued: true, running: true, paused: true } });
+    await dispatch(window, 'register-provider', { provider: initial.provider });
+    await dispatch(window, 'enqueue', enqueuePayload({ logicalJobKey: 'recover-reject', safeLabel: 'Reject Recover' }));
+
+    window.slopsmith.jobs.resetForTests({ clearStorage: false });
+    const rejecting = makeProvider({
+        providerId: 'provider.recover-reject',
+        recoverySupport: { queued: true, running: true, paused: true },
+        operationHandlers: {
+            'job.recover': async () => { throw new Error('failed near /Users/example/private/recovery.db'); },
+        },
+    });
+    await dispatch(window, 'register-provider', { provider: rejecting.provider });
+    const snapshot = diagnosticsSnapshot(window);
+
+    assert.equal(snapshot.jobs.recentTerminal[0].state, 'provider-unavailable');
+    assert.equal(snapshot.jobs.recentTerminal[0].terminalOutcome.category, 'provider-unavailable');
+    assert.doesNotMatch(JSON.stringify(snapshot), /Users\/example|recovery\.db/);
 });
 
 test('reload marks non-recoverable jobs orphaned or provider-unavailable without restoring raw payloads', async () => {
