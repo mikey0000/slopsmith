@@ -15,8 +15,8 @@
     const MAX_STOPPED_SESSION_ITEMS = 20;
     const MAX_BRIDGES = 50;
     // Max retained requesters / observers per role. The registration surface is
-    // otherwise unbounded, so without this a flood would grow the maps (memory)
-    // and the per-snapshot work without limit.
+    // otherwise unbounded, so without this a flood would expand the maps
+    // (memory) and the per-snapshot work without limit.
     const MAX_PARTICIPANTS = 50;
     // Generic redaction backstop for arbitrary nested arrays. Kept >= the
     // accounted history caps above so _safeValue never silently re-trims an
@@ -658,7 +658,7 @@
         return _safeValue(data, 0, exportMode);
     }
 
-    function _contributeDiagnostics() {
+    function _flushDiagnostics() {
         const diagnostics = window.slopsmith && window.slopsmith.diagnostics;
         if (diagnostics && typeof diagnostics.contribute === 'function') {
             try { diagnostics.contribute('playback', snapshot({ exportMode: 'exported' })); }
@@ -666,6 +666,20 @@
         }
         try { window.dispatchEvent(new CustomEvent('slopsmith:playback:changed', { detail: { timestamp: _now() } })); }
         catch (_) { /* support UI refresh is best effort */ }
+    }
+
+    // Coalesce contributions to once per microtask: a single command often
+    // touches state and records an outcome (each calls _touch -> here), and the
+    // snapshot()/UI-refresh work should run once for that logical action, not
+    // per mutation. Still flushes within the same tick, so freshness is kept.
+    let _contributeScheduled = false;
+    function _contributeDiagnostics() {
+        if (_contributeScheduled) return;
+        _contributeScheduled = true;
+        Promise.resolve().then(() => {
+            _contributeScheduled = false;
+            _flushDiagnostics();
+        });
     }
 
     function _handled(command, status, payload = {}) {
