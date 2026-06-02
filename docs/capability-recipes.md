@@ -255,3 +255,55 @@ Some domain names are reserved for expected future contracts, but they are not r
 Plugins should not declare future expansion domains until the corresponding host workflow ships. For PR1 integrations, prefer active domains such as `library`; after the audio graph/session slice, audio participants may also declare `audio-mix`, `audio-input`, `audio-monitoring`, or `stems` intent matching the recipes above.
 
 Invalid capability metadata is excluded from the capability graph, but legacy manifest fields still load through their existing app paths. The `library` workflow is native in PR1 and does not use compatibility shim metadata. Unsupported `capability-pipelines` versions are reported as incompatible and their runtime handlers must not execute.
+
+## Library Card Action (`ui.library-card-injection`)
+
+Delivered in fee[dB]ack v0.3.0 (frontend host). Plugins add per-song actions to
+the library cards by REGISTERING them instead of DOM-injecting onto
+`.song-card`. The library renders applicable actions in each card's action
+menu, dispatches the handler on click, and emits `action-result` events;
+the owner is visible in the Capability Inspector.
+
+```json
+{
+  "id": "sloppak_converter",
+  "name": "Sloppak Converter",
+  "standards": ["capability-pipelines.v1"],
+  "capabilities": {
+    "ui.library-card-injection": {
+      "roles": ["provider"],
+      "operations": ["action.run"],
+      "events": ["action-registered", "action-result"],
+      "mode": "active",
+      "compatibility": "none",
+      "safety": "safe",
+      "version": 1
+    }
+  }
+}
+```
+
+Register the action from the plugin's `screen.js`:
+
+```js
+window.slopsmith.libraryCardActions.register({
+  id: 'sloppak.convert',
+  pluginId: 'sloppak_converter',
+  label: 'Convert to .sloppak',
+  placement: 'menu',                 // 'menu' | 'inline' | 'overlay'
+  order: 50,
+  applies: (song) => song.format === 'psarc',   // shown only when relevant
+  enabled: (song) => true,
+  run: async (song, ctx) => {        // ctx.source identifies the surface
+    await fetch('/api/plugins/sloppak_converter/convert', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: song.filename }),
+    });
+  },
+});
+```
+
+`register(spec)` returns an `unregister()` fn. The host owns rendering,
+applicability, enabled state, and `action-result` events — plugins do not touch
+library DOM. Legacy `.song-card` DOM injection still works in the 0.2.x UI;
+migrate to this for the v0.3.0 native library.

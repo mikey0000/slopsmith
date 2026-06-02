@@ -26,12 +26,14 @@
     const ARRANGEMENTS = ['Lead', 'Rhythm', 'Bass', 'Combo', 'Vocals'];
     const STEMS = ['guitar', 'bass', 'drums', 'vocals', 'other'];
     const PAGE_SIZE = 24;
+    const btnCtrl = 'bg-gray-800/50 border border-gray-700 rounded-md px-3 py-2 text-sm text-fb-text outline-none focus:border-fb-primary';
 
     const state = {
         provider: 'local', view: 'grid', sort: 'artist', format: '', q: '',
         filters: { arr_has: [], arr_lacks: [], stem_has: [], stem_lacks: [], lyrics: '', tunings: [] },
         page: 0, total: 0, loading: false, built: false, accuracy: {}, tuningNames: [],
         scrollBound: false,
+        songsById: {}, selectMode: false, selected: new Set(),
     };
 
     function activeFilterCount() {
@@ -77,22 +79,71 @@
     function songCard(song) {
         const fav = song.favorite;
         const tuning = song.tuning_name ? '<span class="absolute top-2 left-2 bg-fb-mid text-black text-[10px] font-bold px-1.5 py-0.5 rounded-sm">' + esc(song.tuning_name) + '</span>' : '';
-        return '<div class="group" data-fn="' + esc(song.filename) + '">' +
+        // Display-only (pointer-events-none) so a click falls through to the
+        // card's data-play handler, which owns the toggle — avoids double-toggle.
+        const checkbox = state.selectMode
+            ? '<input type="checkbox" data-select class="absolute top-2 left-2 z-20 w-5 h-5 accent-fb-primary pointer-events-none"' + (state.selected.has(song.filename) ? ' checked' : '') + '>'
+            : '';
+        const arrChips = (song.arrangements || []).slice(0, 4).map((a) =>
+            '<button data-arr="' + (a.index != null ? a.index : '') + '" title="Play ' + esc(a.name) + '" class="text-[10px] px-1.5 py-0.5 rounded bg-gray-800/60 text-fb-textDim hover:bg-fb-primary hover:text-white transition">' + esc(a.name) + '</button>').join('');
+        return '<div class="group relative" data-fn="' + esc(song.filename) + '">' +
             '<div class="relative aspect-square rounded-lg overflow-hidden bg-fb-card cursor-pointer" data-play>' +
             '<img src="' + esc(artUrl(song)) + '" alt="" class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" onerror="this.style.visibility=\'hidden\'">' +
-            tuning + accuracyBadge(song.filename) +
+            tuning + checkbox + accuracyBadge(song.filename) +
             '<div class="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition">' +
             '<button data-fav title="Favorite" class="w-7 h-7 rounded-full bg-black/50 hover:bg-black/70 flex items-center justify-center text-sm ' + (fav ? 'text-fb-accent' : 'text-white') + '">' + (fav ? '♥' : '♡') + '</button>' +
             '<button data-save title="Save for later" class="w-7 h-7 rounded-full bg-black/50 hover:bg-black/70 flex items-center justify-center text-white text-sm">🔖</button>' +
+            '<button data-menu title="More" class="w-7 h-7 rounded-full bg-black/50 hover:bg-black/70 flex items-center justify-center text-white text-sm leading-none">⋮</button>' +
             '</div></div>' +
             '<div class="mt-1 text-sm text-fb-text truncate" title="' + esc(song.title) + '">' + esc(song.title) + '</div>' +
-            '<div class="text-xs text-fb-textDim truncate">' + esc(song.artist) + '</div></div>';
+            '<div class="text-xs text-fb-textDim truncate">' + esc(song.artist) + '</div>' +
+            (arrChips ? '<div class="flex flex-wrap gap-1 mt-1">' + arrChips + '</div>' : '') +
+            '</div>';
+    }
+
+    // Per-card action menu, built from the ui.library-card-injection registry
+    // (core Edit/Retune + any plugin-registered actions).
+    function openCardMenu(cardEl, song, anchorBtn) {
+        document.querySelectorAll('.v3-card-menu').forEach((m) => m.remove());
+        const reg = sm && sm.libraryCardActions;
+        const items = reg ? reg.list(song) : [];
+        const menu = document.createElement('div');
+        menu.className = 'v3-card-menu absolute top-10 right-2 z-30 min-w-[10rem] bg-fb-card border border-fb-border/60 rounded-lg shadow-xl py-1 text-sm';
+        const rows = [
+            { id: '__play', label: 'Play', run: () => window.playSong && window.playSong(enc(song.filename)) },
+            ...items.map((a) => ({ id: a.id, label: a.label, destructive: a.destructive, enabled: a.enabled, plugin: a.pluginId })),
+        ];
+        menu.innerHTML = rows.map((r) =>
+            '<button data-act="' + esc(r.id) + '" class="w-full text-left px-3 py-1.5 hover:bg-fb-card/60 ' +
+            (r.enabled === false ? 'opacity-40 cursor-not-allowed ' : '') +
+            (r.destructive ? 'text-fb-accent' : 'text-fb-text') + '">' + esc(r.label) +
+            (r.plugin && r.plugin !== 'core' ? '<span class="text-[10px] text-fb-textDim ml-1">' + esc(r.plugin) + '</span>' : '') + '</button>').join('');
+        cardEl.appendChild(menu);
+        menu.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const id = b.getAttribute('data-act');
+            menu.remove();
+            if (id === '__play') { window.playSong && window.playSong(enc(song.filename)); return; }
+            if (reg) await reg.run(id, song, { source: 'v3-songs' });
+        }));
+        const closer = (e) => { if (!menu.contains(e.target) && e.target !== anchorBtn) { menu.remove(); document.removeEventListener('click', closer); } };
+        setTimeout(() => document.addEventListener('click', closer), 0);
     }
 
     function wireCards(scope) {
         scope.querySelectorAll('[data-fn]').forEach((el) => {
             const fn = el.getAttribute('data-fn');
-            el.querySelectorAll('[data-play]').forEach((pe) => pe.addEventListener('click', () => window.playSong && window.playSong(enc(fn))));
+            const song = state.songsById[fn] || { filename: fn };
+            el.querySelectorAll('[data-play]').forEach((pe) => pe.addEventListener('click', (e) => {
+                if (state.selectMode) { e.preventDefault(); toggleSelect(fn, el); return; }
+                window.playSong && window.playSong(enc(fn));
+            }));
+            el.querySelector('[data-menu]')?.addEventListener('click', (e) => { e.stopPropagation(); openCardMenu(el, song, e.currentTarget); });
+            el.querySelectorAll('[data-arr]').forEach((ab) => ab.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const idx = ab.getAttribute('data-arr');
+                if (window.playSong) window.playSong(enc(fn), idx === '' ? undefined : Number(idx));
+            }));
             el.querySelector('[data-fav]')?.addEventListener('click', async (e) => {
                 e.stopPropagation();
                 const btn = e.currentTarget;
@@ -111,6 +162,85 @@
         });
     }
 
+    // ── Multi-select + batch actions ──────────────────────────────────────--
+    function toggleSelect(fn, el) {
+        if (state.selected.has(fn)) state.selected.delete(fn); else state.selected.add(fn);
+        const on = state.selected.has(fn);
+        const cb = el.querySelector('[data-select]'); if (cb) cb.checked = on;
+        el.querySelector('[data-play]')?.classList.toggle('ring-2', on);
+        el.querySelector('[data-play]')?.classList.toggle('ring-fb-primary', on);
+        renderBatchBar();
+    }
+
+    function setSelectMode(on) {
+        state.selectMode = on;
+        if (!on) state.selected.clear();
+        const btn = document.getElementById('v3-songs-select');
+        if (btn) btn.className = btnCtrl + (on ? ' bg-fb-primary text-white' : '');
+        reload();           // re-render cards with/without checkboxes
+        renderBatchBar();
+    }
+
+    function renderBatchBar() {
+        let bar = document.getElementById('v3-songs-batch');
+        if (!state.selectMode || state.selected.size === 0) { if (bar) bar.remove(); return; }
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.id = 'v3-songs-batch';
+            bar.className = 'fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 bg-fb-card border border-fb-border/60 rounded-full shadow-xl px-4 py-2';
+            document.body.appendChild(bar);
+        }
+        bar.innerHTML =
+            '<span class="text-sm text-fb-text">' + state.selected.size + ' selected</span>' +
+            '<button data-batch="playlist" class="text-sm bg-fb-primary hover:bg-fb-primaryHi text-white px-3 py-1 rounded-full">Add to playlist</button>' +
+            '<button data-batch="saved" class="text-sm bg-fb-card/60 hover:bg-fb-card border border-fb-border/50 text-fb-text px-3 py-1 rounded-full">Save for Later</button>' +
+            '<button data-batch="clear" class="text-sm text-fb-textDim hover:text-fb-text px-2">Clear</button>';
+        bar.querySelector('[data-batch="clear"]').addEventListener('click', () => { state.selected.clear(); reload(); renderBatchBar(); });
+        bar.querySelector('[data-batch="saved"]').addEventListener('click', batchSave);
+        bar.querySelector('[data-batch="playlist"]').addEventListener('click', batchAddToPlaylist);
+    }
+
+    async function batchSave() {
+        const lists = (await jget('/api/playlists')) || [];
+        const saved = lists.find((p) => p.system_key === 'saved_for_later');
+        let present = new Set();
+        if (saved) { const pl = await jget('/api/playlists/' + saved.id); present = new Set((pl.songs || []).map((s) => s.filename)); }
+        // Additive: only toggle (add) songs not already saved.
+        for (const fn of state.selected) {
+            if (!present.has(fn)) {
+                try { await fetch('/api/saved/toggle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filename: fn }) }); } catch (e) { /* */ }
+            }
+        }
+        finishBatch();
+    }
+
+    async function batchAddToPlaylist() {
+        const lists = (await jget('/api/playlists')) || [];
+        const choices = lists.filter((p) => !p.system_key);
+        const labels = choices.map((p, i) => (i + 1) + '. ' + p.name).join('\n');
+        const ans = (window.prompt('Add ' + state.selected.size + ' song(s) to which playlist?\n' + labels + '\n\nEnter a number, or a new playlist name:', '') || '').trim();
+        if (!ans) return;
+        let pid = null;
+        const num = parseInt(ans, 10);
+        if (!isNaN(num) && choices[num - 1]) pid = choices[num - 1].id;
+        else { const created = await jsend('POST', '/api/playlists', { name: ans }); pid = created && created.id; }
+        if (!pid) return;
+        for (const fn of state.selected) {
+            try { await fetch('/api/playlists/' + pid + '/songs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filename: fn }) }); } catch (e) { /* */ }
+        }
+        finishBatch();
+    }
+
+    function finishBatch() {
+        state.selected.clear();
+        if (window.v3Playlists) { try { window.v3Playlists.refresh(); window.v3Playlists.refreshSaved(); } catch (e) { /* */ } }
+        reload(); renderBatchBar();
+    }
+
+    async function jsend(method, url, body) {
+        try { const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return r.ok ? r.json() : null; } catch (e) { return null; }
+    }
+
     // ── Grid (paged + infinite scroll) ─────────────────────────────────────--
     async function loadGrid(reset) {
         if (state.loading) return;
@@ -122,7 +252,7 @@
         state.loading = false;
         if (!data) return;
         state.total = data.total || 0;
-        (data.songs || []).forEach((s) => { grid.insertAdjacentHTML('beforeend', songCard(s)); });
+        (data.songs || []).forEach((s) => { state.songsById[s.filename] = s; grid.insertAdjacentHTML('beforeend', songCard(s)); });
         wireCards(grid);
         const countEl = document.getElementById('v3-songs-count');
         if (countEl) countEl.textContent = state.total + ' song' + (state.total === 1 ? '' : 's');
@@ -168,6 +298,7 @@
         host.innerHTML = '<p class="text-fb-textDim text-sm">Loading…</p>';
         const data = await jget('/api/library/artists?' + queryParams({ size: 200 }).toString());
         if (!data || !data.artists) { host.innerHTML = '<p class="text-fb-textDim text-sm">Nothing here.</p>'; return; }
+        (data.artists || []).forEach((a) => (a.albums || []).forEach((al) => (al.songs || []).forEach((s) => { state.songsById[s.filename] = s; })));
         host.innerHTML = data.artists.map((a) =>
             '<details class="border-b border-fb-border/40"><summary class="cursor-pointer py-2 text-fb-text flex items-center justify-between">' +
             '<span>' + esc(a.name) + '</span><span class="text-xs text-fb-textDim">' + a.song_count + '</span></summary>' +
@@ -273,7 +404,7 @@
 
         const opt = (arr, sel) => arr.map(([v, l]) => '<option value="' + esc(v) + '"' + (v === sel ? ' selected' : '') + '>' + esc(l) + '</option>').join('');
         const provOpts = providers.map((p) => '<option value="' + esc(p.id) + '"' + (p.id === state.provider ? ' selected' : '') + '>' + esc(p.label || p.id) + '</option>').join('');
-        const ctrl = 'bg-gray-800/50 border border-gray-700 rounded-md px-3 py-2 text-sm text-fb-text outline-none focus:border-fb-primary';
+        const ctrl = btnCtrl;
 
         root.innerHTML =
             '<div class="max-w-7xl mx-auto p-6 md:p-8">' +
@@ -285,6 +416,7 @@
             '<select id="v3-songs-sort" class="' + ctrl + '">' + opt(SORTS, state.sort) + '</select>' +
             '<select id="v3-songs-format" class="' + ctrl + '">' + opt(FORMATS, state.format) + '</select>' +
             '<button id="v3-songs-filters" class="relative ' + ctrl + ' flex items-center gap-2">Filters<span id="v3-songs-filter-count" class="hidden bg-fb-primary text-white text-xs rounded-full px-1.5">0</span></button>' +
+            '<button id="v3-songs-select" class="' + ctrl + (state.selectMode ? ' bg-fb-primary text-white' : '') + '">Select</button>' +
             '<button id="v3-songs-upload" class="' + ctrl + '">Upload</button>' +
             '</div></div>' +
             '<div id="v3-songs-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-4"></div>' +
@@ -310,6 +442,7 @@
             const legacy = document.getElementById('upload-songs-file');
             if (legacy) legacy.click();  // reuse the legacy hidden input + uploadSongs()
         });
+        byId('v3-songs-select').addEventListener('click', () => setSelectMode(!state.selectMode));
         const setView = (v) => {
             state.view = v;
             byId('v3-songs-grid-btn').className = 'px-3 py-2 text-sm ' + (v === 'grid' ? 'bg-fb-primary text-white' : 'text-fb-textDim');
