@@ -794,6 +794,10 @@
         const stale = _denyIfStale('resume', args); if (stale) return stale;
         const missing = _denyIfNoTarget('resume', args); if (missing) return missing;
         const blocked = _userPriorityBlocks('resume', { ...args, requesterId }); if (blocked) return blocked;
+        // A user-priority resume is itself a user action that lifts a prior
+        // user-pause override — record it so it stops blocking later
+        // normal-priority resumes (the block keys off lastUserAction.command).
+        if (_priority(args) === 'user') { commandSequence += 1; lastUserAction = { command: 'resume', sequence: commandSequence, requesterId, createdAt: _now() }; }
         const session = currentSession;
         try {
             if (transportAdapter && typeof transportAdapter.resume === 'function') {
