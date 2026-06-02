@@ -127,6 +127,24 @@
         '<svg class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">' +
         '<path d="M21.66 3.34a1.2 1.2 0 0 0-1.7 0l-2.1 2.1-.7-.7a1 1 0 0 0-1.42 1.42l.3.3-6.06 6.05a4.5 4.5 0 1 0 1.42 1.42l6.05-6.06.3.3a1 1 0 0 0 1.42-1.42l-.7-.7 2.1-2.1a1.2 1.2 0 0 0 0-1.7zM7 19a2 2 0 1 1 0-4 2 2 0 0 1 0 4z"/></svg>';
 
+    // Instrument-menu open/close helpers keyed by id (NOT a captured element),
+    // so they survive renderInstrument() replacing the menu node. closeInstMenu
+    // is a stable named handler so it can be registered/removed across opens.
+    function liveInstMenu() {
+        const host = document.getElementById('v3-badge-instrument');
+        return host ? host.querySelector('[data-inst-menu]') : null;
+    }
+    function closeInstMenu() { const m = liveInstMenu(); if (m) m.classList.add('hidden'); }
+    function openInstMenu() {
+        const m = liveInstMenu();
+        if (!m) return;
+        m.classList.remove('hidden');
+        // (Re)register the outside-click closer for whatever the CURRENT menu
+        // node is — dedupe first so repeated opens don't stack listeners.
+        document.removeEventListener('click', closeInstMenu);
+        document.addEventListener('click', closeInstMenu, { once: true });
+    }
+
     function renderInstrument() {
         const host = document.getElementById('v3-badge-instrument');
         if (!host) return;
@@ -151,18 +169,18 @@
 
         const toggle = host.querySelector('[data-inst-toggle]');
         const menu = host.querySelector('[data-inst-menu]');
-        // Register the outside-click closer only when the menu OPENS. Doing it
-        // at render time meant the first unrelated document click consumed the
-        // {once} listener while the menu was still hidden, so later opens
-        // wouldn't close on an outside click.
+        // Open/close via the id-based helpers so the outside-click closer always
+        // targets the live menu (renderInstrument may replace this node) and is
+        // only armed while the menu is actually open.
         toggle.addEventListener('click', (e) => {
             e.stopPropagation();
-            const opening = menu.classList.contains('hidden');
-            menu.classList.toggle('hidden');
-            if (opening) document.addEventListener('click', () => menu.classList.add('hidden'), { once: true });
+            if (menu.classList.contains('hidden')) openInstMenu();
+            else { closeInstMenu(); document.removeEventListener('click', closeInstMenu); }
         });
         menu.addEventListener('click', (e) => e.stopPropagation());
-        const keepOpen = () => document.getElementById('v3-badge-instrument').querySelector('[data-inst-menu]').classList.remove('hidden');
+        // After a settings change re-renders the menu, re-open the NEW node and
+        // re-arm its outside-click closer (openInstMenu re-queries by id).
+        const keepOpen = openInstMenu;
         menu.querySelectorAll('[data-pill="inst"]').forEach((b) => b.addEventListener('click', async () => {
             const v = b.getAttribute('data-val');
             const counts = STRING_COUNTS[v];
