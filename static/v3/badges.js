@@ -50,10 +50,19 @@
                 const tunings = TUNINGS[instrument];
                 let ref = Number(s.reference_pitch);
                 if (!Number.isFinite(ref)) ref = 440;
+                // tuning: a known named tuning is used as-is; a custom
+                // offset-array tuning (see /api/settings) is PRESERVED rather
+                // than discarded — the named-tuning badge can't label it yet
+                // (tracked for P23), and pushToTuner()/renderTuner() guard the
+                // non-string case — anything else falls back to the default.
+                let tuning;
+                if (typeof s.tuning === 'string') tuning = tunings.includes(s.tuning) ? s.tuning : tunings[0];
+                else if (Array.isArray(s.tuning)) tuning = s.tuning;
+                else tuning = tunings[0];
                 settings = {
                     instrument: instrument,
                     string_count: counts.includes(sc) ? sc : counts[0],
-                    tuning: (typeof s.tuning === 'string' && tunings.includes(s.tuning)) ? s.tuning : tunings[0],
+                    tuning: tuning,
                     reference_pitch: Math.min(450, Math.max(430, ref)),
                 };
             }
@@ -88,10 +97,16 @@
     async function pushToTuner() {
         try {
             const lastInstrument = settings.instrument + '-' + settings.string_count; // e.g. guitar-6, bass-4
-            const lastTuning = TUNER_NAME[settings.tuning] || settings.tuning;
+            // The tuner plugin keys its config by tuning NAME. A custom
+            // offset-array tuning has no name, so sync only the instrument and
+            // skip lastTuning rather than POST an array the plugin can't parse.
+            const body = { lastInstrument };
+            if (typeof settings.tuning === 'string') {
+                body.lastTuning = TUNER_NAME[settings.tuning] || settings.tuning;
+            }
             await fetch('/api/plugins/tuner/config', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ lastInstrument, lastTuning }),
+                body: JSON.stringify(body),
             });
             if (typeof window._tunerReloadConfig === 'function') await window._tunerReloadConfig();
         } catch (e) { /* tuner plugin may be absent */ }
