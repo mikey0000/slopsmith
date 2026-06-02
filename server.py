@@ -764,6 +764,11 @@ class MetadataDB:
             return cur.rowcount > 0
 
     def get_playlist(self, pid: int) -> dict | None:
+        # A path-param int outside SQLite's 64-bit range raises OverflowError at
+        # bind time (→ 500). Treat it as a miss; every mutating playlist handler
+        # gates on this first, so the guard covers them too.
+        if not isinstance(pid, int) or not (-(2**63) <= pid < 2**63):
+            return None
         head = self.conn.execute(
             "SELECT id, name, system_key, created_at, updated_at FROM playlists WHERE id = ?", (pid,)
         ).fetchone()
@@ -3514,7 +3519,7 @@ def api_award_xp(data: dict):
         return JSONResponse({"error": "amount must be an integer"}, status_code=400)
     try:
         amount = int(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):   # OverflowError: int(inf) from JSON 1e309
         return JSONResponse({"error": "amount must be an integer"}, status_code=400)
     # Upper-bound it: an unbounded value overflows SQLite's 64-bit INTEGER on
     # bind (→ 500) and no real run awards anywhere near this.
@@ -3537,7 +3542,9 @@ def api_record_stats(data: dict):
         return JSONResponse({"error": "filename required"}, status_code=400)
     try:
         arrangement = int(data.get("arrangement", 0) or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):   # OverflowError: int(inf)
+        arrangement = 0
+    if not (0 <= arrangement < 2**63):   # keep it bindable to SQLite INTEGER
         arrangement = 0
     score = data.get("score")
     accuracy = data.get("accuracy")
@@ -3945,7 +3952,7 @@ def save_settings(data: dict):
                 return {"error": "string_count must be an integer 4–8"}
             try:
                 sc = int(raw)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):   # OverflowError: int(inf)
                 return {"error": "string_count must be an integer 4–8"}
             if sc < 4 or sc > 8:
                 return {"error": "string_count must be an integer 4–8"}
