@@ -294,14 +294,18 @@
 
     function _emitPlayback(event, payload = {}) {
         const name = _eventName(event);
+        // Sanitized caller payload first, canonical session fields last, so a
+        // caller-/transport-controlled payload (e.g. via transportEvent or
+        // recordRouteChange) can never override the authoritative sessionId,
+        // state, target, media, loop, or route and spoof the event identity.
         const safePayload = {
+            ..._safeValue(payload, 0, 'exported'),
             sessionId: currentSession.sessionId,
             state: currentSession.state,
             target: _publicTarget(currentSession.target, payload.exportMode || 'exported'),
             media: _publicMedia(currentSession.media),
             loop: _clone(currentSession.loop),
             route: _clone(currentSession.route),
-            ..._safeValue(payload, 0, 'exported'),
         };
         _recordLifecycle(name, safePayload);
         if (typeof capabilities.emitEvent === 'function') capabilities.emitEvent('playback', name, safePayload);
@@ -606,7 +610,9 @@
         const requesterId = _requesterId(args.requesterId || ctx.requester || 'core.player.controls');
         registerRequester({ requesterId, kind: args.kind || (args.authorization === 'user-action' ? 'user' : 'plugin'), priority: _priority(args), authorization: args.authorization || 'none', lastActionAt: _now() });
         if (!args.target || typeof args.target !== 'object') {
-            _emitPlayback('unavailable', { requesterId, reason: 'no target' });
+            // A missing target is a malformed request, not an unavailable route;
+            // return the no-target outcome without emitting an 'unavailable'
+            // lifecycle event that would mislead observers/diagnostics.
             return _outcome('start', 'no-target', 'no-target', 'No playback target supplied', { requesterId });
         }
         const freshStart = !currentSession.target || currentSession.state === 'idle' || currentSession.state === 'stopped' || currentSession.state === 'ended';
@@ -633,6 +639,14 @@
                 _emitPlayback('failed', { requesterId, reason: currentSession.transport.reason });
                 return _outcome('start', 'failed', 'failed', currentSession.transport.reason, { requesterId });
             }
+        } else {
+            // No transport adapter is wired up, so nothing can actually start.
+            // Report the route as unavailable instead of falsely transitioning
+            // to ready/playing and emitting a success lifecycle event.
+            const reason = 'No playback transport adapter is registered';
+            _setState('unavailable', { requesterId, readiness: 'unavailable', reason });
+            _emitPlayback('unavailable', { requesterId, reason });
+            return _outcome('start', 'unavailable', 'unavailable', reason, { requesterId });
         }
         const nextState = currentSession.state === 'loading'
             ? (currentSession.transport.isPlaying ? 'playing' : 'ready')
