@@ -385,7 +385,13 @@
         currentSession.state = state;
         currentSession.transport.state = state;
         currentSession.transport.isSeeking = state === 'seeking';
-        currentSession.transport.isPlaying = state === 'playing';
+        // 'degraded' is a route change (e.g. desktop -> browser-media fallback),
+        // not a transport change, so playback can continue through it — preserve
+        // the current isPlaying unless a caller passes an explicit value.
+        currentSession.transport.isPlaying = typeof details.isPlaying === 'boolean'
+            ? details.isPlaying
+            : (state === 'playing' ? true
+                : (state === 'degraded' ? currentSession.transport.isPlaying : false));
         currentSession.transport.readiness = details.readiness || (state === 'loading' ? 'loading' : (state === 'failed' ? 'failed' : (state === 'unavailable' ? 'unavailable' : (state === 'idle' ? 'idle' : 'ready'))));
         currentSession.transport.requesterId = _requesterId(details.requesterId || currentSession.transport.requesterId, 'unknown');
         currentSession.transport.priority = details.priority || currentSession.transport.priority || 'normal';
