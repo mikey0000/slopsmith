@@ -250,8 +250,12 @@
         hooks.installed = true;
         hooks.baseShowScreen = window.showScreen;
         window.showScreen = function (id) {
-            const r = hooks.baseShowScreen ? hooks.baseShowScreen.apply(this, arguments) : undefined;
-            try { hooks.syncActive && hooks.syncActive(id); } catch (e) { /* non-fatal */ }
+            // Route every "go to the library" navigation to the v3 native Songs
+            // screen instead of the legacy #home library, so player-close,
+            // settings-back, the hidden legacy navbar, etc. all stay in v3.
+            const target = (id === 'home') ? 'v3-songs' : id;
+            const r = hooks.baseShowScreen ? hooks.baseShowScreen.call(this, target) : undefined;
+            try { hooks.syncActive && hooks.syncActive(target); } catch (e) { /* non-fatal */ }
             return r;
         };
     }

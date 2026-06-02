@@ -12,7 +12,23 @@
     const sm = window.slopsmith;
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
         { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const enc = encodeURIComponent;
     const jget = async (u) => { try { const r = await fetch(u); return r.ok ? r.json() : null; } catch (e) { return null; } };
+
+    function libArtUrl(song) {
+        const v = song.mtime ? ('?v=' + Math.floor(song.mtime)) : '';
+        return '/api/song/' + enc(song.filename) + '/art' + v;
+    }
+
+    // A random library song (for the "Pick a song" card when nothing's been played).
+    async function randomSong() {
+        const stats = await jget('/api/library/stats');
+        const total = (stats && (stats.total_songs ?? stats.total)) || 0;
+        if (!total) return null;
+        const idx = Math.floor(Math.random() * total);
+        const data = await jget('/api/library?size=1&page=' + idx);
+        return data && data.songs && data.songs[0] ? data.songs[0] : null;
+    }
 
     // Accuracy badge ramp (design/04-badges.md §C): ≥90% good, 50–89% mid, <50% low.
     function accuracyBadge(acc) {
@@ -66,6 +82,20 @@
         const pluginCount = Array.isArray(plugins)
             ? plugins.filter((p) => (p && (p.status || 'ready') === 'ready')).length : 0;
 
+        // "Jump back in": scored recents, else fall back to recently-added songs
+        // so the section is never empty on a fresh profile.
+        let recentList = Array.isArray(recent) ? recent : [];
+        if (!recentList.length) {
+            const lib = await jget('/api/library?sort=recent&size=12&page=0');
+            recentList = ((lib && lib.songs) || []).map((s) => ({
+                filename: s.filename, title: s.title, artist: s.artist,
+                art_url: libArtUrl(s), best_accuracy: null,
+            }));
+        }
+        // When nothing's been played, the Continue card becomes a random
+        // pick-a-song that plays on click.
+        const pick = (cont && cont.filename) ? null : await randomSong();
+
         // Continue card.
         let continueCard;
         if (cont && cont.filename) {
@@ -75,7 +105,7 @@
             const bars = Array.from({ length: segs }, (_, i) =>
                 '<span class="flex-1 h-1.5 rounded-full ' + (i < filled ? 'bg-fb-primary' : 'bg-gray-500/40') + '"></span>').join('');
             continueCard =
-                '<button id="v3-continue" class="group relative text-left rounded-xl overflow-hidden border border-fb-border/50 bg-fb-card min-h-[200px] flex flex-col justify-end">' +
+                '<button id="v3-continue" class="group relative text-left rounded-xl overflow-hidden border border-fb-border/50 bg-fb-card min-h-[300px] flex flex-col justify-end">' +
                 songArt(cont.art_url, 'absolute inset-0 w-full h-full object-cover opacity-60 group-hover:opacity-70 transition') +
                 '<div class="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent"></div>' +
                 tuningChip(cont.tuning_name, 'absolute top-3 right-3') +
@@ -85,17 +115,28 @@
                 '<div class="text-sm text-fb-textDim truncate mb-3">' + esc(cont.artist) + '</div>' +
                 '<div class="flex gap-1">' + bars + '</div></div>' +
                 '<span class="absolute top-3 left-3 text-fb-text/80 group-hover:text-fb-text">▶</span></button>';
+        } else if (pick) {
+            continueCard =
+                '<button id="v3-pick" data-fn="' + esc(pick.filename) + '" class="group relative text-left rounded-xl overflow-hidden border border-fb-border/50 bg-fb-card min-h-[300px] flex flex-col justify-end">' +
+                songArt(libArtUrl(pick), 'absolute inset-0 w-full h-full object-cover opacity-60 group-hover:opacity-70 transition') +
+                '<div class="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent"></div>' +
+                tuningChip(pick.tuning_name, 'absolute top-3 right-3') +
+                '<div class="relative p-4">' +
+                '<div class="text-xs uppercase tracking-wider text-fb-textDim mb-1">Pick a song</div>' +
+                '<div class="text-fb-text font-bold truncate">' + esc(pick.title) + '</div>' +
+                '<div class="text-sm text-fb-textDim truncate">' + esc(pick.artist) + '</div></div>' +
+                '<span class="absolute top-3 left-3 text-fb-text/80 group-hover:text-fb-text">▶</span></button>';
         } else {
             continueCard =
-                '<div class="rounded-xl border border-fb-border/50 bg-fb-card/60 min-h-[200px] flex flex-col items-center justify-center text-center p-4">' +
+                '<div class="rounded-xl border border-fb-border/50 bg-fb-card/60 min-h-[300px] flex flex-col items-center justify-center text-center p-4">' +
                 '<div class="text-fb-textDim text-sm mb-3">Pick a song to get started</div>' +
                 '<button id="v3-continue-pick" class="bg-fb-card hover:bg-fb-card/70 border border-fb-border/50 text-fb-text text-sm px-4 py-2 rounded-md">Browse library</button></div>';
         }
 
         // Recently played.
         let recentSection;
-        if (Array.isArray(recent) && recent.length) {
-            const cards = recent.map((r) =>
+        if (recentList.length) {
+            const cards = recentList.map((r) =>
                 '<button data-recent="' + esc(r.filename) + '" class="group text-left">' +
                 '<div class="relative aspect-square rounded-lg overflow-hidden bg-fb-card">' +
                 songArt(r.art_url, 'w-full h-full object-cover transition-transform duration-300 group-hover:scale-105') +
@@ -119,7 +160,7 @@
                 '<a href="' + esc(changelogUrl) + '" target="_blank" rel="noopener" class="text-fb-primary hover:text-fb-primaryHi">Patch Notes for ' + esc(ver) + '</a>?</p>' : '') +
             // Featured grid: hero + continue
             '<div class="grid lg:grid-cols-3 gap-6 mt-6">' +
-            '<div class="lg:col-span-2 relative rounded-xl overflow-hidden min-h-[200px] flex items-center bg-fb-bg">' +
+            '<div class="lg:col-span-2 relative rounded-xl overflow-hidden min-h-[300px] flex items-center bg-fb-bg">' +
             // Hero artwork (neon note-highway), right-anchored. Placeholder
             // cropped from the design mock — swap static/v3/brand/hero.png for
             // the designer's high-res original (same path) when available.
@@ -151,13 +192,15 @@
         const startBtn = root.querySelector('#v3-start');
         if (startBtn) startBtn.addEventListener('click', () => {
             if (cont && cont.filename) resume(cont.filename, cont.last_position);
-            else window.showScreen && window.showScreen('home');
+            else if (pick) window.playSong && window.playSong(enc(pick.filename));
+            else window.showScreen && window.showScreen('v3-songs');
         });
         root.querySelector('#v3-continue')?.addEventListener('click', () => resume(cont.filename, cont.last_position));
-        root.querySelector('#v3-continue-pick')?.addEventListener('click', () => window.showScreen && window.showScreen('home'));
+        root.querySelector('#v3-pick')?.addEventListener('click', () => window.playSong && window.playSong(enc(pick.filename)));
+        root.querySelector('#v3-continue-pick')?.addEventListener('click', () => window.showScreen && window.showScreen('v3-songs'));
         root.querySelector('#v3-lobby-btn')?.addEventListener('click', openLobby);
         root.querySelectorAll('[data-recent]').forEach((b) =>
-            b.addEventListener('click', () => window.playSong && window.playSong(b.getAttribute('data-recent'))));
+            b.addEventListener('click', () => window.playSong && window.playSong(enc(b.getAttribute('data-recent')))));
 
         // Let prompt 18 enhance the audio-routing card once it exists.
         if (window.v3AudioRouting && typeof window.v3AudioRouting.render === 'function') {
