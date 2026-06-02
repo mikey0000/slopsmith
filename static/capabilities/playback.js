@@ -583,6 +583,10 @@
             data.redaction.trimmedForBudget = true;
             encoded = JSON.stringify(data);
         }
+        // Budget trimming above bumps history.current.droppedCounts; mirror the
+        // final tally into redaction.droppedCounts so the summary matches the
+        // history actually returned (it was cloned pre-trim).
+        data.redaction.droppedCounts = _clone(data.history.current.droppedCounts);
         return _safeValue(data, 0, exportMode);
     }
 
@@ -604,6 +608,14 @@
         const normalized = OUTCOMES.has(outcome) ? outcome : 'failed';
         _recordOutcome(command, normalized, { status, reason, ...payload });
         return { outcome: normalized, status: status || normalized, reason: _boundedReason(reason), payload };
+    }
+
+    // dispatch() runs command handlers concurrently with no per-capability
+    // lock, so any handler that awaits the transport adapter must re-check that
+    // the session it started with is still current before mutating state — a
+    // newer start/stop may have replaced it mid-await.
+    function _supersededOutcome(command, session, requesterId, extra = {}) {
+        return _outcome(command, 'stale', 'stale', `Playback session was superseded during ${command}`, { requesterId, sessionId: session.sessionId, ...extra });
     }
 
     function _commandArgs(ctx) {
@@ -657,13 +669,10 @@
         if (transportAdapter && typeof transportAdapter.start === 'function') {
             try {
                 const result = await transportAdapter.start({ ...args, target: args.target, normalizedTarget: target, requesterId });
-                // dispatch() runs commands concurrently with no per-capability
-                // lock, so a newer start/stop may have replaced the session while
-                // we awaited the adapter. Don't merge a stale result into it.
-                if (currentSession !== session) return _outcome('start', 'stale', 'stale', 'Playback session was superseded during start', { requesterId, sessionId: session.sessionId });
+                if (currentSession !== session) return _supersededOutcome('start', session, requesterId);
                 _mergeTransportSnapshot(result);
             } catch (err) {
-                if (currentSession !== session) return _outcome('start', 'stale', 'stale', 'Playback session was superseded during start', { requesterId, sessionId: session.sessionId });
+                if (currentSession !== session) return _supersededOutcome('start', session, requesterId);
                 _setState('failed', { requesterId, reason: err && err.message ? err.message : String(err) });
                 _emitPlayback('failed', { requesterId, reason: currentSession.transport.reason });
                 return _outcome('start', 'failed', 'failed', currentSession.transport.reason, { requesterId });
@@ -713,8 +722,13 @@
         commandSequence += 1;
         if (_priority(args) === 'user') lastUserAction = { command: 'pause', sequence: commandSequence, requesterId, createdAt: _now() };
         if (currentSession.state === 'stopped') return _outcome('pause', 'stopped', 'stopped', 'Playback is already stopped', { requesterId });
+        const session = currentSession;
         try { if (transportAdapter && typeof transportAdapter.pause === 'function') await transportAdapter.pause({ requesterId }); }
-        catch (err) { return _outcome('pause', 'failed', 'failed', err && err.message ? err.message : String(err), { requesterId }); }
+        catch (err) {
+            if (currentSession !== session) return _supersededOutcome('pause', session, requesterId);
+            return _outcome('pause', 'failed', 'failed', err && err.message ? err.message : String(err), { requesterId });
+        }
+        if (currentSession !== session) return _supersededOutcome('pause', session, requesterId);
         _setState('paused', { requesterId, priority: _priority(args) });
         _recordOutcome('pause', 'handled', { status: 'paused', requesterId });
         _emitPlayback('paused', { requesterId });
@@ -727,12 +741,18 @@
         const stale = _denyIfStale('resume', args); if (stale) return stale;
         const missing = _denyIfNoTarget('resume', args); if (missing) return missing;
         const blocked = _userPriorityBlocks('resume', { ...args, requesterId }); if (blocked) return blocked;
+        const session = currentSession;
         try {
             if (transportAdapter && typeof transportAdapter.resume === 'function') {
                 const result = await transportAdapter.resume({ requesterId });
+                if (currentSession !== session) return _supersededOutcome('resume', session, requesterId);
                 if (result && result.unavailable) return _outcome('resume', 'unavailable', 'unavailable', result.reason || 'Media route cannot resume', { requesterId });
             }
-        } catch (err) { return _outcome('resume', 'failed', 'failed', err && err.message ? err.message : String(err), { requesterId }); }
+        } catch (err) {
+            if (currentSession !== session) return _supersededOutcome('resume', session, requesterId);
+            return _outcome('resume', 'failed', 'failed', err && err.message ? err.message : String(err), { requesterId });
+        }
+        if (currentSession !== session) return _supersededOutcome('resume', session, requesterId);
         _setState('playing', { requesterId, priority: _priority(args) });
         _recordOutcome('resume', 'handled', { status: 'playing', requesterId });
         _emitPlayback('resumed', { requesterId });
@@ -748,8 +768,10 @@
         commandSequence += 1;
         if (_priority(args) === 'user') lastUserAction = { command: 'stop', sequence: commandSequence, requesterId, createdAt: _now() };
         let failedReason = '';
+        const session = currentSession;
         try { if (transportAdapter && typeof transportAdapter.stop === 'function') await transportAdapter.stop({ requesterId, reason: args.reason }); }
         catch (err) { failedReason = err && err.message ? err.message : String(err); }
+        if (currentSession !== session) return _supersededOutcome('stop', session, requesterId);
         _setState('stopped', { requesterId, priority: _priority(args), reason: args.reason || failedReason });
         _recordOutcome('stop', failedReason ? 'failed' : 'stopped', { status: 'stopped', requesterId, reason: failedReason || args.reason });
         _emitPlayback('stopped', { requesterId, reason: args.reason || failedReason });
@@ -774,13 +796,11 @@
         try {
             result = await transportAdapter.seek({ time: requestedTime, requesterId, reason: args.reason });
         } catch (err) {
-            // A newer session may have replaced this one while awaiting the
-            // adapter (dispatch is concurrent); don't flip its state back.
-            if (currentSession !== session) return _outcome('seek', 'stale', 'stale', 'Playback session was superseded during seek', { requesterId, requestedTime, fromTime, sessionId: session.sessionId });
+            if (currentSession !== session) return _supersededOutcome('seek', session, requesterId, { requestedTime, fromTime });
             _setState(wasPlaying ? 'playing' : 'paused', { requesterId, reason: 'seek failed' });
             return _outcome('seek', 'failed', 'failed', err && err.message ? err.message : String(err), { requesterId, requestedTime, fromTime });
         }
-        if (currentSession !== session) return _outcome('seek', 'stale', 'stale', 'Playback session was superseded during seek', { requesterId, requestedTime, fromTime, sessionId: session.sessionId });
+        if (currentSession !== session) return _supersededOutcome('seek', session, requesterId, { requestedTime, fromTime });
         const completed = result && result.completed !== false;
         const landedTime = _number(result && result.to, _number(result && result.landedTime, null));
         const actualFrom = _number(result && result.from, fromTime);
@@ -817,11 +837,14 @@
             return _outcome('set-loop', 'failed', 'rejected', 'Invalid loop boundaries', { requesterId });
         }
         let ok = true;
+        const session = currentSession;
         try { if (transportAdapter && typeof transportAdapter.setLoop === 'function') ok = await transportAdapter.setLoop({ startTime, endTime, requesterId }); }
         catch (err) {
+            if (currentSession !== session) return _supersededOutcome('set-loop', session, requesterId);
             _emitPlayback('loop-rejected', { requesterId, reason: err && err.message ? err.message : String(err) });
             return _outcome('set-loop', 'failed', 'failed', err && err.message ? err.message : String(err), { requesterId });
         }
+        if (currentSession !== session) return _supersededOutcome('set-loop', session, requesterId);
         if (!ok) {
             _emitPlayback('loop-rejected', { requesterId, reason: 'loop-set seek did not land on target' });
             return _outcome('set-loop', 'cancelled', 'cancelled', 'Loop-set seek did not land on target', { requesterId });
@@ -837,8 +860,13 @@
         const requesterId = _requesterId(args.requesterId || ctx.requester || 'unknown');
         const stale = _denyIfStale('clear-loop', args); if (stale) return stale;
         const missing = _denyIfNoTarget('clear-loop', args); if (missing) return missing;
+        const session = currentSession;
         try { if (transportAdapter && typeof transportAdapter.clearLoop === 'function') await transportAdapter.clearLoop({ requesterId }); }
-        catch (err) { return _outcome('clear-loop', 'failed', 'failed', err && err.message ? err.message : String(err), { requesterId }); }
+        catch (err) {
+            if (currentSession !== session) return _supersededOutcome('clear-loop', session, requesterId);
+            return _outcome('clear-loop', 'failed', 'failed', err && err.message ? err.message : String(err), { requesterId });
+        }
+        if (currentSession !== session) return _supersededOutcome('clear-loop', session, requesterId);
         currentSession.loop = _inactiveLoop('cleared');
         currentSession.media.loop = _clone(currentSession.loop);
         _recordOutcome('clear-loop', 'handled', { status: 'cleared', requesterId });
