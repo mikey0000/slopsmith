@@ -1039,7 +1039,10 @@
         if (name === 'route-changing') _updateRoute({ ...source, state: 'switching' });
         if (name === 'route-changed') _updateRoute(source);
         _emitPlayback(name, source);
-        _recordOutcome(name, name === 'stopped' ? 'stopped' : 'handled', { status: currentSession.state, requesterId: source.requesterId, reason: source.reason });
+        // Record failure-shaped lifecycle events (failed/unavailable/degraded/
+        // stopped) under their own outcome rather than 'handled', so diagnostics
+        // history matches the actual transition.
+        _recordOutcome(name, OUTCOMES.has(name) ? name : 'handled', { status: currentSession.state, requesterId: source.requesterId, reason: source.reason });
         return snapshot({ exportMode: 'exported' });
     }
 

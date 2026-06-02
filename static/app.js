@@ -5697,6 +5697,10 @@ function setLoopEnd() {
 
 function clearLoop(options) {
     const { emitTransportEvent = true } = options || {};
+    // playSong() clears the loop on every song load, so only signal a
+    // loop-cleared transport event when a loop was actually active —
+    // otherwise every song switch emits a spurious playback:loop-cleared.
+    const hadLoop = loopA !== null || loopB !== null;
     loopA = null;
     loopB = null;
     document.getElementById('btn-loop-a').className = 'px-3 py-1.5 bg-dark-600 hover:bg-dark-500 rounded-lg text-xs text-gray-300 transition';
@@ -5705,7 +5709,7 @@ function clearLoop(options) {
     document.getElementById('btn-loop-save').classList.add('hidden');
     document.getElementById('loop-label').textContent = '';
     document.getElementById('saved-loops').value = '';
-    if (emitTransportEvent && typeof window !== 'undefined') {
+    if (hadLoop && emitTransportEvent && typeof window !== 'undefined') {
         window.slopsmith?.playback?.transportEvent?.('loop-cleared', {
             requesterId: 'core.loop',
             reason: 'app loop cleared',
