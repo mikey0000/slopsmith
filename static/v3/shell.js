@@ -6,3 +6,19 @@
  * (constitution P-II). New UI state lives in localStorage or a backend
  * endpoint, with localStorage keys prefixed `v3:`.
  */
+(function () {
+    'use strict';
+    // Render the sidebar wordmark through the shared brand helper so every
+    // surface stays consistent. The inline HTML in index.html is the no-JS
+    // fallback; this is idempotent (re-sets the same markup).
+    function paintBrand() {
+        if (window.fbBrand) {
+            window.fbBrand.renderWordmark(document.getElementById('v3-brand'), { size: 'text-xl' });
+        }
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', paintBrand, { once: true });
+    } else {
+        paintBrand();
+    }
+})();

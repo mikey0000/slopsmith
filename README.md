@@ -1,4 +1,6 @@
-# Slopsmith
+# fee[dB]ack
+
+> **fee[dB]ack** is the v0.3.0 name for the app formerly called **Slopsmith** (the `[dB]` is a decibel pun on the practice "feedback" loop). This is a visible-product rebrand only — the **repository, Python package, Docker image (`ghcr.io/.../slopsmith`), and all `SLOPSMITH_*` / `CONFIG_DIR` settings keep the `slopsmith` name**, so existing deployments and data keep working unchanged. During 0.3.0 development the redesigned UI is opt-in (`SLOPSMITH_UI=v3` or the `/v3` path); the classic UI stays the default until 0.3.0 ships.
 
 A self-contained web application for browsing, playing, and practicing interactive music notation for a full band — guitar, bass, keys, drums, and vocals — extended by a large plugin system. Runs entirely in Docker — no local dependencies required.
 
