@@ -8,12 +8,17 @@ Environment variables:
                   (default: INFO). Also accepted: DEBUG, WARNING, ERROR.
     LOG_FORMAT  — "json" for structured output (Loki, ELK, Promtail);
                   "text" (default) for human-readable coloured console output.
-    LOG_FILE    — optional path; when set, a RotatingFileHandler is added
-                  alongside the console handler (max 10 MB, 5 backups).
-                  The parent directory is created automatically if it does not
-                  exist.  If the file cannot be opened, a warning is printed
-                  and the server continues with console-only logging.
-                  Useful for persistent NAS deployments.
+    LOG_FILE    — path for the rotating log file (max 10 MB, 5 backups).
+                  The parent directory is created automatically.  If the
+                  file cannot be opened, a warning is printed and the
+                  server continues with console-only logging.
+                  When unset and ``RESOURCESPATH`` is present (Electron
+                  sets this inside Slopsmith Desktop), the log is written
+                  automatically to the platform user-data directory:
+                    Windows  %APPDATA%\\slopsmith-desktop\\slopsmith.log
+                    macOS    ~/Library/Application Support/slopsmith-desktop/slopsmith.log
+                    Linux    ~/.config/slopsmith-desktop/slopsmith.log
+                  Set ``LOG_FILE=`` (empty string) to suppress this default.
 """
 
 from __future__ import annotations
@@ -42,6 +47,19 @@ def _add_correlation_id(
     return event_dict
 
 
+def _default_desktop_log_path() -> str:
+    """Return the per-user log path for Slopsmith Desktop on this platform."""
+    app_name = "slopsmith-desktop"
+    if sys.platform == "win32":
+        base = Path(os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming"))
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        xdg = os.environ.get("XDG_CONFIG_HOME", "")
+        base = Path(xdg) if xdg else Path.home() / ".config"
+    return str(base / app_name / "slopsmith.log")
+
+
 def configure_logging() -> None:
     """Wire up the slopsmith logger hierarchy.
 
@@ -66,7 +84,11 @@ def configure_logging() -> None:
         raw_fmt = "text"
     fmt = raw_fmt
 
-    log_file = os.environ.get("LOG_FILE", "").strip()
+    _log_file_env = os.environ.get("LOG_FILE")
+    if _log_file_env is None and os.environ.get("RESOURCESPATH"):
+        log_file = _default_desktop_log_path()
+    else:
+        log_file = (_log_file_env or "").strip()
 
     # Console renderer: coloured when text mode, JSON otherwise.
     console_renderer = (
