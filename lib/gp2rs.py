@@ -1054,7 +1054,7 @@ def auto_select_tracks(gp_path: str) -> tuple[list[int], dict[int, str]]:
     tracks = list_tracks(gp_path)
     guitar_keywords = {"guitar", "gtr", "lead", "rhythm", "rhy", "solo", "clean", "distort", "acoustic", "elec"}
     bass_keywords = {"bass"}
-    skip_keywords = {"string", "choir", "brass", "brite", "flute", "violin", "cello", "horn"}
+    skip_keywords = {"string", "choir", "brass", "brite", "flute", "violin", "cello", "horn", "vocal", "voice", "vox"}
 
     selected = []
     for t in tracks:
@@ -1710,6 +1710,7 @@ def convert_file(
 
     names = arrangement_names or {}
     output_files = []
+    used_filenames: set[str] = set()
 
     for idx in track_indices:
         track = song.tracks[idx]
@@ -1734,7 +1735,14 @@ def convert_file(
             )
 
         safe_name = track.name.strip().replace(" ", "_").replace("/", "_")
-        filename = f"{safe_name}_{arr_name or 'arr'}.xml"
+        base = f"{safe_name}_{arr_name or 'arr'}"
+        filename = f"{base}.xml"
+        if filename in used_filenames:
+            n = 2
+            while f"{base}_{n}.xml" in used_filenames:
+                n += 1
+            filename = f"{base}_{n}.xml"
+        used_filenames.add(filename)
         filepath = out / filename
         filepath.write_text(xml_str)
         output_files.append(str(filepath))
