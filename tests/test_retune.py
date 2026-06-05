@@ -105,3 +105,146 @@ def test_require_rscli_skips_directories_and_non_executables(monkeypatch, tmp_pa
     monkeypatch.delenv("PATH_BIN", raising=False)
     with pytest.raises(RuntimeError, match="RsCli is required"):
         retune._require_rscli()
+
+
+# ── rubberband-capable ffmpeg resolution ──────────────────────────────────
+# Retune pitch-shifts with ffmpeg's `rubberband` filter, which the static
+# macOS arm64 ffmpeg builds omit. The resolver prefers an env override, then
+# the bundled Intel `ffmpeg-rubberband` (Rosetta), then the default ffmpeg —
+# picking the first whose `-filters` actually lists rubberband.
+
+from types import SimpleNamespace
+
+# `ffmpeg -filters` rows: "<flags> <name> <io> <description>". The description
+# of rubberband contains "pitch-shifting" but NOT the bare token, so a correct
+# parser keys on the name column, not a substring match.
+_FILTERS_WITH_RB = (
+    "Filters:\n"
+    " T.. atrim            A->A       Pick one continuous section.\n"
+    " ..C rubberband       A->A       Apply time-stretching and pitch-shifting.\n"
+    " ... volume           A->A       Change input volume.\n"
+)
+_FILTERS_NO_RB = (
+    "Filters:\n"
+    " T.. atrim            A->A       Pick one continuous section.\n"
+    " ... volume           A->A       Change input volume.\n"
+)
+
+
+def _fake_run(rb_paths=(), fail_paths=(), oserror_paths=()):
+    """Build a subprocess.run stub keyed on the ffmpeg path being probed."""
+    rb, fail, oserr = set(rb_paths), set(fail_paths), set(oserror_paths)
+
+    def run(cmd, *args, **kwargs):
+        binpath = cmd[0]
+        if binpath in oserr:
+            raise OSError("No such file or directory")
+        if binpath in fail:
+            # e.g. Intel binary on a Rosetta-less Mac: "Bad CPU type".
+            return SimpleNamespace(returncode=1, stdout="", stderr="Bad CPU type in executable")
+        out = _FILTERS_WITH_RB if binpath in rb else _FILTERS_NO_RB
+        return SimpleNamespace(returncode=0, stdout=out, stderr="")
+
+    return run
+
+
+@pytest.fixture(autouse=True)
+def _clear_rb_cache():
+    # _ffmpeg_has_rubberband is lru_cached by binary path; clear between tests
+    # so a fake result from one test can't leak into the next.
+    retune._ffmpeg_has_rubberband.cache_clear()
+    yield
+    retune._ffmpeg_has_rubberband.cache_clear()
+
+
+def test_has_rubberband_true_when_listed(monkeypatch):
+    monkeypatch.setattr(retune.subprocess, "run", _fake_run(rb_paths=["/x/ffmpeg"]))
+    assert retune._ffmpeg_has_rubberband("/x/ffmpeg") is True
+
+
+def test_has_rubberband_false_when_absent(monkeypatch):
+    monkeypatch.setattr(retune.subprocess, "run", _fake_run(rb_paths=[]))
+    assert retune._ffmpeg_has_rubberband("/x/ffmpeg") is False
+
+
+def test_has_rubberband_false_on_nonzero_exit(monkeypatch):
+    # Intel ffmpeg launched on an arm64 Mac without Rosetta exits non-zero.
+    monkeypatch.setattr(retune.subprocess, "run", _fake_run(fail_paths=["/x/ffmpeg-rubberband"]))
+    assert retune._ffmpeg_has_rubberband("/x/ffmpeg-rubberband") is False
+
+
+def test_has_rubberband_false_on_oserror(monkeypatch):
+    monkeypatch.setattr(retune.subprocess, "run", _fake_run(oserror_paths=["/nope/ffmpeg"]))
+    assert retune._ffmpeg_has_rubberband("/nope/ffmpeg") is False
+
+
+def test_pitch_ffmpeg_prefers_env_override(monkeypatch):
+    monkeypatch.setenv("FFMPEG_RUBBERBAND", "/env/ffmpeg")
+    monkeypatch.setattr(retune, "_bundled_bin_dir", lambda: None)
+    monkeypatch.setattr(retune, "_ffmpeg_cmd", lambda: "/default/ffmpeg")
+    monkeypatch.setattr(retune.subprocess, "run",
+                        _fake_run(rb_paths=["/env/ffmpeg", "/default/ffmpeg"]))
+    assert retune._pitch_shift_ffmpeg() == "/env/ffmpeg"
+
+
+def test_pitch_ffmpeg_falls_through_env_without_rubberband(monkeypatch):
+    # Env override is set but lacks rubberband -> skip it, use the default.
+    monkeypatch.setenv("FFMPEG_RUBBERBAND", "/env/ffmpeg")
+    monkeypatch.setattr(retune, "_bundled_bin_dir", lambda: None)
+    monkeypatch.setattr(retune, "_ffmpeg_cmd", lambda: "/default/ffmpeg")
+    monkeypatch.setattr(retune.subprocess, "run", _fake_run(rb_paths=["/default/ffmpeg"]))
+    assert retune._pitch_shift_ffmpeg() == "/default/ffmpeg"
+
+
+def test_pitch_ffmpeg_uses_bundled_when_default_lacks_rubberband(monkeypatch, tmp_path):
+    # The macOS arm64 case: native default ffmpeg has no rubberband, the
+    # bundled Intel ffmpeg-rubberband does -> pick the bundled one.
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    rb = bin_dir / "ffmpeg-rubberband"
+    rb.write_text("#!/bin/sh\n")
+    rb.chmod(0o755)
+    monkeypatch.delenv("FFMPEG_RUBBERBAND", raising=False)
+    monkeypatch.setattr(retune, "_bundled_bin_dir", lambda: bin_dir)
+    monkeypatch.setattr(retune, "_ffmpeg_cmd", lambda: "/default/ffmpeg")
+    monkeypatch.setattr(retune.subprocess, "run", _fake_run(rb_paths=[str(rb)]))
+    assert retune._pitch_shift_ffmpeg() == str(rb)
+
+
+def test_pitch_ffmpeg_uses_default_when_no_override_or_bundle(monkeypatch):
+    # macOS x64 / Windows / Linux: default ffmpeg already has rubberband.
+    monkeypatch.delenv("FFMPEG_RUBBERBAND", raising=False)
+    monkeypatch.setattr(retune, "_bundled_bin_dir", lambda: None)
+    monkeypatch.setattr(retune, "_ffmpeg_cmd", lambda: "/default/ffmpeg")
+    monkeypatch.setattr(retune.subprocess, "run", _fake_run(rb_paths=["/default/ffmpeg"]))
+    assert retune._pitch_shift_ffmpeg() == "/default/ffmpeg"
+
+
+def test_pitch_ffmpeg_none_when_nothing_has_rubberband(monkeypatch, tmp_path):
+    # arm64 Mac without Rosetta: bundled Intel binary won't run, native lacks
+    # rubberband -> no candidate qualifies -> None (caller raises a clear error).
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    rb = bin_dir / "ffmpeg-rubberband"
+    rb.write_text("#!/bin/sh\n")
+    rb.chmod(0o755)
+    monkeypatch.delenv("FFMPEG_RUBBERBAND", raising=False)
+    monkeypatch.setattr(retune, "_bundled_bin_dir", lambda: bin_dir)
+    monkeypatch.setattr(retune, "_ffmpeg_cmd", lambda: "/default/ffmpeg")
+    monkeypatch.setattr(retune.subprocess, "run",
+                        _fake_run(rb_paths=[], fail_paths=[str(rb)]))
+    assert retune._pitch_shift_ffmpeg() is None
+
+
+def test_no_rubberband_message_mentions_rosetta_on_apple_silicon(monkeypatch):
+    monkeypatch.setattr(retune.sys, "platform", "darwin")
+    monkeypatch.setattr(retune.platform, "machine", lambda: "arm64")
+    msg = retune._no_rubberband_message()
+    assert "Rosetta" in msg and "install-rosetta" in msg
+
+
+def test_no_rubberband_message_generic_off_apple_silicon(monkeypatch):
+    monkeypatch.setattr(retune.sys, "platform", "linux")
+    monkeypatch.setattr(retune.platform, "machine", lambda: "x86_64")
+    msg = retune._no_rubberband_message()
+    assert "librubberband" in msg and "Rosetta" not in msg

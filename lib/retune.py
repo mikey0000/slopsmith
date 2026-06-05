@@ -4,11 +4,14 @@ Only works for uniform tunings (all strings shifted by the same amount),
 e.g. Eb standard (-1), D standard (-2), C# standard (-3).
 """
 
+import functools
 import json
 import logging
 import os
+import platform
 import shutil
 import subprocess
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -16,9 +19,80 @@ from pathlib import Path
 log = logging.getLogger("slopsmith.lib.retune")
 
 from patcher import unpack_psarc, pack_psarc
-from audio import _vgmstream_cmd
+from audio import _vgmstream_cmd, _ffmpeg_cmd, _bundled_or_path, _bundled_bin_dir
 
 RSCLI = Path(os.environ.get("RSCLI_PATH", str(Path(__file__).parent / "tools" / "rscli" / "RsCli")))
+
+
+@functools.lru_cache(maxsize=8)
+def _ffmpeg_has_rubberband(ffmpeg: str) -> bool:
+    """True if `ffmpeg` exposes the `rubberband` audio filter.
+
+    Probed via `-filters` and cached per binary path. Returns False when the
+    binary can't be run at all — e.g. an Intel ffmpeg bundled for Rosetta on
+    an Apple-Silicon Mac that lacks Rosetta 2 exits non-zero with "Bad CPU
+    type in executable"; we treat that as "no rubberband here" so the caller
+    falls through to the next candidate (or a clear error)."""
+    try:
+        r = subprocess.run(
+            [ffmpeg, "-hide_banner", "-filters"],
+            capture_output=True, text=True, errors="replace", timeout=20,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        log.debug("rubberband probe failed for %s: %s", ffmpeg, exc)
+        return False
+    if r.returncode != 0:
+        return False
+    # Filter rows look like: " ..C rubberband        A->A       Apply ...".
+    # Match the name column exactly so the word in a description can't false-hit.
+    for line in r.stdout.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == "rubberband":
+            return True
+    return False
+
+
+def _pitch_shift_ffmpeg() -> str | None:
+    """Return an ffmpeg that has the rubberband filter, or None.
+
+    rubberband (formant-preserving pitch shift) isn't in every ffmpeg build —
+    the static macOS arm64 builds omit it. The desktop therefore bundles an
+    Intel ffmpeg as `resources/bin/ffmpeg-rubberband` (run via Rosetta 2) for
+    this one step while keeping the native arm64 ffmpeg for everything else.
+
+    Resolution order, first whose `-filters` lists rubberband wins:
+      1. `FFMPEG_RUBBERBAND` env override (explicit, for testing / packagers)
+      2. bundled `resources/bin/ffmpeg-rubberband` (desktop; mainly macOS arm64)
+      3. the normal ffmpeg (`_ffmpeg_cmd`) — already has rubberband on
+         macOS x64 / Windows / Linux"""
+    candidates: list[str] = []
+    env_override = os.environ.get("FFMPEG_RUBBERBAND")
+    if env_override:
+        candidates.append(env_override)
+    bundled = _bundled_bin_dir()
+    if bundled is not None:
+        for fname in ("ffmpeg-rubberband", "ffmpeg-rubberband.exe"):
+            cand = bundled / fname
+            if cand.is_file():
+                candidates.append(str(cand))
+    default = _ffmpeg_cmd()
+    if default:
+        candidates.append(default)
+    for cand in candidates:
+        if _ffmpeg_has_rubberband(cand):
+            return cand
+    return None
+
+
+def _no_rubberband_message() -> str:
+    """Actionable error text when no ffmpeg with rubberband can be found."""
+    base = ("Retune needs ffmpeg's 'rubberband' filter to pitch-shift the "
+            "audio, but no available ffmpeg build provides it.")
+    if sys.platform == "darwin" and platform.machine() in ("arm64", "aarch64"):
+        return (base + " On Apple Silicon the bundled rubberband ffmpeg runs "
+                "under Rosetta 2 — install it with: "
+                "softwareupdate --install-rosetta --agree-to-license")
+    return base + " Install an ffmpeg built with --enable-librubberband."
 
 
 def get_tuning(psarc_path: str) -> tuple[list[int], bool]:
@@ -80,11 +154,26 @@ def get_tuning(psarc_path: str) -> tuple[list[int], bool]:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def _pitch_shift_wem(wem_path: Path, semitones: int, on_progress=None) -> bool:
+def _pitch_shift_wem(wem_path: Path, semitones: int, on_progress=None,
+                     pitch_ffmpeg: str | None = None) -> bool:
     """Decode a WEM, pitch-shift it, and replace the original file.
 
-    Returns True if successful.
+    `pitch_ffmpeg` is the rubberband-capable ffmpeg resolved by the caller
+    (see `_pitch_shift_ffmpeg`); when omitted it is resolved here so the
+    function still works standalone. Returns True if successful.
     """
+    if pitch_ffmpeg is None:
+        pitch_ffmpeg = _pitch_shift_ffmpeg()
+        if not pitch_ffmpeg:
+            log.warning("%s", _no_rubberband_message())
+            return False
+    # Decode uses the bundled-or-PATH ffmpeg; only the pitch step needs
+    # rubberband (and on macOS arm64 that's the Rosetta Intel build).
+    # None when no ffmpeg is resolvable — keep it None (not the literal
+    # "ffmpeg") so the `if not decoded and ffmpeg_decode` guard below skips
+    # the fallback cleanly instead of spawning a missing binary and raising
+    # FileNotFoundError (mirrors the old shutil.which("ffmpeg") guard).
+    ffmpeg_decode = _ffmpeg_cmd()
     wav_decoded = wem_path.with_suffix(".decoded.wav")
     wav_shifted = wem_path.with_suffix(".shifted.wav")
     ogg_out = wem_path.with_suffix(".shifted.ogg")
@@ -112,9 +201,9 @@ def _pitch_shift_wem(wem_path: Path, semitones: int, on_progress=None) -> bool:
             if on_progress:
                 on_progress(f"Decoded: {wem_path.name}", 45)
 
-    if not decoded and shutil.which("ffmpeg"):
+    if not decoded and ffmpeg_decode:
         r = subprocess.run(
-            ["ffmpeg", "-y", "-i", str(wem_path), str(wav_decoded)],
+            [ffmpeg_decode, "-y", "-i", str(wem_path), str(wav_decoded)],
             capture_output=True, text=True, errors="replace",
         )
         if r.returncode == 0 and wav_decoded.exists() and wav_decoded.stat().st_size > 100:
@@ -133,8 +222,9 @@ def _pitch_shift_wem(wem_path: Path, semitones: int, on_progress=None) -> bool:
 
     # Step 2: Pitch shift (rubberband preserves tempo, only shifts pitch)
     # Detect original sample rate to preserve it
+    ffprobe_bin = _bundled_or_path("ffprobe") or "ffprobe"
     probe = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "stream=sample_rate",
+        [ffprobe_bin, "-v", "error", "-show_entries", "stream=sample_rate",
          "-of", "default=noprint_wrappers=1:nokey=1", str(wav_decoded)],
         capture_output=True, text=True,
     )
@@ -142,7 +232,7 @@ def _pitch_shift_wem(wem_path: Path, semitones: int, on_progress=None) -> bool:
 
     factor = 2 ** (semitones / 12)
     r = subprocess.run(
-        ["ffmpeg", "-y", "-i", str(wav_decoded),
+        [pitch_ffmpeg, "-y", "-i", str(wav_decoded),
          "-af", f"rubberband=pitch={factor}",
          "-ar", sample_rate,
          "-q:a", "6", str(ogg_out)],
@@ -336,6 +426,15 @@ def retune_to_standard(psarc_path: str, output_path: str = "", on_progress=None)
     semitones = -offsets[0]  # e.g. offset=-1 (Eb) → shift up by 1
     log.info("Tuning: %s → shifting %+d semitone(s)", offsets, semitones)
 
+    # Resolve the rubberband-capable ffmpeg once, up front, so we fail with a
+    # clear, actionable message (e.g. "install Rosetta 2") BEFORE unpacking and
+    # processing — instead of the generic "no audio files were shifted" after
+    # every WEM has already failed.
+    pitch_ffmpeg = _pitch_shift_ffmpeg()
+    if not pitch_ffmpeg:
+        raise RuntimeError(_no_rubberband_message())
+    log.info("Pitch-shift ffmpeg: %s", pitch_ffmpeg)
+
     tmp = Path(tempfile.mkdtemp(prefix="rs_retune_"))
     try:
         # Extract
@@ -351,7 +450,8 @@ def retune_to_standard(psarc_path: str, output_path: str = "", on_progress=None)
             log.info("Processing: %s", wem.name)
             if on_progress:
                 on_progress(f"Processing: {wem.name}", 30)
-            if _pitch_shift_wem(wem, semitones, on_progress=on_progress):
+            if _pitch_shift_wem(wem, semitones, on_progress=on_progress,
+                                pitch_ffmpeg=pitch_ffmpeg):
                 shifted_count += 1
 
         if shifted_count == 0:
