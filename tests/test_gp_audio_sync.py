@@ -22,7 +22,7 @@ from gp8_audio_sync import (
     SyncPoint,
     build_tempo_map_from_sync,
     _parse_gpif,
-    _resolve_ogg_asset,
+    _resolve_audio_asset,
 )
 import gp_autosync as ga
 from gp_autosync import (
@@ -45,12 +45,13 @@ def _gpif_bytes(asset_id: str = "abc-123") -> bytes:
     return ET.tostring(root)
 
 
-def _make_gp_zip(asset_id="abc-123", ogg_stems=("abc-123",)) -> zipfile.ZipFile:
+def _make_gp_zip(asset_id="abc-123", ogg_stems=("abc-123",),
+                 asset_ext=".ogg") -> zipfile.ZipFile:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         zf.writestr("Content/score.gpif", _gpif_bytes(asset_id))
         for stem in ogg_stems:
-            zf.writestr(f"Content/Assets/{stem}.ogg", b"OggS-fake-audio")
+            zf.writestr(f"Content/Assets/{stem}{asset_ext}", b"fake-audio")
     buf.seek(0)
     return zipfile.ZipFile(buf)
 
@@ -132,34 +133,57 @@ def test_build_tempo_map_from_sync():
     assert build_tempo_map_from_sync(empty) == [(0, 120.0)]
 
 
-# ── _parse_gpif / _resolve_ogg_asset ────────────────────────────────────────────
+# ── _parse_gpif / _resolve_audio_asset ────────────────────────────────────────────
 
 def test_parse_gpif_reads_backing_track():
     root = _parse_gpif(_gpif_bytes("xyz"))
     assert root.find("BackingTrack/AssetId").text == "xyz"
 
 
-def test_resolve_ogg_asset_matches_declared_id():
+def test_resolve_audio_asset_matches_declared_id():
     with _make_gp_zip(asset_id="match", ogg_stems=("other", "match")) as zf:
-        stem, path = _resolve_ogg_asset(zf)
+        stem, path = _resolve_audio_asset(zf)
         assert stem == "match"
         assert path == "Content/Assets/match.ogg"
 
 
-def test_resolve_ogg_asset_falls_back_to_first_when_unmatched():
+def test_resolve_audio_asset_falls_back_to_first_when_unmatched():
     with _make_gp_zip(asset_id="missing", ogg_stems=("only",)) as zf:
-        stem, path = _resolve_ogg_asset(zf)
+        stem, path = _resolve_audio_asset(zf)
         assert stem == "only"
         assert path == "Content/Assets/only.ogg"
 
 
-def test_resolve_ogg_asset_none_when_no_ogg():
+def test_resolve_audio_asset_matches_mp3():
+    # GP8 commonly embeds the backing track as MP3, not OGG — the resolver
+    # must match it (regression guard for the OGG-only bug).
+    with _make_gp_zip(asset_id="trk", ogg_stems=("trk",), asset_ext=".mp3") as zf:
+        stem, path = _resolve_audio_asset(zf)
+        assert stem == "trk"
+        assert path == "Content/Assets/trk.mp3"
+
+
+def test_resolve_audio_asset_prefers_ogg_when_multiple_formats():
+    # If the same backing track is present as both OGG and MP3, prefer the
+    # OGG (lossless copy, no transcode) regardless of ZIP order.
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("Content/score.gpif", _gpif_bytes("trk"))
+        zf.writestr("Content/Assets/trk.mp3", b"fake-audio")  # first in order
+        zf.writestr("Content/Assets/trk.ogg", b"fake-audio")
+    buf.seek(0)
+    with zipfile.ZipFile(buf) as zf:
+        stem, path = _resolve_audio_asset(zf)
+        assert path == "Content/Assets/trk.ogg"
+
+
+def test_resolve_audio_asset_none_when_no_audio():
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         zf.writestr("Content/score.gpif", _gpif_bytes())
     buf.seek(0)
     with zipfile.ZipFile(buf) as zf:
-        stem, path = _resolve_ogg_asset(zf)
+        stem, path = _resolve_audio_asset(zf)
         assert stem == "" and path is None
 
 
