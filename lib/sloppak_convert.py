@@ -1538,6 +1538,52 @@ def _maybe_extract_pitch(
     return True
 
 
+def _resolve_source_mix(source_dir: Path) -> Path | None:
+    """Locate the combined-mix audio for a never-split sloppak whose mix isn't
+    named ``stems/full.ogg``.
+
+    PSARC→sloppak conversion writes ``stems/full.ogg``, but older / editor-
+    written sloppaks name the single combined stem differently (e.g.
+    ``stems/audio.mp3``). Read the manifest's ``full`` stem (or the sole stem
+    when there's exactly one) and return its on-disk path so those sloppaks can
+    still be stem-split. Returns ``None`` when no single source mix is found.
+    """
+    manifest = None
+    for _name in ("manifest.yaml", "manifest.yml"):
+        _mp = source_dir / _name
+        if _mp.exists():
+            try:
+                manifest = yaml.safe_load(_mp.read_text(encoding="utf-8")) or {}
+            except Exception:
+                manifest = None
+            break
+    if not isinstance(manifest, dict):
+        return None
+    stems = manifest.get("stems") or []
+    if not isinstance(stems, list):
+        return None
+    cand = next(
+        (s for s in stems if isinstance(s, dict) and s.get("id") == "full"),
+        None,
+    )
+    if cand is None and len(stems) == 1 and isinstance(stems[0], dict):
+        cand = stems[0]
+    if cand is None:
+        return None
+    rel = cand.get("file")
+    if not isinstance(rel, str) or not rel:
+        return None
+    # Constrain the manifest-supplied path to the sloppak dir — this path is
+    # later read AND unlinked, so a crafted manifest (e.g. file: ../../x) must
+    # not escape to read/delete files outside the sloppak.
+    try:
+        p = (source_dir / rel).resolve()
+        p.relative_to(source_dir.resolve())
+    except (ValueError, OSError):
+        return None
+    return p if p.is_file() else None
+
+
 def _split_in_dir(
     source_dir: Path,
     model: str,
@@ -1548,12 +1594,26 @@ def _split_in_dir(
     separation_audio: Path | None = None,
 ) -> None:
     full_ogg = source_dir / "stems" / "full.ogg"
+    # The combined-mix file inside stems/ to remove once per-instrument stems
+    # exist (full.ogg, or whatever the manifest names the source mix).
+    source_mix_in_stems: Path | None = None
     if separation_audio is None:
-        if not full_ogg.exists():
-            raise FileNotFoundError(
-                f"{full_ogg} not found - run PSARC conversion first or add stems/full.ogg."
-            )
-        separation_audio = full_ogg
+        if full_ogg.exists():
+            separation_audio = full_ogg
+            source_mix_in_stems = full_ogg
+        else:
+            # No stems/full.ogg — fall back to the manifest's source mix (e.g.
+            # an older sloppak's stems/audio.mp3). Demucs accepts any common
+            # audio format, so no pre-transcode is needed.
+            resolved = _resolve_source_mix(source_dir)
+            if resolved is None:
+                raise FileNotFoundError(
+                    f"{full_ogg} not found and the manifest has no single "
+                    "source mix — run PSARC conversion first or add "
+                    "stems/full.ogg."
+                )
+            separation_audio = resolved
+            source_mix_in_stems = resolved
     elif not separation_audio.exists():
         raise FileNotFoundError(f"{separation_audio} not found.")
 
@@ -1633,6 +1693,11 @@ def _split_in_dir(
         )
 
     full_ogg.unlink(missing_ok=True)
+    # Remove the original combined mix now that per-instrument stems exist —
+    # `full_ogg` above covers the conventional case; this also drops a
+    # differently-named source mix (e.g. an older sloppak's stems/audio.mp3).
+    if source_mix_in_stems is not None and source_mix_in_stems != full_ogg:
+        source_mix_in_stems.unlink(missing_ok=True)
     # Stamp `stem_separation` metadata per slopsmith#357: which engine /
     # model / artifact-schema-version produced these stems. Lets remote
     # caches key on the full block (cache miss when any field changes)
