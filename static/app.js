@@ -441,6 +441,10 @@ function _shortcutDispatchBlocked(e) {
     if (_isTextInput(e.target)) return true;
     // Space in Section Practice bar should pause/resume, not toggle checkboxes/buttons.
     if (_isSpaceKey(e) && _sectionPracticeBarContains(e.target)) return false;
+    // While the Section Practice popover is open, Esc just closes it (handled by
+    // the popover's own keydown listener) — suppress the player-scope
+    // "back to library" Esc so the user doesn't get bounced out of the player.
+    if (e.key === 'Escape' && _sectionPracticePopoverOpen()) return true;
     return _isInsideInteractiveControl(e.target);
 }
 
@@ -6058,8 +6062,10 @@ function _setSectionPracticeMode(on, opts = {}) {
     _sectionPracticeMode = next;
     const cb = document.getElementById('section-practice-mode');
     if (cb) cb.checked = _sectionPracticeMode;
-    const bar = document.getElementById('section-practice-bar');
-    if (bar) bar.classList.toggle('section-practice-bar--mode-on', _sectionPracticeMode);
+    // Surface the "looping" state on the collapsed pill so the user can tell
+    // Section Practice is armed without opening the popover.
+    const pill = document.getElementById('section-practice-pill');
+    if (pill) pill.classList.toggle('section-practice-pill--active', _sectionPracticeMode);
     _sectionPracticeFollowParent = -1;
     if (_sectionPracticeMode) {
         if (opts.defaultWholeOn) {
@@ -6520,9 +6526,107 @@ function _sectionPracticeCurrentPartIndex() {
     return 0;
 }
 
+function _sectionPracticePillHtml() {
+    return '<button type="button" id="section-practice-pill" class="section-practice-pill"'
+        + ' aria-haspopup="dialog" aria-expanded="false" aria-controls="section-practice-bar"'
+        + ' aria-label="Section practice"'
+        + ' onclick="toggleSectionPracticePopover()" title="Section practice">'
+        + '<span class="section-practice-pill-icon" aria-hidden="true">🎯</span>'
+        + '<span class="section-practice-pill-text">Practice</span>'
+        + '<span class="section-practice-pill-caret" aria-hidden="true">▾</span>'
+        + '</button>';
+}
+
+// Wrap an existing #section-practice-bar in the pill control (creating the
+// wrapper + pill if missing). Defensive: works whether the bar came from the
+// static markup (already wrapped) or a chrome whose index.html predates the
+// pill (e.g. a not-yet-rebased v3 build) — the bar is always reachable as a
+// closed popover behind the pill afterward.
+function _ensureSectionPracticeControlWrap(bar) {
+    if (!bar) return null;
+    let ctrl = (bar.closest && bar.closest('.section-practice-control'))
+        || document.getElementById('section-practice-control');
+    if (ctrl) {
+        if (!ctrl.contains(bar)) ctrl.appendChild(bar);
+    } else {
+        ctrl = document.createElement('div');
+        ctrl.id = 'section-practice-control';
+        ctrl.className = 'section-practice-control section-practice-control--hidden';
+        if (bar.parentNode) bar.parentNode.insertBefore(ctrl, bar);
+        ctrl.appendChild(bar);
+    }
+    if (!ctrl.querySelector('#section-practice-pill')) {
+        ctrl.insertAdjacentHTML('afterbegin', _sectionPracticePillHtml());
+    }
+    // Popover visibility is driven by --open now; clear any legacy hidden class.
+    bar.classList.remove('section-practice-bar--hidden');
+    _mountSectionPracticeControlSafe(ctrl);
+    return ctrl;
+}
+
+// Mount the pill control so its popover — whose chip <button>s would otherwise
+// be matched by a plugin's `#player-controls > button:last-child` injector
+// anchor and throw on insertBefore — lives OUTSIDE #player-controls. Prefers
+// #player-footer; otherwise inserts as a sibling immediately before
+// #player-controls. Idempotent and never throws on layout variants where
+// #player-controls isn't a child of #player-footer (it checks parentage before
+// using insertBefore). The v3 rail mount in _placeSectionPracticeControlForChrome
+// supersedes this, so a control already in the rail is left alone.
+function _mountSectionPracticeControlSafe(ctrl) {
+    if (!ctrl) return;
+    if (ctrl.closest && ctrl.closest('#v3-player-rail')) return;
+    const controls = document.getElementById('player-controls');
+    const footer = document.getElementById('player-footer');
+    if (footer) {
+        if (controls && controls.parentNode === footer) {
+            if (ctrl.nextSibling !== controls) footer.insertBefore(ctrl, controls);
+        } else if (ctrl.parentNode !== footer) {
+            footer.appendChild(ctrl);
+        }
+        return;
+    }
+    if (controls && controls.parentNode) {
+        if (ctrl.parentNode !== controls.parentNode || ctrl.nextSibling !== controls) {
+            controls.parentNode.insertBefore(ctrl, controls);
+        }
+        return;
+    }
+    // No footer and #player-controls has no parent (degenerate/detached layout):
+    // never nest the popover INSIDE #player-controls — that re-arms the injector
+    // bug. Fall back to the player container so the chip buttons stay outside it.
+    const player = document.getElementById('player');
+    if (player && ctrl.parentNode !== player) player.appendChild(ctrl);
+}
+
+// In the v3 chrome the pill becomes a left-rail icon (CSS hides its label and
+// opens the popover to the right). app.js owns the toggle/dismiss, so this is
+// independent of player-chrome.js's own rail-popover wiring.
+// Idempotent + reversible: mounts the control into #v3-player-rail under v3,
+// or back out to the footer under v2. Safe to call every frame — it only
+// touches the DOM when the placement is actually wrong, so a chrome that flips
+// uiVersion (or mounts #v3-player-rail) after the bar is "ready" still gets the
+// pill relocated on the next draw tick. See the draw hook's ready path.
+function _placeSectionPracticeControlForChrome() {
+    const ctrl = document.getElementById('section-practice-control');
+    if (!ctrl) return;
+    const isV3 = !!(window.slopsmith && window.slopsmith.uiVersion === 'v3');
+    ctrl.classList.toggle('section-practice-control--v3', isV3);
+    if (isV3) {
+        const rail = document.getElementById('v3-player-rail');
+        if (rail && ctrl.parentElement !== rail) rail.appendChild(ctrl);
+    } else if (ctrl.closest && ctrl.closest('#v3-player-rail')) {
+        // Chrome reverted to v2: pull the control out of the rail (detach first
+        // so _mountSectionPracticeControlSafe's rail guard doesn't no-op) and
+        // re-home it in the footer.
+        ctrl.remove();
+        _mountSectionPracticeControlSafe(ctrl);
+    }
+}
+
 function _ensureSectionPracticeDom() {
     let bar = document.getElementById('section-practice-bar');
     if (bar) {
+        _ensureSectionPracticeControlWrap(bar);
         _migrateSectionPracticeDomLayout(bar);
         if (!bar.querySelector('#section-practice-piece-row')) {
             const controlsRow = bar.querySelector('.section-practice-controls-row')
@@ -6535,38 +6639,105 @@ function _ensureSectionPracticeDom() {
         }
         _ensureSectionPracticeWholeCheckbox();
         bar.querySelector('.section-practice-show-all-wrap')?.remove();
+        _placeSectionPracticeControlForChrome();
         return bar;
     }
     const controls = document.getElementById('player-controls');
-    if (!controls) return null;
+    const footer = document.getElementById('player-footer');
+    if (!footer && !controls) return null;
     bar = document.createElement('div');
     bar.id = 'section-practice-bar';
-    bar.className = 'section-practice-bar section-practice-bar--hidden';
+    bar.className = 'section-practice-bar';
+    bar.setAttribute('role', 'dialog');
     bar.setAttribute('aria-label', 'Section practice');
     bar.innerHTML = _sectionPracticeBarInnerHtml();
-    // Mount in #player-footer (the sibling wrapper directly above
-    // #player-controls), NOT inside #player-controls: nesting the bar's chip
-    // <button>s there makes plugin injectors that anchor on
-    // `#player-controls > button:last-of-type` match a nested node and throw on
-    // insertBefore (see static/index.html). Fall back to the legacy spot only
-    // if the footer is somehow absent.
-    const footer = document.getElementById('player-footer');
-    if (footer) footer.insertBefore(bar, controls);
-    else controls.insertBefore(bar, controls.firstChild);
+    const ctrl = document.createElement('div');
+    ctrl.id = 'section-practice-control';
+    ctrl.className = 'section-practice-control section-practice-control--hidden';
+    ctrl.innerHTML = _sectionPracticePillHtml();
+    ctrl.appendChild(bar);
+    // Mount OUTSIDE #player-controls (in #player-footer, or as its sibling) so
+    // the popover's chip <button>s can't be matched by a plugin injector that
+    // anchors on `#player-controls > button:last-of-type` (see static/index.html).
+    _mountSectionPracticeControlSafe(ctrl);
+    _placeSectionPracticeControlForChrome();
     return bar;
 }
 
+// "Show" = make the pill available. The bar itself stays a CLOSED popover
+// until the user opens it via the pill (toggleSectionPracticePopover).
 function _showSectionPracticeBar(bar) {
-    bar.classList.remove('section-practice-bar--hidden');
-    bar.style.display = 'flex';
+    const ctrl = (bar && bar.closest && bar.closest('.section-practice-control'))
+        || document.getElementById('section-practice-control');
+    if (ctrl) ctrl.classList.remove('section-practice-control--hidden');
+}
+
+function _sectionPracticePopoverOpen() {
+    const bar = document.getElementById('section-practice-bar');
+    return !!(bar && bar.classList.contains('section-practice-bar--open'));
+}
+
+function _openSectionPracticePopover() {
+    const bar = document.getElementById('section-practice-bar');
+    if (!bar) return;
+    bar.classList.add('section-practice-bar--open');
+    const pill = document.getElementById('section-practice-pill');
+    if (pill) pill.setAttribute('aria-expanded', 'true');
+    _installSectionPracticeDismiss();
+}
+
+function _closeSectionPracticePopover() {
+    const bar = document.getElementById('section-practice-bar');
+    const pill = document.getElementById('section-practice-pill');
+    if (bar) {
+        const focusWasInside = bar.contains(document.activeElement);
+        bar.classList.remove('section-practice-bar--open');
+        // Return focus to the pill if it was inside the popover — otherwise it
+        // would be stranded on a now-display:none control, which also makes the
+        // shortcut gate treat that stale target as interactive and suppress
+        // player keys until focus is moved manually.
+        if (focusWasInside && pill) pill.focus();
+    }
+    if (pill) pill.setAttribute('aria-expanded', 'false');
+}
+
+function toggleSectionPracticePopover() {
+    if (_sectionPracticePopoverOpen()) _closeSectionPracticePopover();
+    else _openSectionPracticePopover();
+}
+
+let _sectionPracticeDismissBound = false;
+function _installSectionPracticeDismiss() {
+    if (_sectionPracticeDismissBound) return;
+    _sectionPracticeDismissBound = true;
+    // Click-outside + Esc close. Bound once on document; the pill's own click is
+    // inside #section-practice-control so it never self-closes. Listeners added
+    // mid-dispatch don't fire for the opening click, so there's no immediate
+    // close race.
+    document.addEventListener('click', (e) => {
+        if (!_sectionPracticePopoverOpen()) return;
+        const ctrl = document.getElementById('section-practice-control');
+        if (ctrl && ctrl.contains(e.target)) return;
+        _closeSectionPracticePopover();
+    });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && _sectionPracticePopoverOpen()) _closeSectionPracticePopover();
+    });
 }
 
 function _hideSectionPracticeBar() {
     _setSectionPracticeMode(false, { skipClearLoop: true });
-    const bar = document.getElementById('section-practice-bar');
-    if (bar) {
-        bar.classList.add('section-practice-bar--hidden');
-        bar.style.display = 'none';
+    _closeSectionPracticePopover();
+    const ctrl = document.getElementById('section-practice-control');
+    if (ctrl) {
+        // Move focus out before hiding the control: a display:none element that
+        // still holds focus leaves document.activeElement on it, which the
+        // shortcut gate (_shortcutDispatchBlocked) would treat as an interactive
+        // target and swallow player keys. Covers the pill (where the close above
+        // may have just parked focus) and any bar descendant.
+        const ae = document.activeElement;
+        if (ae && ctrl.contains(ae) && typeof ae.blur === 'function') ae.blur();
+        ctrl.classList.add('section-practice-control--hidden');
     }
     _sectionPracticeRanges = [];
     _sectionPracticeActiveParent = -1;
@@ -6581,8 +6752,11 @@ function _hideSectionPracticeBar() {
 }
 
 function _sectionPracticeBarIsReady() {
-    const bar = document.getElementById('section-practice-bar');
-    if (!bar || bar.classList.contains('section-practice-bar--hidden')) return false;
+    // "Ready" = the pill is available (sections exist) and the popover is
+    // populated. Independent of whether the popover is currently open, so the
+    // draw-hook retry loop settles even while the bar stays collapsed.
+    const ctrl = document.getElementById('section-practice-control');
+    if (!ctrl || ctrl.classList.contains('section-practice-control--hidden')) return false;
     const scroll = document.getElementById('section-practice-scroll');
     return !!(scroll && scroll.querySelector('[data-parent-idx]'));
 }
@@ -6595,7 +6769,7 @@ function _installSectionPracticeDrawHook() {
     hw.addDrawHook(() => {
         if (_sectionPracticeSourceSections().length === 0) return;
         _maybeRerenderSectionPracticeOnPlayableLoad();
-        if (_sectionPracticeBarIsReady()) return;
+        if (_sectionPracticeBarIsReady()) { _placeSectionPracticeControlForChrome(); return; }
         renderSectionPracticeBar();
     });
 }

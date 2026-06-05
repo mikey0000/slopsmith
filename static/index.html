@@ -497,7 +497,21 @@
              visually directly above the transport row; margin-top:auto moves here
              from #player-controls so the whole footer still pins to the bottom. -->
         <div id="player-footer">
-        <div id="section-practice-bar" class="section-practice-bar section-practice-bar--hidden" aria-label="Section practice">
+        <!-- Section Practice is collapsed behind a single pill; the multi-row bar
+             is a popover opened from the pill (toggleSectionPracticePopover). The
+             pill + popover live in #player-footer (NOT #player-controls) so the
+             popover's nested chip <button>s can't be matched by a plugin's
+             `#player-controls > button:last-child` injector anchor. -->
+        <div id="section-practice-control" class="section-practice-control section-practice-control--hidden">
+            <button type="button" id="section-practice-pill" class="section-practice-pill"
+                    aria-haspopup="dialog" aria-expanded="false" aria-controls="section-practice-bar"
+                    aria-label="Section practice"
+                    onclick="toggleSectionPracticePopover()" title="Section practice">
+                <span class="section-practice-pill-icon" aria-hidden="true">🎯</span>
+                <span class="section-practice-pill-text">Practice</span>
+                <span class="section-practice-pill-caret" aria-hidden="true">▾</span>
+            </button>
+            <div id="section-practice-bar" class="section-practice-bar" role="dialog" aria-label="Section practice">
                 <div class="section-practice-row">
                     <label class="section-practice-mode-wrap" title="Loop the selected section until turned off">
                         <input type="checkbox" id="section-practice-mode" onchange="onSectionPracticeModeChange()">
@@ -506,6 +520,7 @@
                     <span class="section-practice-label">Sections:</span>
                     <div id="section-practice-scroll" class="section-practice-scroll" role="toolbar" aria-label="Section selection"></div>
                 </div>
+            </div>
         </div>
         <div id="player-controls" class="flex items-center gap-2 px-4 py-2.5 bg-dark-800 border-t border-gray-800/50 flex-wrap">
             <button onclick="seekBy(-5)" class="px-3 py-1.5 bg-dark-600 hover:bg-dark-500 rounded-lg text-xs text-gray-300 transition" title="Seek Back 5s" aria-label="Seek Back 5s"><img src="/static/svg/rw.svg" class="button-icon-svg" alt="" aria-hidden="true" /> 5s</button>
