@@ -5058,6 +5058,8 @@ async function playSong(filename, arrangement, options) {
     _scheduleSectionPracticeRetries();
     loadSavedLoops();
     document.getElementById('quality-select').value = highway.getRenderScale();
+    const _minScaleSel = document.getElementById('min-scale-select');
+    if (_minScaleSel && highway.getMinRenderScale) _minScaleSel.value = String(highway.getMinRenderScale());
 }
 
 // Generation token + safety-timeout handle for changeArrangement's

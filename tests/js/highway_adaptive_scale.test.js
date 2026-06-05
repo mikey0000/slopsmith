@@ -42,8 +42,26 @@ test('_effectiveRenderScale clamps user ceiling * auto factor to [MIN, 1]', () =
     assert.match(fn, /_renderScale/, 'effective scale must derive from the user _renderScale');
     assert.match(fn, /_autoScale/, 'effective scale must derive from the auto factor _autoScale');
     assert.match(fn, /user\s*\*\s*auto/, 'effective scale must multiply the sanitized factors');
-    assert.match(fn, /_AUTO_SCALE_MIN/, 'must floor at _AUTO_SCALE_MIN');
-    assert.match(fn, /Math\.min\(\s*1/, 'must cap at 1');
+    assert.match(fn, /_autoScaleMin/, 'must floor at the configurable _autoScaleMin');
+    assert.match(fn, /Math\.min\(\s*user/, 'must cap the effective scale at the user ceiling');
+});
+
+test('min render scale floor is user-configurable + exposed on the api (#654)', () => {
+    const src = fs.readFileSync(highwayJs, 'utf8');
+    // Hard floor constant kept; configurable floor read from localStorage.
+    assert.match(src, /let\s+_autoScaleMin\s*=/, 'missing configurable _autoScaleMin');
+    assert.match(src, /localStorage\.getItem\('highwayMinRenderScale'\)/,
+        'configurable floor must load from localStorage.highwayMinRenderScale');
+    assert.match(src, /setMinRenderScale\(/, 'api.setMinRenderScale missing');
+    assert.match(src, /getMinRenderScale\(\)\s*\{\s*return\s+_autoScaleMin/, 'api.getMinRenderScale missing');
+    // Floor is clamped to the user ceiling so it can never exceed the manual cap.
+    const eff = extractBlock(src, 'function _effectiveRenderScale()');
+    assert.match(eff, /Math\.min\(\s*_autoScaleMin\s*,\s*user\s*\)/,
+        'effective scale must clamp the floor to the user ceiling');
+    // _adaptRenderScale must cap the lo bound at 1 so _autoScale stays in [_,1].
+    const adapt = extractBlock(src, 'function _adaptRenderScale(');
+    assert.match(adapt, /Math\.min\(\s*1\s*,\s*_autoScaleMin\s*\/\s*_renderScale\s*\)/,
+        'lo bound must be capped at 1 to keep _autoScale a [0,1] multiplier');
 });
 
 test('_adaptRenderScale uses the draw budget + cooldown and re-applies via resize', () => {

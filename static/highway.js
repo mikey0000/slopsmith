@@ -226,7 +226,9 @@ function createHighway() {
     // high-refresh + ANGLE where Chromium runs the loop at the fastest
     // monitor's rate) and raises again once headroom returns. The scale
     // actually applied to the canvas backing store + bundle.renderScale
-    // is _renderScale * _autoScale, floored at _AUTO_SCALE_MIN — so an
+    // is _renderScale * _autoScale, floored at the user-configurable
+    // _autoScaleMin (the applied floor is capped at the _renderScale ceiling
+    // inside _effectiveRenderScale) — so an
     // auto change flows through the exact same plumbing as a manual
     // setRenderScale. Adapting resolution (not frame rate) keeps motion
     // at the display's native refresh, avoiding judder, and never
@@ -241,7 +243,18 @@ function createHighway() {
     let _hudFlagAt = 0;
     const _DRAW_BUDGET_HI_MS = 12;  // sustained draw cost above this -> scale down
     const _DRAW_BUDGET_LO_MS = 7;   // sustained draw cost below this -> scale back up
-    const _AUTO_SCALE_MIN = 0.25;   // floor for the effective scale
+    const _AUTO_SCALE_MIN = 0.25;   // hard floor (lowest the user-configurable floor may be set)
+    // User-configurable floor for the load-adaptive render scale (#654):
+    // 0.25 = stock (can drop to quarter-res on heavy frames → pixelated),
+    // 1.0 = never auto-downscale below the Quality (renderScale) ceiling — so
+    // it's only "full resolution" when Quality is HD; otherwise it pins at the
+    // chosen Quality. Read once here; live changes come through
+    // api.setMinRenderScale(), surfaced as the "Min res" control next to Quality
+    // in the player controls (static/index.html).
+    let _autoScaleMin = (function () {
+        const v = parseFloat(localStorage.getItem('highwayMinRenderScale'));
+        return Number.isFinite(v) ? Math.max(_AUTO_SCALE_MIN, Math.min(1, v)) : _AUTO_SCALE_MIN;
+    })();
     const _AUTO_ADJUST_COOLDOWN_MS = 600;
     let _inverted = localStorage.getItem('invertHighway') === 'true';
     let _lefty = localStorage.getItem('lefty') === '1';
@@ -1098,7 +1111,12 @@ function createHighway() {
         // or propagate NaN into canvas sizing.
         const user = Number.isFinite(_renderScale) ? _renderScale : 1;
         const auto = Number.isFinite(_autoScale) ? _autoScale : 1;
-        return Math.max(_AUTO_SCALE_MIN, Math.min(1, user * auto));
+        // The adaptive floor can't exceed the user's manual ceiling — a minimum
+        // resolution higher than the chosen maximum makes no sense — so clamp the
+        // floor to `user` and never let the effective scale rise above the
+        // ceiling (preserves the "Quality is the cap" semantics).
+        const floor = Math.min(_autoScaleMin, user);
+        return Math.min(user, Math.max(floor, user * auto));
     }
 
     // Called once per drawn frame during active playback with the measured
@@ -1116,13 +1134,16 @@ function createHighway() {
         _lastAutoAdjustAt = nowP;
         const eff = _effectiveRenderScale();
         let next = _autoScale;
-        if (_drawMsEMA > _DRAW_BUDGET_HI_MS && eff > _AUTO_SCALE_MIN) {
+        if (_drawMsEMA > _DRAW_BUDGET_HI_MS && eff > _autoScaleMin) {
             next = _autoScale * 0.85;
         } else if (_drawMsEMA < _DRAW_BUDGET_LO_MS && eff < 1) {
             next = _autoScale * 1.1;
         }
-        // Clamp so _renderScale * _autoScale stays within [_AUTO_SCALE_MIN, 1].
-        const lo = _renderScale > 0 ? _AUTO_SCALE_MIN / _renderScale : 1;
+        // Clamp so _renderScale * _autoScale stays within [_autoScaleMin, 1].
+        // Cap `lo` at 1: when the floor exceeds the manual ceiling (e.g. quality
+        // 0.5 + floor 1.0) the raw ratio is > 1, which would otherwise push
+        // _autoScale above 1 and break the "auto is a [0,1] multiplier" invariant.
+        const lo = _renderScale > 0 ? Math.min(1, _autoScaleMin / _renderScale) : 1;
         next = Math.max(lo, Math.min(1, next));
         if (Math.abs(next - _autoScale) < 0.01) return;
         _autoScale = next;
@@ -2668,6 +2689,27 @@ function createHighway() {
         },
 
         getRenderScale() { return _renderScale; },
+
+        // Floor for the load-adaptive render scale (#654). 0.25 = stock (allows
+        // quarter-res on heavy frames), 1.0 = never auto-downscale below the
+        // Quality (renderScale) ceiling — so it's only full resolution when
+        // Quality is HD; otherwise it pins at the chosen Quality. Persisted;
+        // takes effect immediately via resize(). Exposed as the "Min res"
+        // control next to Quality in the player controls.
+        setMinRenderScale(scale) {
+            const v = Number(scale);
+            if (!Number.isFinite(v)) return;
+            _autoScaleMin = Math.max(_AUTO_SCALE_MIN, Math.min(1, v));
+            // Pull the live multiplier back within the new bounds so a raised
+            // floor applies at once and a previously-low (or, defensively, a
+            // >1) _autoScale can't strand the resolution when the floor changes.
+            const lo = _renderScale > 0 ? Math.min(1, _autoScaleMin / _renderScale) : 1;
+            _autoScale = Math.max(lo, Math.min(1, _autoScale));
+            localStorage.setItem('highwayMinRenderScale', _autoScaleMin);
+            this.resize(); // recompute the backing store via _effectiveRenderScale()
+        },
+        getMinRenderScale() { return _autoScaleMin; },
+
         // Scale actually applied = manual ceiling * load-adaptive factor (#654).
         getEffectiveRenderScale() { return _effectiveRenderScale(); },
         // Live perf numbers a reporter or the HUD can read to confirm the
