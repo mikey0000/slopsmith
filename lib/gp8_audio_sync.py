@@ -47,6 +47,13 @@ from pathlib import Path
 
 _log = logging.getLogger("slopsmith.lib.gp8_audio_sync")
 
+# GP8 embeds the backing track under Content/Assets/ as OGG *or* one of
+# several other formats (MP3 is common — e.g. tracks rendered straight
+# from a DAW). Earlier code only matched .ogg, so an MP3-backed file would
+# report has_embedded_audio() True (via meta.json) yet extract nothing.
+# Match any of these and transcode to OGG on extraction when needed.
+_AUDIO_ASSET_EXTS = ('.ogg', '.mp3', '.m4a', '.aac', '.wav', '.flac', '.opus', '.wma')
+
 
 def _parse_gpif(data: bytes):
     """Parse GPIF XML bytes with defusedxml when available, stdlib otherwise.
@@ -65,21 +72,35 @@ def _parse_gpif(data: bytes):
         return ET.fromstring(data)
 
 
-def _resolve_ogg_asset(zf, root=None) -> tuple[str, str | None]:
-    """Resolve the embedded backing-track OGG inside a .gp ZIP.
+def _resolve_audio_asset(zf, root=None) -> tuple[str, str | None]:
+    """Resolve the embedded backing-track audio asset inside a .gp ZIP.
 
-    Matches ``BackingTrack/AssetId`` against the OGG files under
-    ``Content/Assets/`` and falls back to the first OGG when the declared id
-    is missing or unmatched. Returns ``(asset_stem, ogg_zip_path)``, or
-    ``('', None)`` when the archive has no OGG. Shared by ``extract_sync``
-    and ``extract_audio`` so the matching logic can't drift between them.
+    Matches ``BackingTrack/AssetId`` against the audio files under
+    ``Content/Assets/`` (OGG, MP3, M4A, …) and falls back to the first
+    audio asset when the declared id is missing or unmatched. Returns
+    ``(asset_stem, audio_zip_path)``, or ``('', None)`` when the archive
+    has no audio asset. Shared by ``extract_sync`` and ``extract_audio``
+    so the matching logic can't drift between them.
     """
-    ogg_files = [
+    audio_files = [
         n for n in zf.namelist()
-        if n.startswith('Content/Assets/') and n.endswith('.ogg')
+        if n.startswith('Content/Assets/')
+        and n.lower().endswith(_AUDIO_ASSET_EXTS)
     ]
-    if not ogg_files:
+    if not audio_files:
         return '', None
+
+    # When the SAME backing track is present in several formats (same
+    # AssetId stem), prefer the OGG: it's copied out losslessly while any
+    # other format must be transcoded, so this preserves both quality and
+    # the pre-MP3-support behaviour. This only applies to genuine same-stem
+    # duplicates — the unmatched fallback below keeps ZIP order so an
+    # unrelated later OGG can't displace the archive's first asset.
+    def _prefer_ogg(candidates):
+        return next(
+            (n for n in candidates if n.lower().endswith('.ogg')),
+            candidates[0],
+        )
 
     declared = ''
     if root is None:
@@ -94,14 +115,16 @@ def _resolve_ogg_asset(zf, root=None) -> tuple[str, str | None]:
             declared = (aid.text or '').strip() if aid is not None else ''
 
     if declared:
-        matched = next((n for n in ogg_files if Path(n).stem == declared), None)
+        matched = [n for n in audio_files if Path(n).stem == declared]
         if matched:
-            return declared, matched
+            return declared, _prefer_ogg(matched)
         _log.warning(
-            'gp8_audio_sync: declared AssetId %r not found; falling back to first OGG',
+            'gp8_audio_sync: declared AssetId %r not found; falling back to first audio asset',
             declared,
         )
-    return Path(ogg_files[0]).stem, ogg_files[0]
+    # Fallback: the archive's first audio asset (ZIP order), unchanged from
+    # the original OGG-only behaviour.
+    return Path(audio_files[0]).stem, audio_files[0]
 
 # GP8 uses 44100 Hz internally for FrameOffset values regardless of the
 # OGG file's own sample rate. The embedded OGG is typically 48000 Hz
@@ -208,9 +231,10 @@ def has_embedded_audio(gp_path: str) -> bool:
                 meta = json.loads(zf.read('meta.json'))
                 if meta.get('hasAudio'):
                     return True
-            # Also check directly for OGG assets
+            # Also check directly for any embedded audio asset (OGG, MP3, …)
             return any(
-                n.startswith('Content/Assets/') and n.endswith('.ogg')
+                n.startswith('Content/Assets/')
+                and n.lower().endswith(_AUDIO_ASSET_EXTS)
                 for n in names
             )
     except Exception:
@@ -246,8 +270,8 @@ def extract_sync(gp_path: str) -> GpSyncData | None:
 
             audio_offset = frame_padding / _GP8_FRAME_RATE
 
-            # Resolve the OGG asset (AssetId match, first-OGG fallback).
-            asset_name, ogg_match = _resolve_ogg_asset(zf, root)
+            # Resolve the audio asset (AssetId match, first-asset fallback).
+            asset_name, ogg_match = _resolve_audio_asset(zf, root)
             ogg_files = [ogg_match] if ogg_match else []
 
             if not asset_name and not ogg_files:
@@ -304,29 +328,85 @@ def extract_sync(gp_path: str) -> GpSyncData | None:
 
 
 def extract_audio(gp_path: str, output_dir: str) -> str | None:
-    """Extract the embedded OGG audio file to output_dir.
+    """Extract the embedded backing-track audio to output_dir as OGG.
 
-    Returns the path to the extracted .ogg file, or None if no audio found.
-    The filename is derived from the GP file stem with an `_audio` suffix:
+    Returns the path to the extracted `.ogg` file, or None if no audio is
+    found (or a non-OGG asset couldn't be transcoded). The filename is
+    derived from the GP file stem with an `_audio` suffix:
     e.g. my_song.gp -> my_song_audio.ogg.
+
+    GP8 embeds the backing track as OGG or another format (MP3 is common).
+    An OGG asset is copied out verbatim; any other format is transcoded to
+    OGG via ffmpeg so the editor/web pipeline — which expects OGG stems —
+    can use it unchanged.
     """
     try:
         raw, zf = _open_gp_zip(gp_path)
         with zf:
-            # Resolve the OGG via the same AssetId logic extract_sync uses.
-            _asset_name, chosen_ogg = _resolve_ogg_asset(zf)
-            if not chosen_ogg:
+            # Resolve the asset via the same AssetId logic extract_sync uses.
+            _asset_name, chosen = _resolve_audio_asset(zf)
+            if not chosen:
                 return None
 
             out = Path(output_dir)
             out.mkdir(parents=True, exist_ok=True)
 
-            # Name the output after the GP file, not the UUID asset name
+            # Name the output after the GP file, not the UUID asset name.
             stem = Path(gp_path).stem
             out_path = out / f"{stem}_audio.ogg"
-            out_path.write_bytes(zf.read(chosen_ogg))
-            _log.info("gp8_audio_sync: extracted audio to %s", out_path)
-            return str(out_path)
+            src_ext = Path(chosen).suffix.lower()
+
+            # Already OGG — copy the bytes out verbatim (lossless, fast).
+            if src_ext == '.ogg':
+                out_path.write_bytes(zf.read(chosen))
+                _log.info("gp8_audio_sync: extracted audio to %s", out_path)
+                return str(out_path)
+
+            # Non-OGG (e.g. MP3): stage + transcode inside a private temp dir,
+            # then atomically move the result into place. A private work dir
+            # keeps the function idempotent — a failed run can't clobber or
+            # delete a good *_audio.ogg from a previous successful run, and the
+            # staged source can't collide with a file the caller already put in
+            # output_dir.
+            import os
+            import shutil
+            import tempfile
+            work = Path(tempfile.mkdtemp(prefix="gp8_audio_", dir=str(out)))
+            try:
+                src_path = work / f"src{src_ext or '.bin'}"
+                src_path.write_bytes(zf.read(chosen))
+                try:
+                    from audio import _ffmpeg_cmd, _ffmpeg_wav_to_ogg
+                    ffmpeg = _ffmpeg_cmd()
+                except Exception:
+                    ffmpeg = None
+                if not ffmpeg:
+                    _log.warning(
+                        "gp8_audio_sync: embedded audio is %s but ffmpeg is "
+                        "unavailable to transcode it to OGG", src_ext,
+                    )
+                    return None
+                # `_ffmpeg_wav_to_ogg` runs `ffmpeg -i <in> ... <out.ogg>`; the
+                # input may be any format ffmpeg can decode despite the name.
+                tmp_ogg = work / "out.ogg"
+                r = _ffmpeg_wav_to_ogg(ffmpeg, src_path, tmp_ogg)
+                if (r.returncode == 0 and tmp_ogg.exists()
+                        and tmp_ogg.stat().st_size >= 100):
+                    # Atomic move into place — out_path is only ever touched on
+                    # success (work dir is under output_dir, so same filesystem).
+                    os.replace(tmp_ogg, out_path)
+                    _log.info(
+                        "gp8_audio_sync: transcoded embedded %s audio to %s",
+                        src_ext, out_path,
+                    )
+                    return str(out_path)
+                _log.warning(
+                    "gp8_audio_sync: ffmpeg failed to transcode embedded %s "
+                    "audio to OGG (rc=%s)", src_ext, r.returncode,
+                )
+                return None
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
 
     except Exception as e:
         _log.warning("gp8_audio_sync: failed to extract audio from %r: %s", gp_path, e)
