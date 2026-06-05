@@ -20,6 +20,8 @@ from gp2rs_gpx import (
     _parse_bcfs,
     _safe_filename_stem,
     _note_is_tie,
+    _note_midi,
+    _gpx_percussion_midis,
     _gpx_tuning,
     _gp6_element_variation_to_midi,
     _GPX_MAX_DECOMPRESSED,
@@ -103,6 +105,49 @@ def test_element_variation_known_pieces():
 # ── _gpx_tuning ─────────────────────────────────────────────────────────────
 # GPX string pitches are high->low (index 0 = highest string).
 
+_INSTRUMENT_SET = """
+<Track>
+  <InstrumentSet><Type>drumKit</Type><Elements>
+    <Element><Name>Snare</Name><Articulations>
+      <Articulation><OutputMidiNumber>38</OutputMidiNumber></Articulation>
+      <Articulation><OutputMidiNumber>37</OutputMidiNumber></Articulation>
+    </Articulations></Element>
+    <Element><Name>Kick</Name><Articulations>
+      <Articulation><OutputMidiNumber>36</OutputMidiNumber></Articulation>
+    </Articulations></Element>
+  </Elements></InstrumentSet>
+</Track>
+"""
+
+
+def test_percussion_midis_flattens_articulations_in_order():
+    track_el = ET.fromstring(_INSTRUMENT_SET)
+    # Flattened across Elements in document order: snare hit, snare side, kick.
+    assert _gpx_percussion_midis(track_el) == [38, 37, 36]
+
+
+def test_percussion_midis_empty_without_instrument_set():
+    assert _gpx_percussion_midis(ET.fromstring("<Track/>")) == []
+
+
+def test_note_midi_decodes_percussion_articulation_index():
+    perc = [38, 37, 36]
+    # GP8 drum note: the piece is a direct <InstrumentArticulation> child
+    # indexing into the InstrumentSet articulation list (NOT a Property).
+    note = ET.fromstring(
+        '<Note><Properties>'
+        '<Property name="ConcertPitch"><Pitch><Step>C</Step><Octave>-1</Octave></Pitch></Property>'
+        '</Properties><InstrumentArticulation>2</InstrumentArticulation></Note>'
+    )
+    assert _note_midi(note, [], perc) == 36          # index 2 → kick
+    # Out-of-range index → None (skipped), not a crash.
+    bad = ET.fromstring('<Note><InstrumentArticulation>99</InstrumentArticulation></Note>')
+    assert _note_midi(bad, [], perc) is None
+    # A -1 sentinel (unparseable OutputMidiNumber) → None, not an invalid note.
+    note2 = ET.fromstring('<Note><InstrumentArticulation>1</InstrumentArticulation></Note>')
+    assert _note_midi(note2, [], [38, -1, 36]) is None
+
+
 def test_tuning_6string_guitar_standard_is_zero():
     # E B G D A E (MIDI 64 59 55 50 45 40)
     assert _gpx_tuning({"string_pitches": [64, 59, 55, 50, 45, 40]}) == [0, 0, 0, 0, 0, 0]
@@ -131,6 +176,17 @@ def test_tuning_5string_high_c_standard_is_zero():
 
 def test_tuning_empty_pitches_defaults_six_zero():
     assert _gpx_tuning({"string_pitches": []}) == [0, 0, 0, 0, 0, 0]
+
+
+def test_tuning_6string_guitar_ascending_is_zero():
+    # GP8/.gp lists tuning pitches low->high (the opposite of GP6 .gpx). The
+    # offsets must still be all-zero for E-standard — `_gpx_tuning` is order-
+    # agnostic so a GP8 import isn't mirrored.
+    assert _gpx_tuning({"string_pitches": [40, 45, 50, 55, 59, 64]}) == [0, 0, 0, 0, 0, 0]
+
+
+def test_tuning_4string_bass_ascending_is_zero():
+    assert _gpx_tuning({"string_pitches": [28, 33, 38, 43]}) == [0, 0, 0, 0]
 
 
 # ── _find_piano_pairs ───────────────────────────────────────────────────────
@@ -365,6 +421,92 @@ def test_convert_file_merges_piano_lh_into_rh(tmp_path, monkeypatch):
     }
     assert "3" in strings   # RH (midi 72)
     assert "2" in strings   # LH (midi 48) merged in
+
+
+# ── convert_file end-to-end: GP8 ascending-tuning string order ──────────────
+# GP8/.gp lists tuning low->high, so GPIF String index 0 = low E. A low-E note
+# must land on RS string 0 (RS string 0 = lowest), not be mirrored to high-e.
+
+_GPIF_GUITAR_ASCENDING = """
+<GPIF>
+  <Score><Title>T</Title><Artist>A</Artist></Score>
+  <Tracks>
+    <Track id="0"><Name>Lead Guitar</Name>
+      <Property name="Tuning"><Pitches>40 45 50 55 59 64</Pitches></Property></Track>
+  </Tracks>
+  <MasterBars>
+    <MasterBar><Time>4/4</Time><Bars>0</Bars></MasterBar>
+  </MasterBars>
+  <Bars>
+    <Bar id="0"><Voices>0</Voices></Bar>
+  </Bars>
+  <Voices>
+    <Voice id="0"><Beats>0 1</Beats></Voice>
+  </Voices>
+  <Beats>
+    <Beat id="0"><Rhythm ref="r0"/><Notes>0</Notes></Beat>
+    <Beat id="1"><Rhythm ref="r0"/><Notes>1</Notes></Beat>
+  </Beats>
+  <Notes>
+    <Note id="0">
+      <Property name="String"><String>0</String></Property>
+      <Property name="Fret"><Fret>0</Fret></Property></Note>
+    <Note id="1">
+      <Property name="String"><String>5</String></Property>
+      <Property name="Fret"><Fret>0</Fret></Property></Note>
+  </Notes>
+  <Rhythms><Rhythm id="r0"><NoteValue>Quarter</NoteValue></Rhythm></Rhythms>
+</GPIF>
+"""
+
+
+_GPIF_BASS_NEUTRAL_NAME = """
+<GPIF>
+  <Score><Title>T</Title><Artist>A</Artist></Score>
+  <Tracks>
+    <Track id="0"><Name>Track 1</Name>
+      <Property name="Tuning"><Pitches>28 33 38 43</Pitches></Property></Track>
+  </Tracks>
+  <MasterBars><MasterBar><Time>4/4</Time><Bars>0</Bars></MasterBar></MasterBars>
+  <Bars><Bar id="0"><Voices>0</Voices></Bar></Bars>
+  <Voices><Voice id="0"><Beats>0</Beats></Voice></Voices>
+  <Beats><Beat id="0"><Rhythm ref="r0"/><Notes>0</Notes></Beat></Beats>
+  <Notes>
+    <Note id="0">
+      <Property name="String"><String>0</String></Property>
+      <Property name="Fret"><Fret>0</Fret></Property></Note>
+  </Notes>
+  <Rhythms><Rhythm id="r0"><NoteValue>Quarter</NoteValue></Rhythm></Rhythms>
+</GPIF>
+"""
+
+
+def test_convert_file_bass_named_bass_not_lead(tmp_path, monkeypatch):
+    # A bass track (top string <= C3/48) with a neutral name must become a
+    # "Bass" arrangement, not the "Lead" default — otherwise it imports as
+    # guitar. Pitch-based detection so 5/6-string basses are covered too.
+    monkeypatch.setattr(gp2rs_gpx, "_load_gpif",
+                        lambda _p: ET.fromstring(_GPIF_BASS_NEUTRAL_NAME))
+    out_files = convert_file("dummy.gp", str(tmp_path), track_indices=[0])
+    root = ET.parse(out_files[0]).getroot()
+    assert root.findtext("arrangement") == "Bass"
+
+
+def test_convert_file_gp8_ascending_tuning_not_mirrored(tmp_path, monkeypatch):
+    monkeypatch.setattr(gp2rs_gpx, "_load_gpif", lambda _p: ET.fromstring(_GPIF_GUITAR_ASCENDING))
+    out_files = convert_file(
+        "dummy.gp", str(tmp_path),
+        track_indices=[0], arrangement_names={0: "Lead"},
+    )
+    root = ET.parse(out_files[0]).getroot()
+    # Tuning is E-standard -> all-zero offsets with string0 = low E.
+    tun = root.find("tuning")
+    assert [int(tun.get(f"string{i}")) for i in range(6)] == [0, 0, 0, 0, 0, 0]
+    # GPIF String 0 (open low E) -> RS string 0; String 5 (open high e) -> 5.
+    placed = {(int(n.get("string")), int(n.get("fret")))
+              for n in root.iter() if n.tag == "note"}
+    assert (0, 0) in placed   # low-E open note on RS string 0 (was 5 before fix)
+    assert (5, 0) in placed   # high-e open note on RS string 5
 
 
 def test_vocal_pitch_sidecar_sorts_multi_voice_by_time():

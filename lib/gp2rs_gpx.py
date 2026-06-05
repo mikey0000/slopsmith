@@ -445,11 +445,50 @@ def _gp6_element_variation_to_midi(element: int, variation: int) -> int | None:
     return _ART_TO_MIDI.get(art_id, art_id)
 
 
-def _note_midi(note_el: ET.Element, string_pitches: list[int]) -> int | None:
+def _gpx_percussion_midis(track_el) -> list[int]:
+    """Flatten a drumKit ``InstrumentSet``'s articulations into a list of GM
+    ``OutputMidiNumber``s, positionally indexed to match a note's
+    ``<InstrumentArticulation>`` value.
+
+    GP7/GP8 percussion notes carry the drum piece as a direct
+    ``<InstrumentArticulation>N</InstrumentArticulation>`` child of ``<Note>``,
+    where N is the 0-based index into the track's InstrumentSet articulation
+    list (flattened across Elements in document order). Returns ``[]`` when the
+    track has no percussion InstrumentSet. Unparseable entries become ``-1`` so
+    indices stay aligned (``midi_to_piece(-1)`` is ``None`` → skipped).
+    """
+    out: list[int] = []
+    iset = track_el.find('InstrumentSet') if track_el is not None else None
+    if iset is None:
+        return out
+    elements = iset.find('Elements')
+    if elements is None:
+        return out
+    for el in elements:
+        arts = el.find('Articulations')
+        if arts is None:
+            continue
+        for art in arts:
+            try:
+                out.append(int(art.findtext('OutputMidiNumber')))
+            except (TypeError, ValueError):
+                out.append(-1)
+    return out
+
+
+def _note_midi(note_el: ET.Element, string_pitches: list[int],
+               perc_midis: list[int] | None = None) -> int | None:
     """
     Extract MIDI note number from a GPIF <Note> element.
 
     Handles all encoding variants found in Guitar Pro files:
+
+    0. InstrumentArticulation child  (GP7/GP8 drums — primary encoding)
+       The drum piece is a direct ``<InstrumentArticulation>`` child of the
+       note: a positional index into the track's InstrumentSet articulation
+       list. `perc_midis` (from `_gpx_percussion_midis`) maps that index to the
+       GM OutputMidiNumber. This is the real GP8 percussion encoding — without
+       it every drum note decodes to None and the whole drum track drops.
 
     1. Element + Variation  (GPX / GP6 drums — primary encoding)
        All GPX percussion tracks use this. The Element index selects the drum
@@ -468,6 +507,21 @@ def _note_midi(note_el: ET.Element, string_pitches: list[int]) -> int | None:
        in GP6 files; handled here as a best-effort fallback using the standard
        GM percussion table.
     """
+    # ── Encoding 0: percussion InstrumentArticulation child (GP7/GP8) ────
+    # A direct <InstrumentArticulation> child (NOT a Property) indexes into the
+    # track's InstrumentSet articulation list — resolve via `perc_midis`.
+    if perc_midis:
+        _ia = note_el.find('InstrumentArticulation')
+        if _ia is not None and _ia.text and _ia.text.strip().lstrip('-').isdigit():
+            _idx = int(_ia.text.strip())
+            if 0 <= _idx < len(perc_midis):
+                _m = perc_midis[_idx]
+                # `_gpx_percussion_midis` stores -1 for an articulation whose
+                # OutputMidiNumber was missing/unparseable; treat that as "no
+                # note" rather than emitting an invalid RS note (string=-1).
+                return _m if _m >= 0 else None
+            return None
+
     props = {p.get('name'): p for p in note_el.findall('.//Property')}
 
     # ── Encoding 1: Element + Variation (GPX drums) ──────────────────────
@@ -1017,6 +1071,10 @@ def convert_file(
         # Decide conversion mode
         is_drum = track['is_drums'] or (arr_name.lower().startswith('drums'))
         is_vocal = _is_vocal_track(track) or arr_name.lower().startswith('vocal')
+        # GP7/GP8 percussion: build the InstrumentArticulation-index → GM MIDI
+        # map once per drum track so each note's <InstrumentArticulation> child
+        # resolves to a real drum MIDI in `_note_midi` (Encoding 0).
+        _perc_midis = _gpx_percussion_midis(track.get('_el')) if is_drum else None
         # GP6 models piano/keys parts on guitar/bass string templates, so a
         # named keyboard track usually HAS string_pitches. Gate only the
         # midi_program heuristic on `not string_pitches` (to avoid grabbing real
@@ -1033,6 +1091,27 @@ def convert_file(
                 )
             )
         )
+
+        # Default arrangement name for guitar/bass tracks when the caller didn't
+        # supply one (the editor passes track_indices without names). Mirror
+        # gp2rs: detect bass by MIDI program (32-39 Bass family) or the top
+        # string's pitch (<= C3/48, which holds for 4/5/6-string bass), else
+        # fall back to a name keyword. Without this every GP8 guitar/bass track
+        # defaulted to "Lead", so basses imported as guitar arrangements.
+        if not arr_name and not is_drum and not is_vocal and not is_keys:
+            sp = track['string_pitches']
+            prog = track['midi_program']
+            is_bass = (
+                (isinstance(prog, int) and 32 <= prog <= 39)
+                or (bool(sp) and max(sp) <= 48)
+            )
+            low = track['name'].lower()
+            if is_bass or 'bass' in low:
+                arr_name = 'Bass'
+            elif 'rhythm' in low or 'rhy' in low:
+                arr_name = 'Rhythm'
+            else:
+                arr_name = 'Lead'
 
         # Vocal tracks get their own converter — outputs vocals XML, not notes XML
         if is_vocal:
@@ -1145,14 +1224,14 @@ def convert_file(
                                 for note_el in beat_note_els:
                                     if _note_is_tie(note_el):
                                         # Extend sustain of previous note at same pitch
-                                        midi = _note_midi(note_el, track['string_pitches'])
+                                        midi = _note_midi(note_el, track['string_pitches'], _perc_midis)
                                         if midi is not None:
                                             prev = last_note_per_key.get(midi)
                                             if prev is not None and prev.time < t:
                                                 prev.sustain = max(prev.sustain, (t + dur) - prev.time)
                                         continue
 
-                                    midi = _note_midi(note_el, track['string_pitches'])
+                                    midi = _note_midi(note_el, track['string_pitches'], _perc_midis)
                                     if midi is None:
                                         continue
 
@@ -1178,10 +1257,30 @@ def convert_file(
                                             try:
                                                 gp_str = int(props['String'].findtext('String') or 0)
                                                 fret = int(props['Fret'].findtext('Fret') or 0)
-                                                num_strings = len(track['string_pitches'])
-                                                # GP6 String is 0-based; RS string is low=0
-                                                # GP6 String 0 = highest string
-                                                rs_str = num_strings - 1 - gp_str if num_strings > 0 else gp_str
+                                                sp = track['string_pitches']
+                                                num_strings = len(sp)
+                                                # RS string 0 = lowest-pitched string.
+                                                # The GPX Note String index matches the
+                                                # <Pitches> array positionally, but that
+                                                # array's direction differs by format
+                                                # (GP6 .gpx high->low, GP8 .gp low->high),
+                                                # so derive the RS string from the open
+                                                # string's PITCH RANK rather than assuming
+                                                # a direction. Assuming high->low (the old
+                                                # `num_strings-1-gp_str`) mirrored every
+                                                # GP8 import — low-E notes landed on high-e.
+                                                # Tiebreak ties on the original index so
+                                                # two strings with the SAME open pitch
+                                                # (e.g. a unison course) still get distinct
+                                                # RS strings instead of colliding.
+                                                if 0 <= gp_str < num_strings:
+                                                    order = sorted(
+                                                        range(num_strings),
+                                                        key=lambda i: (sp[i], i),
+                                                    )
+                                                    rs_str = order.index(gp_str)
+                                                else:
+                                                    rs_str = gp_str
                                                 rs_fret = fret
                                             except (ValueError, TypeError):
                                                 continue
@@ -1707,11 +1806,11 @@ def _gpx_tuning(track: dict) -> list[int]:
 
     is_bass = max(pitches) <= 48
     if is_bass:
-        # GPX pitches are high->low, so max(pitches) is the top string. 5-string
-        # bass comes in two standards: high-C (C G D A E, top MIDI 48) and low-B
-        # (G D A E B, top MIDI 43). Mirror gp2rs._standard_tuning_for: midpoint
-        # is 45.5, so top >= 46 selects high-C (drop the low string from the
-        # 6-string table); otherwise 4-string / low-B 5-string skips the high C.
+        # 5-string bass comes in two standards: high-C (C G D A E, top MIDI 48)
+        # and low-B (G D A E B, top MIDI 43). Mirror gp2rs._standard_tuning_for:
+        # midpoint is 45.5, so top >= 46 selects high-C (drop the low string
+        # from the 6-string table); otherwise 4-string / low-B 5-string skips
+        # the high C. max(pitches) is the top string regardless of array order.
         top_midi = max(pitches)
         if n == 5 and top_midi >= 46:
             standard = STANDARD_TUNING_BASS[:5]
@@ -1722,13 +1821,16 @@ def _gpx_tuning(track: dict) -> list[int]:
     else:
         standard = STANDARD_TUNING_GUITAR[:n]
 
-    # GPX pitches are high→low (index 0 = highest string)
-    # RS tuning is low→high (index 0 = lowest string)
+    # RS tuning is low->high (index 0 = lowest string). Sort both the actual and
+    # standard pitches ascending so the offsets are correct regardless of the
+    # GPX <Pitches> array direction — GP6 (.gpx) lists them high->low while GP8
+    # (.gp) lists them low->high. Assuming high->low mirrored GP8 tunings.
+    pit_asc = sorted(pitches)
+    std_asc = sorted(standard)
+    m = min(n, len(std_asc))
     offsets = [0] * n
-    for gp_idx, pitch in enumerate(pitches):
-        rs_idx = n - 1 - gp_idx
-        if gp_idx < len(standard):
-            offsets[rs_idx] = pitch - standard[gp_idx]
+    for i in range(m):
+        offsets[i] = pit_asc[i] - std_asc[i]
     return offsets
 
 
