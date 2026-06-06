@@ -631,6 +631,7 @@ def convert_track(
     chord_templates: list[ChordTemplate] = []
     chord_template_map: dict[tuple, int] = {}  # fret tuple → index
     last_note_per_string: dict[int, RsNote] = {}  # for tie sustain extension
+    pending_slides: list = []  # (RsNote, rs_string, kind) — resolved post-loop
     _prev_mh_index: int = -1  # sentinel: no previous entry
 
     for entry in schedule:
@@ -684,12 +685,22 @@ def convert_track(
                     # Techniques
                     eff = note.effect
                     if eff.bend and eff.bend.points:
+                        # pyguitarpro bend point values are in quarter-tones
+                        # (maxValue 12 = 3 whole tones = 6 semitones), so
+                        # semitones = value / 2. The old /100.0 made every bend
+                        # round to 0 (a whole-tone bend is value 4 -> 0.04).
                         max_bend = max(p.value for p in eff.bend.points)
-                        rn.bend = max_bend / 100.0  # GP uses 100 = 1 semitone
+                        rn.bend = round(max_bend / 2.0, 1)
 
                     if eff.hammer:
-                        # Determine H vs P from fret context
-                        rn.hammer_on = True  # simplified; ideally check prev note
+                        # HO vs PO from pitch direction off the prior note on the
+                        # string (descending = pull-off). last_note_per_string is
+                        # still the previous note here (updated after append).
+                        _prevn = last_note_per_string.get(rs_str)
+                        if _prevn is not None and _prevn.fret > fret:
+                            rn.pull_off = True
+                        else:
+                            rn.hammer_on = True
 
                     if eff.slides:
                         for slide in eff.slides:
@@ -697,8 +708,18 @@ def convert_track(
                                 guitarpro.SlideType.shiftSlideTo,
                                 guitarpro.SlideType.legatoSlideTo,
                             ):
+                                # Pitched slide to the next note on this string;
+                                # slide_to (the target fret) is filled in by the
+                                # post-pass below once all notes are known.
                                 rn.link_next = True
-                                # slide target fret determined from next note
+                                pending_slides.append((rn, rs_str, "pitched"))
+                            elif slide == guitarpro.SlideType.outDownwards:
+                                pending_slides.append((rn, rs_str, "down"))
+                            elif slide == guitarpro.SlideType.outUpwards:
+                                pending_slides.append((rn, rs_str, "up"))
+
+                    if getattr(eff, "letRing", False):
+                        rn.link_next = True
 
                     if eff.harmonic:
                         if isinstance(eff.harmonic, guitarpro.PinchHarmonic):
@@ -765,6 +786,29 @@ def convert_track(
 
     rs_notes.sort(key=lambda n: n.time)
     rs_chords.sort(key=lambda c: c.time)
+
+    # Resolve slide targets now that every note on each string is known. A
+    # pitched slide takes its target fret from the NEXT note on the same
+    # string; out-slides are unpitched (approximate ±5 frets).
+    if pending_slides:
+        _by_string: dict = {}
+        for _n in rs_notes:
+            _by_string.setdefault(_n.string, []).append(_n)
+        for _c in rs_chords:
+            for _n in _c.notes:
+                _by_string.setdefault(_n.string, []).append(_n)
+        for _lst in _by_string.values():
+            _lst.sort(key=lambda n: n.time)
+        for _rn, _sstr, _kind in pending_slides:
+            if _kind == "pitched":
+                _seq = _by_string.get(_sstr, [])
+                _nxt = next((x for x in _seq if x.time > _rn.time), None)
+                if _nxt is not None and _nxt.fret != _rn.fret:
+                    _rn.slide_to = _nxt.fret
+            elif _kind == "down":
+                _rn.slide_unpitch_to = max(1, _rn.fret - 5)
+            elif _kind == "up":
+                _rn.slide_unpitch_to = _rn.fret + 5
 
     # ── Compute anchors ───────────────────────────────────────────────────
     # Exclude open strings (fret 0) — they span the full highway and
