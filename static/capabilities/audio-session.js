@@ -1391,6 +1391,20 @@
             _recordOutcome({ domain: 'audio-mix', operation: 'register-participant', outcome: result.outcome, reason: result.reason });
             return result;
         }
+        // Preserve operation handlers across re-registration, the same way
+        // registerInputSource and the monitoring provider already do. Without
+        // this, a caller that re-registers to refresh availability / current
+        // value but doesn't re-pass getValue/setValue would silently drop the
+        // fader handlers — which is exactly how the song fader's volume-apply
+        // handler was being wiped on every song load. New handlers still
+        // override; only ones the new spec omits are retained.
+        const _existingParticipant = knownMixParticipants.get(participant.participantId);
+        if (_existingParticipant && _existingParticipant.operationHandlers) {
+            participant.operationHandlers = {
+                ..._existingParticipant.operationHandlers,
+                ...participant.operationHandlers,
+            };
+        }
         participant.logicalFaderKey = _logicalFaderKey(participant, source);
         if (participant.fader && participant.fader.availability === 'available' && participant.availability !== 'available') {
             participant.fader.availability = participant.availability;
