@@ -94,11 +94,11 @@ VGMSTREAM_REPO="https://github.com/vgmstream/vgmstream.git"
 # download the two linux gpl-7.1 tarballs, re-run
 #   sha256sum ffmpeg-*-linux{64,arm64}-gpl-7.1.tar.xz
 # and update FFMPEG_RELEASE + both builds + hashes below.
-FFMPEG_RELEASE="autobuild-2026-05-18-18-09"
-FFMPEG_BUILD_AMD64="ffmpeg-n7.1.4-5-ged860ef7d9-linux64-gpl-7.1.tar.xz"
-FFMPEG_BUILD_ARM64="ffmpeg-n7.1.4-5-ged860ef7d9-linuxarm64-gpl-7.1.tar.xz"
-FFMPEG_SHA256_AMD64="f0dc9851561a64a9020e013a9d39ce344a06373444ab301c946bc2d9caecacf5"
-FFMPEG_SHA256_ARM64="fef25a656a5d5e6c2a860ca45445e73f64958c9a8a5910cd5676ff23b99a65fa"
+FFMPEG_RELEASE="autobuild-2026-06-01-15-02"
+FFMPEG_BUILD_AMD64="ffmpeg-n7.1.4-7-gadcf20da26-linux64-gpl-7.1.tar.xz"
+FFMPEG_BUILD_ARM64="ffmpeg-n7.1.4-7-gadcf20da26-linuxarm64-gpl-7.1.tar.xz"
+FFMPEG_SHA256_AMD64=afde55344990650c117fbb7cb36b38d2ab6790b06beb06a9c43a9300c9ce277a
+FFMPEG_SHA256_ARM64=03c8a7d9a7cf48d017a22a7c31acfdc8e76c5cb193923f883b0338c7baf0bd28
 # Pin Rocksmith2014.NET to a specific commit so RsCli builds are reproducible.
 # Bump this when intentionally pulling upstream changes.
 RS2014_NET_REPO="https://github.com/iminashi/Rocksmith2014.NET.git"
