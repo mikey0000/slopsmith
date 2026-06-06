@@ -200,3 +200,47 @@ test('audio-mix registration is idempotent and song switching keeps known partic
     assert.equal(afterStart.payload.faders.filter(fader => fader.participantId === 'plugin.rehydrated').length, 1);
     assert.equal(afterStart.payload.faders.find(fader => fader.participantId === 'plugin.rehydrated').availability, 'available');
 });
+test('re-registering a mix participant without handlers preserves the existing set-fader-value handler', async () => {
+    // Regression for the song-volume mixer no-op: _applySongVolume() runs on
+    // every song load and re-registers core.song WITHOUT get/set handlers.
+    // registerMixParticipant replaces the participant, so before the fix this
+    // wiped the fader.set-value handler installed at init — the mixer slider
+    // then moved visually but never applied the volume (PSARC and sloppak).
+    const window = loadAudioSession();
+    const audioSession = window.slopsmith.audioSession;
+    audioSession.startSession({ sessionId: 'main:test-song', songKey: 'test-song', songFormat: 'sloppak' });
+
+    const applied = [];
+    // Initial registration WITH handlers (mirrors _registerSongFader()).
+    audioSession.registerMixParticipant({
+        participantId: 'core.song',
+        ownerPluginId: 'core',
+        label: 'Song',
+        kind: 'song',
+        sourceMode: 'core',
+        fader: { id: 'song', label: 'Song', unit: '%', min: 0, max: 100, step: 1, defaultValue: 80, currentValue: 80 },
+        operations: ['fader.get-value', 'fader.set-value'],
+        operationHandlers: {
+            'fader.get-value': () => 80,
+            'fader.set-value': (value) => { applied.push(value); return value; },
+        },
+    });
+
+    // Re-registration WITHOUT handlers (mirrors _applySongVolume()'s spec).
+    audioSession.registerMixParticipant({
+        participantId: 'core.song',
+        ownerPluginId: 'core',
+        label: 'Song',
+        kind: 'song',
+        sourceMode: 'core',
+        fader: { id: 'song', label: 'Song', unit: '%', min: 0, max: 100, step: 1, defaultValue: 80, currentValue: 55 },
+    });
+
+    const result = await audioSession.setFaderValue({ participantId: 'core.song', faderId: 'song', value: 42 });
+
+    assert.equal(result.outcome, 'handled');
+    assert.equal(result.payload.committedValue, 42);
+    // The handler must still have been invoked — the actual volume was applied,
+    // not silently swallowed by a dropped handler.
+    assert.deepEqual(applied, [42]);
+});

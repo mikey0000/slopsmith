@@ -172,6 +172,13 @@ function _applySongVolume(v) {
         max: 100,
         step: 1,
         defaultValue: _readSongVolume(),
+        // Carry the get/set handlers on every re-registration. registerMix-
+        // Participant replaces the participant wholesale, so omitting these
+        // here wipes the fader.set-value handler installed by
+        // _registerSongFader() — leaving the mixer slider a visual no-op that
+        // never actually changes the volume (PSARC and sloppak alike).
+        getValue: _readSongVolume,
+        setValue: _writeSongVolume,
     }, normalized, 'audio-mix.song-volume');
     _recordAudioBridge('audio-mix.song-volume', 'applySongVolume', 'core.song', 'handled');
     // Desktop + JUCE: song audio is mixed in the native engine; HTML5 volume is ignored.
