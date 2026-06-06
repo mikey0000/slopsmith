@@ -981,6 +981,55 @@ def convert_vocal_track_to_pitch_sidecar(
     return {'version': 1, 'notes': notes}
 
 
+def _notes_by_id(root: ET.Element) -> dict:
+    """Map note id -> Note element from the GPIF `<Notes>` pool, tolerating
+    malformed pools that contain duplicate ids.
+
+    Some exporters emit each fretted note twice under the same id: a real
+    tablature note (String/Fret/Midi) followed by a degenerate
+    articulation-only twin (placeholder ConcertPitch + `<InstrumentArticulation>`,
+    no String/Fret). A plain dict comprehension keeps the *last* occurrence, so
+    every duplicated id resolves to the degenerate twin and that track's notes
+    silently vanish (observed: a whole guitar importing as 0 notes). Prefer the
+    note that carries String+Fret so dup-id'd guitar notes still decode; for
+    genuinely single notes (incl. drum articulation notes) behaviour is
+    unchanged.
+    """
+    def _has_string_fret(el: ET.Element) -> bool:
+        names = {p.get('name') for p in el.findall('.//Property')}
+        return 'String' in names and 'Fret' in names
+
+    out: dict = {}
+    for n in (root.find('Notes') or []):
+        nid = n.get('id')
+        if nid is None:
+            continue
+        prev = out.get(nid)
+        if prev is None or (_has_string_fret(n) and not _has_string_fret(prev)):
+            out[nid] = n
+    return out
+
+
+def _gpx_bend_scale(root: ET.Element) -> float:
+    """Return the divisor that converts GPIF bend `<Float>` values to semitones.
+
+    GPIF bend magnitudes aren't on a single scale across exporters: some files
+    use ~100 for a whole-tone bend (≈50 per semitone), others use ~2500 per
+    semitone. Sniff the file's peak bend value and pick the matching divisor so
+    imported bend amounts land in a sane semitone range either way.
+    """
+    peak = 0.0
+    for p in root.iter('Property'):
+        if p.get('name') in ('BendDestinationValue', 'BendMiddleValue',
+                             'BendOriginValue'):
+            try:
+                peak = max(peak, float(p.findtext('Float') or 0))
+            except (ValueError, TypeError):
+                pass
+    # Small-scale files top out around a few hundred (100 = whole tone → /50);
+    # large-scale files use ~2500 per semitone.
+    return 50.0 if peak <= 400 else 2500.0
+
 
 def convert_file(
     gp_path: str,
@@ -1041,8 +1090,9 @@ def convert_file(
     bars_by_id = {b.get('id'): b for b in bars_list}
     voices_dict = {v.get('id'): v for v in (root.find('Voices') or [])}
     beats_dict = {b.get('id'): b for b in (root.find('Beats') or [])}
-    notes_dict = {n.get('id'): n for n in (root.find('Notes') or [])}
+    notes_dict = _notes_by_id(root)
     rhythms_dict = {r.get('id'): r for r in (root.find('Rhythms') or [])}
+    _bend_divisor = _gpx_bend_scale(root)   # GPIF bend value -> semitones
 
     # Map filtered track index -> raw track index (needed for bar lookup)
     raw_tracks = list(root.find('Tracks') or [])
@@ -1140,6 +1190,8 @@ def convert_file(
         sections: list[RsSection] = []
         section_counts: dict[str, int] = {}
         last_note_per_key: dict = {}
+        last_note_per_string: dict = {}   # rs_string -> last RsNote (for HO/PO direction)
+        pending_slides: list = []         # (RsNote, rs_string, gp_slide_flags) — resolved post-loop
 
         current_time = 0.0
         num_raw_tracks = len(raw_tracks)
@@ -1298,20 +1350,67 @@ def convert_file(
                                         sustain=sustain,
                                     )
 
-                                    # Techniques from note effects
-                                    if note_el.find('LetRing') is not None:
-                                        rn.link_next = True
-                                    if note_el.find('Vibrato') is not None:
-                                        rn.vibrato = True
-                                    if note_el.find('Accent') is not None:
-                                        rn.accent = True
-                                    if note_el.find('LeftHandTapping') is not None:
-                                        rn.tap = True
-                                    if note_el.find('PalmMute') is not None:
+                                    # Techniques — GPIF stores these as <Property>
+                                    # elements (NOT child tags), so the old
+                                    # find('PalmMute')/find('Vibrato') reads never
+                                    # matched and every GPX/GP technique was dropped.
+                                    # Read them from the property map instead.
+                                    _tp = {p.get('name'): p
+                                           for p in note_el.findall('.//Property')}
+                                    if 'PalmMuted' in _tp:
                                         rn.palm_mute = True
+                                    if 'Muted' in _tp:        # dead/X note
+                                        rn.mute = True
+                                    if 'Vibrato' in _tp:
+                                        rn.vibrato = True
+                                    if 'LeftHandTapping' in _tp or 'Tapped' in _tp:
+                                        rn.tap = True
+                                    if 'HarmonicType' in _tp:
+                                        _ht = (_tp['HarmonicType'].findtext('HType')
+                                               or '').strip().lower()
+                                        if _ht == 'pinch':
+                                            rn.harmonic_pinch = True
+                                        else:
+                                            rn.harmonic = True
+                                    # Hammer-on / pull-off: a HopoDestination note is
+                                    # reached via HO/PO from the prior note on the
+                                    # same string — pull-off when descending, else
+                                    # hammer-on.
+                                    if 'HopoDestination' in _tp:
+                                        _prev = last_note_per_string.get(rs_str)
+                                        if _prev is not None and _prev.fret > rs_fret:
+                                            rn.pull_off = True
+                                        else:
+                                            rn.hammer_on = True
+                                    # Bend: peak amount (GPIF bend value → semitones,
+                                    # scale auto-detected per file in _bend_divisor).
+                                    if 'Bended' in _tp:
+                                        _bv = 0.0
+                                        for _bk in ('BendDestinationValue',
+                                                    'BendMiddleValue', 'BendOriginValue'):
+                                            _be = _tp.get(_bk)
+                                            if _be is not None:
+                                                try:
+                                                    _bv = max(_bv, float(
+                                                        _be.findtext('Float') or 0))
+                                                except (ValueError, TypeError):
+                                                    pass
+                                        if _bv > 0:
+                                            rn.bend = round(_bv / _bend_divisor, 1)
+                                    # Slide flags: 1/2 = pitched slide to the next
+                                    # note; 4 = slide out down, 8 = out up. Resolved
+                                    # post-loop (needs the next note on the string).
+                                    if 'Slide' in _tp:
+                                        try:
+                                            _sf = int(_tp['Slide'].findtext('Flags') or 0)
+                                        except (ValueError, TypeError):
+                                            _sf = 0
+                                        if _sf:
+                                            pending_slides.append((rn, rs_str, _sf))
 
                                     beat_rs_notes.append(rn)
                                     last_note_per_key[midi] = rn
+                                    last_note_per_string[rs_str] = rn
 
                                 if len(beat_rs_notes) == 1:
                                     rs_notes.append(beat_rs_notes[0])
@@ -1500,6 +1599,29 @@ def convert_file(
             # so downstream arrangement matching/filtering and the piano-highway
             # auto-select (which keys on arr_name.startswith("keys")) still work.
             arr_name = re.sub(r'\s*\d+$', '', arr_name).strip() or 'Keys'
+
+        # Resolve pending slides now that every note on each string is known.
+        # GPIF slide flags: 1=shift, 2=legato (both slide to the NEXT note on the
+        # string); 4=slide out downwards, 8=slide out upwards (unpitched).
+        if pending_slides:
+            by_string: dict = {}
+            for _n in rs_notes:
+                by_string.setdefault(_n.string, []).append(_n)
+            for _c in rs_chords:
+                for _n in _c.notes:
+                    by_string.setdefault(_n.string, []).append(_n)
+            for _lst in by_string.values():
+                _lst.sort(key=lambda n: n.time)
+            for _rn, _sstr, _flags in pending_slides:
+                if _flags & 0b0011:        # shift / legato → pitched slide to next
+                    _seq = by_string.get(_sstr, [])
+                    _nxt = next((x for x in _seq if x.time > _rn.time), None)
+                    if _nxt is not None and _nxt.fret != _rn.fret:
+                        _rn.slide_to = _nxt.fret
+                elif _flags & 0b0100:      # slide out, downwards (unpitched)
+                    _rn.slide_unpitch_to = max(1, _rn.fret - 5)
+                elif _flags & 0b1000:      # slide out, upwards (unpitched)
+                    _rn.slide_unpitch_to = _rn.fret + 5
 
         # Build the arrangement XML *after* the optional piano merge so the
         # merged LH notes and the renamed arrangement actually reach the output.

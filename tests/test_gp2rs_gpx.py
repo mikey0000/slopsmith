@@ -544,3 +544,36 @@ def test_vocal_pitch_sidecar_sorts_multi_voice_by_time():
     times = [n['t'] for n in out['notes']]
     assert times == sorted(times)        # chronological
     assert times == [0.0, 0.5]
+
+
+def test_notes_by_id_prefers_tablature_on_duplicate_ids():
+    # Malformed pool: same id twice — a real String/Fret note then a
+    # degenerate articulation-only twin. The TAB note must win so the
+    # referencing track's notes don't vanish.
+    from gp2rs_gpx import _notes_by_id
+    root = ET.fromstring(
+        "<GPIF><Notes>"
+        "<Note id=\"0\"><Properties>"
+        "<Property name=\"String\"><String>1</String></Property>"
+        "<Property name=\"Fret\"><Fret>3</Fret></Property>"
+        "</Properties></Note>"
+        "<Note id=\"0\"><Properties>"
+        "<Property name=\"ConcertPitch\"><Pitch><Step>C</Step><Octave>-1</Octave></Pitch></Property>"
+        "</Properties><InstrumentArticulation>8</InstrumentArticulation></Note>"
+        "</Notes></GPIF>"
+    )
+    nd = _notes_by_id(root)
+    names = {p.get("name") for p in nd["0"].findall(".//Property")}
+    assert "String" in names and "Fret" in names
+
+
+def test_gpx_bend_scale_autodetects():
+    from gp2rs_gpx import _gpx_bend_scale
+    small = ET.fromstring('<GPIF><Note><Properties>'
+        '<Property name="BendDestinationValue"><Float>100</Float></Property>'
+        '</Properties></Note></GPIF>')
+    big = ET.fromstring('<GPIF><Note><Properties>'
+        '<Property name="BendDestinationValue"><Float>7500</Float></Property>'
+        '</Properties></Note></GPIF>')
+    assert _gpx_bend_scale(small) == 50.0
+    assert _gpx_bend_scale(big) == 2500.0
