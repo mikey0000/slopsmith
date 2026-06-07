@@ -1772,6 +1772,9 @@ def convert_file(
 
     names = arrangement_names or {}
     output_files = []
+    # Counts of auto-named guitar/bass arrangements so multiple guitars get
+    # distinct RS roles (Lead, Rhythm, Combo, …) instead of all "Lead".
+    _role_counts: dict[str, int] = {}
 
     for idx in track_indices:
         track = song.tracks[idx]
@@ -1790,6 +1793,20 @@ def convert_file(
                 expand_repeats=expand_repeats,
             )
         else:
+            # Assign a distinct RS role when the caller didn't name this
+            # guitar/bass track, so multiple guitars don't all default to
+            # "Lead" inside convert_track.
+            if not arr_name:
+                low = track.name.lower()
+                if _is_bass_track(track) or "bass" in low:
+                    _bc = _role_counts.get("bass", 0)
+                    _role_counts["bass"] = _bc + 1
+                    arr_name = "Bass" if _bc == 0 else f"Bass {_bc + 1}"
+                else:
+                    _gc = _role_counts.get("guitar", 0)
+                    _role_counts["guitar"] = _gc + 1
+                    _roles = ("Lead", "Rhythm", "Combo")
+                    arr_name = _roles[_gc] if _gc < len(_roles) else f"Combo {_gc - 1}"
             xml_str = convert_track(
                 song, idx, audio_offset, arr_name, force_standard_tuning,
                 expand_repeats=expand_repeats,

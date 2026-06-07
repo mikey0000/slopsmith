@@ -1110,6 +1110,9 @@ def convert_file(
     track_indices, _piano_merge_map = _find_piano_pairs(track_indices, tracks, names)
 
     output_files = []
+    # Counts of auto-named guitar/bass arrangements so far, so multiple guitars
+    # get distinct RS roles (Lead, Rhythm, Combo, …) instead of all "Lead".
+    _role_counts: dict[str, int] = {}
 
     for track_idx in track_indices:
         if track_idx >= len(tracks):
@@ -1157,11 +1160,16 @@ def convert_file(
             )
             low = track['name'].lower()
             if is_bass or 'bass' in low:
-                arr_name = 'Bass'
-            elif 'rhythm' in low or 'rhy' in low:
-                arr_name = 'Rhythm'
+                _bc = _role_counts.get('bass', 0)
+                _role_counts['bass'] = _bc + 1
+                arr_name = 'Bass' if _bc == 0 else f'Bass {_bc + 1}'
             else:
-                arr_name = 'Lead'
+                # Distinct guitar roles by appearance order so two guitars
+                # don't both become "Lead": Lead, Rhythm, Combo, then Combo N.
+                _gc = _role_counts.get('guitar', 0)
+                _role_counts['guitar'] = _gc + 1
+                _roles = ('Lead', 'Rhythm', 'Combo')
+                arr_name = _roles[_gc] if _gc < len(_roles) else f'Combo {_gc - 1}'
 
         # Vocal tracks get their own converter — outputs vocals XML, not notes XML
         if is_vocal:
