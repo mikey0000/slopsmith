@@ -756,6 +756,38 @@ def convert_track(
                             if _semis:
                                 rn.slide_unpitch_to = max(0, rn.fret + _semis)
 
+                    # Grace note (lead-in / flam). GP stores it as an effect on
+                    # the MAIN note, so the beat loop never emits it. Emit it as
+                    # a separate short note just before the main one, carrying
+                    # its transition into the main note (slide / hammer-pull /
+                    # bend). Same string as the main note.
+                    _gr = getattr(eff, "grace", None)
+                    if _gr is not None:
+                        _glead = (4.0 / max(getattr(_gr, "duration", 32) or 32, 1)) \
+                            * (60.0 / tempo)
+                        if dur > 0:
+                            _glead = min(_glead, dur * 0.5)
+                        _gnote = RsNote(
+                            time=max(0.0, t - _glead),
+                            string=rs_str,
+                            fret=max(0, getattr(_gr, "fret", 0)),
+                            sustain=0.0,
+                            mute=bool(getattr(_gr, "isDead", False)),
+                        )
+                        _gt = _gr.transition
+                        if _gt == guitarpro.GraceEffectTransition.slide:
+                            _gnote.slide_to = rn.fret
+                            _gnote.link_next = True
+                        elif _gt == guitarpro.GraceEffectTransition.bend:
+                            _gnote.bend = 1.0
+                        elif _gt == guitarpro.GraceEffectTransition.hammer:
+                            # hammer-on / pull-off from the grace into the main
+                            if rn.fret >= _gnote.fret:
+                                rn.hammer_on = True
+                            else:
+                                rn.pull_off = True
+                        rs_notes.append(_gnote)
+
                     beat_notes.append(rn)
                     existing = last_note_per_string.get(rs_str)
                     if existing is None or rn.time >= existing.time:
