@@ -1412,6 +1412,15 @@ def convert_file(
                                     last_note_per_key[midi] = rn
                                     last_note_per_string[rs_str] = rn
 
+                                # Whammy-as-vibrato: GPIF VibratoWTremBar is a
+                                # bar wobble (Strength Slight/Wide), not a pitch
+                                # dive, so map it to note vibrato across the beat
+                                # (a dive would instead be an unpitched slide).
+                                if beat_el.find(
+                                        './/Property[@name="VibratoWTremBar"]') is not None:
+                                    for _bn in beat_rs_notes:
+                                        _bn.vibrato = True
+
                                 if len(beat_rs_notes) == 1:
                                     rs_notes.append(beat_rs_notes[0])
                                 elif len(beat_rs_notes) > 1:

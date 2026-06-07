@@ -738,6 +738,24 @@ def convert_track(
                     if eff.tremoloPicking:
                         rn.tremolo = True
 
+                    # Whammy / tremolo bar (beat-level dive/raise). RS has no
+                    # whammy attribute, so approximate the pitch movement as an
+                    # unpitched slide: a dive slides down, a raise slides up, by
+                    # the peak amount (value->semitones, same /2 scale as bends,
+                    # capped at ±12). Don't clobber a real slide on the note.
+                    # Skip when the note already has a slide: a real slide's
+                    # slide_to is still -1 here (filled by the post-pass below),
+                    # so guarding only on rn.slide_to would let a note carry both
+                    # a whammy slide_unpitch_to AND a slide_to (conflicting).
+                    _tb = getattr(beat.effect, "tremoloBar", None)
+                    if (_tb and _tb.points and not eff.slides
+                            and rn.slide_to < 0 and rn.slide_unpitch_to < 0):
+                        _peak = max(_tb.points, key=lambda p: abs(p.value)).value
+                        if _peak:
+                            _semis = max(-12, min(12, round(_peak / 2.0)))
+                            if _semis:
+                                rn.slide_unpitch_to = max(0, rn.fret + _semis)
+
                     beat_notes.append(rn)
                     existing = last_note_per_string.get(rs_str)
                     if existing is None or rn.time >= existing.time:
