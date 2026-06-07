@@ -1414,6 +1414,13 @@ def convert_file(
                                         except (ValueError, TypeError):
                                             _sf = 0
                                         if _sf:
+                                            # A grace note (BeforeBeat) slides INTO
+                                            # the following main note, so force a
+                                            # pitched slide-to-next even when the
+                                            # flag is an "out" slide (4/8) — e.g.
+                                            # the "3/5" grace-slide. Flag 1 = shift.
+                                            if beat_el.find('GraceNotes') is not None:
+                                                _sf = 1
                                             pending_slides.append((rn, rs_str, _sf))
 
                                     beat_rs_notes.append(rn)
@@ -1635,6 +1642,7 @@ def convert_file(
                     _nxt = next((x for x in _seq if x.time > _rn.time), None)
                     if _nxt is not None and _nxt.fret != _rn.fret:
                         _rn.slide_to = _nxt.fret
+                        _rn.link_next = True   # link the slide into its target (matches GP5)
                 elif _flags & 0b0100:      # slide out, downwards (unpitched)
                     _rn.slide_unpitch_to = max(1, _rn.fret - 5)
                 elif _flags & 0b1000:      # slide out, upwards (unpitched)
