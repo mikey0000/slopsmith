@@ -109,7 +109,7 @@ RUN apk add --no-cache curl xz \
 # deliberate inclusion. Reuses the repo's tailwind.config.js (theme, safelist,
 # highway_3d exclusion) for parity with scripts/build-tailwind.sh.
 # (Runtime-installed plugins are handled separately by the server's rebuild.)
-FROM node:20-slim AS tailwind-builder
+FROM node:22-slim AS tailwind-builder
 WORKDIR /build
 COPY tailwind.config.js ./
 COPY static/ ./static/

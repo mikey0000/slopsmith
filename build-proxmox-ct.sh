@@ -206,6 +206,44 @@ for cmd in debootstrap systemd-nspawn curl unzip git tar zstd; do
 done
 
 # =============================================================================
+# Pre-flight: verify the pinned BtbN FFmpeg release still exists
+# =============================================================================
+# BtbN only keeps ~10 days of autobuilds. A stale FFMPEG_RELEASE means
+# the build will 404 deep into step 5b after significant setup work.
+# Fail fast with actionable instructions instead.
+info "Checking ffmpeg release availability …"
+case "$TARGETARCH" in
+  arm64) _preflight_tarball="${FFMPEG_BUILD_ARM64}" ;;
+  amd64) _preflight_tarball="${FFMPEG_BUILD_AMD64}" ;;
+esac
+_preflight_url="https://github.com/BtbN/FFmpeg-Builds/releases/download/${FFMPEG_RELEASE}/${_preflight_tarball}"
+_http_code=$(curl -sL -o /dev/null -w '%{http_code}' --head "${_preflight_url}" || true)
+if [[ ! "$_http_code" =~ ^2[0-9]{2}$ ]]; then
+  die "Pinned ffmpeg release is no longer available (HTTP ${_http_code}).
+
+       URL: ${_preflight_url}
+
+       BtbN/FFmpeg-Builds only keeps ~10 days of autobuilds.
+       To fix, update these variables in build-proxmox-ct.sh:
+
+         1. Pick a current release tag from:
+            https://github.com/BtbN/FFmpeg-Builds/releases
+
+         2. Update FFMPEG_RELEASE to the new tag
+            (e.g. autobuild-YYYY-MM-DD-HH-MM)
+
+         3. Update FFMPEG_BUILD_AMD64 and FFMPEG_BUILD_ARM64
+            to the new *-linux64-gpl-7.1.tar.xz and
+            *-linuxarm64-gpl-7.1.tar.xz filenames
+
+         4. Update FFMPEG_SHA256_AMD64 and FFMPEG_SHA256_ARM64
+            from the checksums.sha256 file in that release
+
+       Also update the same ARGs in Dockerfile"
+fi
+ok "ffmpeg release verified (HTTP ${_http_code})."
+
+# =============================================================================
 # Helper: run a command inside the rootfs via systemd-nspawn
 # --quiet suppresses nspawn chatter so apt/dotnet output is the only
 # thing we see during the build. The host's /etc/resolv.conf is
@@ -267,6 +305,9 @@ info "Installing system packages …"
 # step 5b instead, avoiding the huge codec + TLS dependency tree.
 # vgmstream-cli is built from source in step 5, needing runtime libs:
 # libmpg123-0, libvorbisfile3, libspeex1, libopus0.
+#
+# Node.js: Debian Trixie ships Node 20 by default. We use extrepo to enable
+# the official NodeSource Node 22.x repository for LTS support.
 r "apt-get update -qq \
     && apt-get -y upgrade \
     && apt-get install -y --no-install-recommends \
@@ -279,8 +320,18 @@ r "apt-get update -qq \
     libvorbisfile3 \
     libspeex1 \
     libopus0 \
+    libstdc++6 \
+    libgcc-s1 \
+    extrepo \
     && apt-get clean && rm -rf /var/lib/apt/lists/*"
 ok "System packages installed."
+
+info "Enabling Node.js 22.x repository via extrepo …"
+r "extrepo enable node_22.x \
+    && apt-get update -qq \
+    && apt-get install -y --no-install-recommends nodejs \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*"
+ok "Node.js 22.x installed."
 
 # Build-time dependencies for compiling vgmstream-cli from source (step 5).
 # Purged after the build in step 5c to keep the rootfs lean.
@@ -457,6 +508,20 @@ r "apt-get purge -y --auto-remove \
 ok "Build dependencies removed."
 
 # =============================================================================
+# 5d. Tailwind CLI for runtime stylesheet regeneration
+# =============================================================================
+# When a plugin is installed into SLOPSMITH_PLUGINS_DIR at runtime (or
+# discovered there on startup), the server rebuilds static/tailwind.min.css
+# so the plugin's classes are styled — the image-baked sheet only covers
+# in-tree plugins (see lib/tailwind_rebuild.py). tailwindcss is installed
+# globally so the rebuild runs offline, with no npx fetch at install time.
+# nodejs + npm were installed in step 2 via apt.
+info "Installing Tailwind CLI globally …"
+r "npm install -g tailwindcss@3.4.19 \
+    && npm cache clean --force"
+ok "Tailwind CLI installed."
+
+# =============================================================================
 # 6. Python application
 # =============================================================================
 info "Setting up Python application …"
@@ -479,7 +544,7 @@ for d in lib static plugins; do
   fi
 done
 
-for f in requirements.txt server.py VERSION main.py; do
+for f in requirements.txt server.py VERSION main.py tailwind.config.js; do
   if [[ -f "$f" ]]; then
     cp "$f" "${ROOTFS}${APP_DIR}/"
     info "  Copied ${f}"
@@ -498,6 +563,22 @@ r "python3 -m venv ${VENV_DIR} \
     && ${VENV_DIR}/bin/pip install --no-cache-dir 'pip==${PIP_VERSION}' \
     && ${VENV_DIR}/bin/pip install --no-cache-dir -r ${APP_DIR}/requirements.txt"
 ok "Python venv + dependencies installed."
+
+# =============================================================================
+# 6b. Build Tailwind stylesheet over the full plugin set
+# =============================================================================
+# The committed static/tailwind.min.css is generated against only the in-tree
+# plugins. Rebuild it here after static/ + plugins/ are in place so the sheet
+# covers whatever plugins are baked into the rootfs. Mirrors Dockerfile
+# stage 1d. Runtime-installed plugins are handled by the server's rebuild.
+info "Building Tailwind stylesheet …"
+r "cd ${APP_DIR} \
+    && tailwindcss \
+        -c tailwind.config.js \
+        -i static/_tailwind.src.css \
+        -o static/tailwind.min.css \
+        --minify"
+ok "Tailwind stylesheet built."
 
 # =============================================================================
 # 7. Data directories + assets
