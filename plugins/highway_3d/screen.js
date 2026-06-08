@@ -2452,7 +2452,14 @@
         // arrangement. The cache stores either the input array itself
         // (common case) or the filtered copy, so the identity-preservation
         // contract callers depend on is unchanged.
-        const _filterValidNotesCache = new WeakMap();
+        // NOTE: this cache (and _chordSigCache / _chordShapeCache below) keys on
+        // the notes/chord object but its result depends on validString() →
+        // nStr. If first computed while nStr is still the default 6 (an early
+        // frame before song_info applies stringCount), string-6+ notes get
+        // filtered out and would stay gone forever. The nStr-change handler
+        // resets all three via _resetStringDependentCaches() so extended-range
+        // (7+ string) charts recompute once the real string count arrives.
+        let _filterValidNotesCache = new WeakMap();
         function filterValidNotes(notes) {
             const cached = _filterValidNotesCache.get(notes);
             if (cached !== undefined) return cached;
@@ -2472,7 +2479,7 @@
          * Cached via WeakMap so the sort+join only runs once per unique chord object
          * across all frames — chart data never changes after load.
          */
-        const _chordSigCache = new WeakMap();
+        let _chordSigCache = new WeakMap();
         function chordShapeSignature(ch) {
             if (!ch?.notes) return null;
             if (_chordSigCache.has(ch)) return _chordSigCache.get(ch);
@@ -6675,6 +6682,14 @@
                     const rid = ch.id;
                     const sameId = rid === cid || Number(rid) === Number(cid);
                     if (sameId && Math.abs(ch.t - st) <= tol) continue outer;
+                    // A real strum at the same onset already represents this
+                    // chord — never synthesize a phantom on top of it. The
+                    // id/name checks alone miss hand-shapes whose template
+                    // differs from (or shares no name with) the coincident real
+                    // chord — e.g. an edited chart that left a stale hand-shape
+                    // template pointing at the pre-edit shape, which then drew a
+                    // spurious second power chord beside the real one.
+                    if (Math.abs(ch.t - st) <= tol) continue outer;
                     if (!sameId && myName !== '') {
                         const otherName = trimmedTemplateName(rid);
                         if (otherName === myName
@@ -6723,7 +6738,22 @@
          * The init-time callers (fillArpeggioGhostInferFlags) pass ephemeral `fakeCh`
          * objects that are never seen again, so they bypass the cache naturally.
          */
-        const _chordShapeCache = new WeakMap();
+        let _chordShapeCache = new WeakMap();
+        // Reset the validString()/nStr-dependent chord caches. Called when nStr
+        // changes so a string count discovered after the first frame (e.g. a
+        // 7-string chart whose stringCount arrives in song_info) doesn't leave
+        // string-6+ notes filtered out of cached chord shapes/signatures.
+        function _resetStringDependentCaches() {
+            _filterValidNotesCache = new WeakMap();
+            _chordSigCache = new WeakMap();
+            _chordShapeCache = new WeakMap();
+            // mergeHandShapeSynthChords() is nStr-dependent too: its synth
+            // notes come from chordNotesFromTemplate() -> validString(). The
+            // merge result is memoised by input identity (not nStr), so force a
+            // recompute or string-6+ template notes stay dropped from synth
+            // chords after the count grows.
+            _mergeCacheResult = null;
+        }
         function mergeChordShape(ch, chordNotes, templates) {
             if (_chordShapeCache.has(ch)) return _chordShapeCache.get(ch);
             const shape = new Map();
@@ -11803,7 +11833,13 @@
                 const newScale = bundle.renderScale || 1;
                 const leftyChanged = _leftyCached !== _leftyForBoard;
                 if (_invertedCached !== _invertedForBoard || leftyChanged || newNStr !== nStr) {
-                    if (newNStr !== nStr) _oobStringWarned = false;
+                    if (newNStr !== nStr) {
+                        _oobStringWarned = false;
+                        // Drop chord caches computed under the old string count
+                        // so extended-range notes (string 6+) aren't left
+                        // filtered out of cached shapes.
+                        _resetStringDependentCaches();
+                    }
                     if (leftyChanged) {
                         curX = -curX;
                         tgtX = -tgtX;
