@@ -3326,6 +3326,7 @@ function createHighway() {
         getToneChanges() { return toneChanges; },
         getToneBase() { return toneBase; },
         getSections() { return sections; },
+        getPhrases() { return _phrases; },
         getSongInfo() { return songInfo; },
         // Number of strings on the active arrangement
         // (slopsmith-plugin-3dhighway#7). 4 for bass, 6 for guitar,
