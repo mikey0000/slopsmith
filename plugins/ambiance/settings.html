@@ -1,0 +1,321 @@
+<div role="group" aria-labelledby="ambiance-master-heading">
+    <h3 id="ambiance-master-heading" class="text-sm font-medium text-gray-400 mb-3">Ambiance — Master</h3>
+
+    <div class="flex items-center justify-between mb-3">
+        <label for="ambiance-master-enabled" class="text-xs text-gray-300">Enable ambiance effects</label>
+        <input type="checkbox" id="ambiance-master-enabled"
+            onchange="localStorage.setItem('ambiance_master_enabled', this.checked); window.ambianceApplySettings && window.ambianceApplySettings()"
+            class="w-4 h-4 accent-accent">
+    </div>
+
+    <div>
+        <label for="ambiance-intensity" class="text-xs text-gray-400 mb-1 block">
+            Overall intensity: <span id="ambiance-intensity-val">80</span>%
+        </label>
+        <input type="range" id="ambiance-intensity" min="0" max="100" step="1"
+            oninput="document.getElementById('ambiance-intensity-val').textContent = this.value; localStorage.setItem('ambiance_intensity', this.value)"
+            class="w-full h-1.5 accent-accent">
+    </div>
+</div>
+
+<div role="group" aria-labelledby="ambiance-venue-heading" class="mt-6">
+    <h3 id="ambiance-venue-heading" class="text-sm font-medium text-gray-400 mb-3">Ambiance — Venue</h3>
+
+    <div>
+        <label class="text-xs text-gray-400 mb-2 block">Background</label>
+        <div class="flex gap-2 flex-wrap" id="ambiance-venue-btns">
+            <button onclick="ambiance_setVenue('dark-club')" data-venue="dark-club"
+                class="px-3 py-1.5 bg-dark-700 border border-gray-700 rounded-lg text-xs text-gray-300 hover:border-accent transition">Dark Club</button>
+            <button onclick="ambiance_setVenue('arena')" data-venue="arena"
+                class="px-3 py-1.5 bg-dark-700 border border-gray-700 rounded-lg text-xs text-gray-300 hover:border-accent transition">Arena</button>
+            <button onclick="ambiance_setVenue('outdoor')" data-venue="outdoor"
+                class="px-3 py-1.5 bg-dark-700 border border-gray-700 rounded-lg text-xs text-gray-300 hover:border-accent transition">Outdoor</button>
+            <button onclick="ambiance_setVenue('none')" data-venue="none"
+                class="px-3 py-1.5 bg-dark-700 border border-gray-700 rounded-lg text-xs text-gray-300 hover:border-accent transition">None</button>
+        </div>
+    </div>
+</div>
+
+<div role="group" aria-labelledby="ambiance-crowd-heading" class="mt-6">
+    <h3 id="ambiance-crowd-heading" class="text-sm font-medium text-gray-400 mb-3">Ambiance — Crowd</h3>
+
+    <div class="flex items-center justify-between mb-3">
+        <label for="ambiance-crowd-enabled" class="text-xs text-gray-300">Show crowd</label>
+        <input type="checkbox" id="ambiance-crowd-enabled"
+            onchange="localStorage.setItem('ambiance_crowd_enabled', this.checked); window.ambianceApplySettings && window.ambianceApplySettings()"
+            class="w-4 h-4 accent-accent">
+    </div>
+
+    <div class="mb-3">
+        <label class="text-xs text-gray-400 mb-2 block">Density</label>
+        <div class="flex gap-2">
+            <label class="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer">
+                <input type="radio" name="ambiance-crowd-density" value="low"
+                    onchange="localStorage.setItem('ambiance_crowd_density', this.value); window.ambianceApplySettings && window.ambianceApplySettings()"
+                    class="accent-accent"> Low
+            </label>
+            <label class="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer">
+                <input type="radio" name="ambiance-crowd-density" value="medium"
+                    onchange="localStorage.setItem('ambiance_crowd_density', this.value); window.ambianceApplySettings && window.ambianceApplySettings()"
+                    class="accent-accent"> Medium
+            </label>
+            <label class="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer">
+                <input type="radio" name="ambiance-crowd-density" value="high"
+                    onchange="localStorage.setItem('ambiance_crowd_density', this.value); window.ambianceApplySettings && window.ambianceApplySettings()"
+                    class="accent-accent"> High
+            </label>
+        </div>
+    </div>
+
+    <div class="flex items-center justify-between mb-3">
+        <label for="ambiance-crowd-audio" class="text-xs text-gray-300">Crowd audio</label>
+        <input type="checkbox" id="ambiance-crowd-audio"
+            onchange="localStorage.setItem('ambiance_crowd_audio_enabled', this.checked); window.ambianceApplySettings && window.ambianceApplySettings()"
+            class="w-4 h-4 accent-accent">
+    </div>
+
+    <div>
+        <label for="ambiance-crowd-volume" class="text-xs text-gray-400 mb-1 block">
+            Volume: <span id="ambiance-crowd-volume-val">40</span>%
+        </label>
+        <input type="range" id="ambiance-crowd-volume" min="0" max="100" step="1"
+            oninput="document.getElementById('ambiance-crowd-volume-val').textContent = this.value; localStorage.setItem('ambiance_crowd_audio_volume', this.value); window.ambianceApplySettings && window.ambianceApplySettings()"
+            class="w-full h-1.5 accent-accent">
+    </div>
+</div>
+
+<div role="group" aria-labelledby="ambiance-lighting-heading" class="mt-6">
+    <h3 id="ambiance-lighting-heading" class="text-sm font-medium text-gray-400 mb-3">Ambiance — Lighting</h3>
+
+    <div class="flex items-center justify-between mb-3">
+        <label for="ambiance-lights-enabled" class="text-xs text-gray-300">Light wash</label>
+        <input type="checkbox" id="ambiance-lights-enabled"
+            onchange="localStorage.setItem('ambiance_lights_enabled', this.checked)"
+            class="w-4 h-4 accent-accent">
+    </div>
+
+    <div class="mb-3">
+        <label for="ambiance-lights-intensity" class="text-xs text-gray-400 mb-1 block">
+            Intensity: <span id="ambiance-lights-intensity-val">60</span>%
+        </label>
+        <input type="range" id="ambiance-lights-intensity" min="0" max="100" step="1"
+            oninput="document.getElementById('ambiance-lights-intensity-val').textContent = this.value; localStorage.setItem('ambiance_lights_intensity', this.value)"
+            class="w-full h-1.5 accent-accent">
+    </div>
+
+    <div class="mb-3">
+        <label class="text-xs text-gray-400 mb-2 block">Mode</label>
+        <div class="flex gap-2 flex-wrap">
+            <label class="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer">
+                <input type="radio" name="ambiance-lights-mode" value="tone"
+                    onchange="localStorage.setItem('ambiance_lights_mode', this.value)"
+                    class="accent-accent"> Tone
+            </label>
+            <label class="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer">
+                <input type="radio" name="ambiance-lights-mode" value="section"
+                    onchange="localStorage.setItem('ambiance_lights_mode', this.value)"
+                    class="accent-accent"> Section
+            </label>
+            <label class="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer">
+                <input type="radio" name="ambiance-lights-mode" value="beat"
+                    onchange="localStorage.setItem('ambiance_lights_mode', this.value)"
+                    class="accent-accent"> Beat
+            </label>
+            <label class="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer">
+                <input type="radio" name="ambiance-lights-mode" value="cycle"
+                    onchange="localStorage.setItem('ambiance_lights_mode', this.value)"
+                    class="accent-accent"> Cycle
+            </label>
+        </div>
+    </div>
+
+    <hr class="border-gray-800 my-3">
+
+    <div class="flex items-center justify-between mb-3">
+        <label for="ambiance-beams-enabled" class="text-xs text-gray-300">Spotlight beams</label>
+        <input type="checkbox" id="ambiance-beams-enabled"
+            onchange="localStorage.setItem('ambiance_beams_enabled', this.checked)"
+            class="w-4 h-4 accent-accent">
+    </div>
+
+    <div class="mb-3">
+        <label class="text-xs text-gray-400 mb-2 block">Beam count</label>
+        <div class="flex gap-2">
+            <label class="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer">
+                <input type="radio" name="ambiance-beams-count" value="2"
+                    onchange="localStorage.setItem('ambiance_beams_count', this.value)"
+                    class="accent-accent"> 2
+            </label>
+            <label class="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer">
+                <input type="radio" name="ambiance-beams-count" value="3"
+                    onchange="localStorage.setItem('ambiance_beams_count', this.value)"
+                    class="accent-accent"> 3
+            </label>
+            <label class="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer">
+                <input type="radio" name="ambiance-beams-count" value="4"
+                    onchange="localStorage.setItem('ambiance_beams_count', this.value)"
+                    class="accent-accent"> 4
+            </label>
+        </div>
+    </div>
+
+    <div>
+        <label class="text-xs text-gray-400 mb-2 block">Beam color</label>
+        <div class="flex gap-2">
+            <label class="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer">
+                <input type="radio" name="ambiance-beams-color" value="white"
+                    onchange="localStorage.setItem('ambiance_beams_color', this.value)"
+                    class="accent-accent"> White
+            </label>
+            <label class="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer">
+                <input type="radio" name="ambiance-beams-color" value="colored"
+                    onchange="localStorage.setItem('ambiance_beams_color', this.value)"
+                    class="accent-accent"> Colored
+            </label>
+        </div>
+    </div>
+</div>
+
+<div role="group" aria-labelledby="ambiance-atmosphere-heading" class="mt-6">
+    <h3 id="ambiance-atmosphere-heading" class="text-sm font-medium text-gray-400 mb-3">Ambiance — Atmosphere</h3>
+
+    <div class="flex items-center justify-between mb-3">
+        <label for="ambiance-fog-enabled" class="text-xs text-gray-300">Fog / smoke</label>
+        <input type="checkbox" id="ambiance-fog-enabled"
+            onchange="localStorage.setItem('ambiance_fog_enabled', this.checked); window.ambianceApplySettings && window.ambianceApplySettings()"
+            class="w-4 h-4 accent-accent">
+    </div>
+
+    <div class="mb-3">
+        <label class="text-xs text-gray-400 mb-2 block">Density</label>
+        <div class="flex gap-2">
+            <label class="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer">
+                <input type="radio" name="ambiance-fog-density" value="light"
+                    onchange="localStorage.setItem('ambiance_fog_density', this.value); window.ambianceApplySettings && window.ambianceApplySettings()"
+                    class="accent-accent"> Light
+            </label>
+            <label class="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer">
+                <input type="radio" name="ambiance-fog-density" value="medium"
+                    onchange="localStorage.setItem('ambiance_fog_density', this.value); window.ambianceApplySettings && window.ambianceApplySettings()"
+                    class="accent-accent"> Medium
+            </label>
+            <label class="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer">
+                <input type="radio" name="ambiance-fog-density" value="heavy"
+                    onchange="localStorage.setItem('ambiance_fog_density', this.value); window.ambianceApplySettings && window.ambianceApplySettings()"
+                    class="accent-accent"> Heavy
+            </label>
+        </div>
+    </div>
+
+    <div>
+        <label for="ambiance-fog-color" class="text-xs text-gray-400 mb-1 block">Color</label>
+        <select id="ambiance-fog-color"
+            onchange="localStorage.setItem('ambiance_fog_color', this.value)"
+            class="w-full bg-dark-700 border border-gray-800 rounded-lg px-3 py-2 text-xs text-gray-300 outline-none">
+            <option value="white">White</option>
+            <option value="blue">Blue</option>
+            <option value="purple">Purple</option>
+            <option value="red">Red</option>
+        </select>
+    </div>
+</div>
+
+<script>
+(function () {
+    function _ls(k, d) { try { const v = localStorage.getItem(k); return v !== null ? v : d; } catch (_) { return d; } }
+    function _lsBool(k, d) { return _ls(k, d ? 'true' : 'false') === 'true'; }
+    function _lsNum(k, d) { return parseFloat(_ls(k, String(d))) || d; }
+
+    // Master
+    const masterCb = document.getElementById('ambiance-master-enabled');
+    if (masterCb) masterCb.checked = _lsBool('ambiance_master_enabled', true);
+
+    const intensitySlider = document.getElementById('ambiance-intensity');
+    const intensityVal = document.getElementById('ambiance-intensity-val');
+    if (intensitySlider) {
+        intensitySlider.value = _lsNum('ambiance_intensity', 80);
+        if (intensityVal) intensityVal.textContent = intensitySlider.value;
+    }
+
+    // Venue buttons
+    const curVenue = _ls('ambiance_venue', 'arena');
+    document.querySelectorAll('#ambiance-venue-btns button').forEach(btn => {
+        if (btn.dataset.venue === curVenue) {
+            btn.style.borderColor = '#4080e0';
+            btn.style.color = '#a0c0ff';
+        }
+    });
+
+    // Crowd
+    const crowdCb = document.getElementById('ambiance-crowd-enabled');
+    if (crowdCb) crowdCb.checked = _lsBool('ambiance_crowd_enabled', true);
+
+    const crowdDensity = _ls('ambiance_crowd_density', 'medium');
+    document.querySelectorAll('input[name="ambiance-crowd-density"]').forEach(r => {
+        r.checked = r.value === crowdDensity;
+    });
+
+    const crowdAudio = document.getElementById('ambiance-crowd-audio');
+    if (crowdAudio) crowdAudio.checked = _lsBool('ambiance_crowd_audio_enabled', true);
+
+    const volSlider = document.getElementById('ambiance-crowd-volume');
+    const volVal = document.getElementById('ambiance-crowd-volume-val');
+    if (volSlider) {
+        volSlider.value = _lsNum('ambiance_crowd_audio_volume', 40);
+        if (volVal) volVal.textContent = volSlider.value;
+    }
+
+    // Lighting
+    const lightsCb = document.getElementById('ambiance-lights-enabled');
+    if (lightsCb) lightsCb.checked = _lsBool('ambiance_lights_enabled', true);
+
+    const lightsIntSlider = document.getElementById('ambiance-lights-intensity');
+    const lightsIntVal = document.getElementById('ambiance-lights-intensity-val');
+    if (lightsIntSlider) {
+        lightsIntSlider.value = _lsNum('ambiance_lights_intensity', 60);
+        if (lightsIntVal) lightsIntVal.textContent = lightsIntSlider.value;
+    }
+
+    const lightsMode = _ls('ambiance_lights_mode', 'tone');
+    document.querySelectorAll('input[name="ambiance-lights-mode"]').forEach(r => {
+        r.checked = r.value === lightsMode;
+    });
+
+    // Beams
+    const beamsCb = document.getElementById('ambiance-beams-enabled');
+    if (beamsCb) beamsCb.checked = _lsBool('ambiance_beams_enabled', true);
+
+    const beamsCount = _ls('ambiance_beams_count', '3');
+    document.querySelectorAll('input[name="ambiance-beams-count"]').forEach(r => {
+        r.checked = r.value === beamsCount;
+    });
+
+    const beamsColor = _ls('ambiance_beams_color', 'white');
+    document.querySelectorAll('input[name="ambiance-beams-color"]').forEach(r => {
+        r.checked = r.value === beamsColor;
+    });
+
+    // Fog
+    const fogCb = document.getElementById('ambiance-fog-enabled');
+    if (fogCb) fogCb.checked = _lsBool('ambiance_fog_enabled', true);
+
+    const fogDensity = _ls('ambiance_fog_density', 'medium');
+    document.querySelectorAll('input[name="ambiance-fog-density"]').forEach(r => {
+        r.checked = r.value === fogDensity;
+    });
+
+    const fogColorSel = document.getElementById('ambiance-fog-color');
+    if (fogColorSel) fogColorSel.value = _ls('ambiance_fog_color', 'white');
+
+    // Venue button helper
+    window.ambiance_setVenue = function (venue) {
+        localStorage.setItem('ambiance_venue', venue);
+        document.querySelectorAll('#ambiance-venue-btns button').forEach(btn => {
+            const active = btn.dataset.venue === venue;
+            btn.style.borderColor = active ? '#4080e0' : '';
+            btn.style.color = active ? '#a0c0ff' : '';
+        });
+        window.ambianceApplySettings && window.ambianceApplySettings();
+    };
+})();
+</script>

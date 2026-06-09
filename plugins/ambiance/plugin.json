@@ -1,0 +1,8 @@
+{
+    "id": "ambiance",
+    "name": "Ambiance",
+    "version": "1.0.0",
+    "bundled": true,
+    "script": "screen.js",
+    "settings": { "html": "settings.html" }
+}
