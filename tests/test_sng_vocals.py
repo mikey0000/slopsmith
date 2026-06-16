@@ -1,6 +1,6 @@
-"""Tests for lib/sng_vocals.py — Rocksmith 2014 vocals SNG parser.
+"""Tests for lib/sng_vocals.py — vocals SNG parser.
 
-We can't ship real Rocksmith SNG bytes (copyright), so each test builds
+We can't ship real SNG bytes (copyright), so each test builds
 a fresh SNG in-memory via `_encode_vocals_sng()` — a minimal writer that
 inverts the parser. The encoder doubles as executable documentation of
 the format described in lib/sng_vocals.py's top-of-file docstring; if
@@ -12,6 +12,7 @@ the failure modes `parse_vocals_sng` swallows (bad ciphertext, truncated
 header, zero count) where it returns [].
 """
 
+import os
 import struct
 import zlib
 
@@ -20,7 +21,19 @@ import pytest
 from Crypto.Cipher import AES
 from Crypto.Util import Counter
 
-from sng_vocals import parse_vocals_sng, _PC_KEY, _MAC_KEY
+from sng_vocals import parse_vocals_sng
+
+# Test-specific keys — random values used only for round-trip tests.
+# These are NOT real game keys of any kind.
+TEST_PC_KEY = bytes.fromhex("a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2")
+TEST_MAC_KEY = bytes.fromhex("0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20")
+
+
+@pytest.fixture(autouse=True)
+def sng_test_keys(monkeypatch):
+    """Expose test-only keys via the env vars parse_vocals_sng reads."""
+    monkeypatch.setenv("SLOPSMITH_SNG_PC_KEY", TEST_PC_KEY.hex())
+    monkeypatch.setenv("SLOPSMITH_SNG_MAC_KEY", TEST_MAC_KEY.hex())
 
 
 # ── Encoder (inverse of parser) ──────────────────────────────────────────────
@@ -57,10 +70,10 @@ def _encode_vocals_sng(
     compressed = zlib.compress(body)
     payload = struct.pack(">I", len(body)) + compressed
 
-    # AES-CTR encrypt with the platform key, using `iv` as the initial
+    # AES-CTR encrypt with the test platform key, using `iv` as the initial
     # counter. Pycryptodome's CTR needs an integer counter; we mirror
     # what _decrypt_sng does on the read side.
-    key = _MAC_KEY if platform == "mac" else _PC_KEY
+    key = TEST_MAC_KEY if platform == "mac" else TEST_PC_KEY
     ctr = Counter.new(128, initial_value=int.from_bytes(iv, "big"))
     cipher = AES.new(key, AES.MODE_CTR, counter=ctr)
     encrypted = cipher.encrypt(payload)
@@ -184,7 +197,7 @@ def test_truncated_body_returns_empty(tmp_path):
     compressed = zlib.compress(short_body)
     payload = struct.pack(">I", len(short_body)) + compressed
     ctr = Counter.new(128, initial_value=0)
-    cipher = AES.new(_PC_KEY, AES.MODE_CTR, counter=ctr)
+    cipher = AES.new(TEST_PC_KEY, AES.MODE_CTR, counter=ctr)
     encrypted = cipher.encrypt(payload)
     sng = b"\x00" * 24 + encrypted + b"\x00" * 56
     assert parse_vocals_sng(_write_sng(tmp_path, sng)) == []
@@ -199,7 +212,7 @@ def test_count_exceeds_remaining_bytes_returns_empty(tmp_path):
     compressed = zlib.compress(body)
     payload = struct.pack(">I", len(body)) + compressed
     ctr = Counter.new(128, initial_value=0)
-    cipher = AES.new(_PC_KEY, AES.MODE_CTR, counter=ctr)
+    cipher = AES.new(TEST_PC_KEY, AES.MODE_CTR, counter=ctr)
     encrypted = cipher.encrypt(payload)
     sng = b"\x00" * 24 + encrypted + b"\x00" * 56
     assert parse_vocals_sng(_write_sng(tmp_path, sng)) == []
