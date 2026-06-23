@@ -1,16 +1,12 @@
-name: Sync VERSION from desktop release
+name: Sync VERSION
 
-# Updates the VERSION file in this repo whenever slopsmith-desktop
-# publishes a new tagged release. slopsmith-desktop's build.yml
-# dispatches the `desktop-released` event at the end of a successful
-# tag build (see docs in CLAUDE.md). A `workflow_dispatch` trigger is
-# kept for manual testing / recovery.
+# Manually bump the VERSION file — trigger via workflow_dispatch with
+# a version input (vX.Y.Z or X.Y.Z). Used for releases and out-of-band
+# version corrections.
 #
 # Related issue: #81.
 
 on:
-  repository_dispatch:
-    types: [desktop-released]
   workflow_dispatch:
     inputs:
       version:
@@ -40,26 +36,17 @@ jobs:
 
       - name: Determine target version
         id: v
-        # Pass untrusted payloads through env vars instead of ${{ }}
+        # Pass untrusted input through env vars instead of ${{ }}
         # expansion inside the shell body — inline expansion makes the
-        # script vulnerable to command injection if a dispatch client
-        # sent a value like `$(...)` or a quote break.
+        # script vulnerable to command injection if the input contains
+        # characters like `$(...)` or quote breaks.
         env:
-          RAW_DISPATCH: ${{ github.event.client_payload.version }}
           RAW_INPUT: ${{ inputs.version }}
-          EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            raw="$RAW_INPUT"
-          else
-            raw="$RAW_DISPATCH"
-          fi
-          # Accept both "vX.Y.Z" and "X.Y.Z" on the wire.
+          raw="$RAW_INPUT"
+          # Accept both "vX.Y.Z" and "X.Y.Z".
           version="${raw#v}"
-          # Anchored semver guard — rejects payloads like
-          # "soundfonts-v1" (seen in the desktop release list) or any
-          # stray text. The emitter side validates too, but we don't
-          # trust cross-repo inputs.
+          # Anchored semver guard — rejects stray text.
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Invalid version payload: '$raw'"
             exit 1

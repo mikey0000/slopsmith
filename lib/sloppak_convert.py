@@ -1433,7 +1433,7 @@ def _maybe_extract_pitch(
     invoke without progress bookkeeping.
 
     On success writes `vocal_pitch.json` (shape matches what
-    byrongamatos/slopsmith-plugin-lyrics-karaoke renders:
+    slopsmith-plugin-lyrics-karaoke renders:
     `{"version": 1, "notes": [{"t","d","midi"}, ...]}`) and adds
     `vocal_pitch` + `pitch_extraction` keys to the manifest. On any
     failure logs a warning and returns False — must NOT undo the
