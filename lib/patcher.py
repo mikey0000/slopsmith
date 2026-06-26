@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Rocksmith 2014 CDLC App ID Patcher
+CDLC App ID Patcher
 
 Unpacks a .psarc file, replaces the App ID in manifests and appid file,
-then repacks it. Copies the result to the Rocksmith dlc folder.
+then repacks it.  Optionally copies the result to a specified DLC folder.
 
 Usage:
-    python patcher.py <input.psarc> [--appid 258350] [--no-copy]
+    python patcher.py <input.psarc> [--appid 258350] [--no-copy] [--dlc-dir /path]
     python patcher.py ~/Downloads/*.psarc
 """
 
@@ -35,25 +35,32 @@ MAGIC = b"PSAR"
 BLOCK_SIZE = 65536
 ENTRY_SIZE = 30
 
-# Rocksmith PSARC encryption key (for TOC only)
-ARC_KEY = bytes.fromhex('***REMOVED***')
-ARC_IV = bytes.fromhex('***REMOVED***')
-
-# Default paths
-DLC_DIR = Path.home() / ".local/share/Steam/steamapps/common/Rocksmith2014/dlc"
 DEFAULT_APP_ID = "258350"  # Iron Maiden - Aces High
 
 # Common CDLC App IDs that need replacing
 CDLC_APP_IDS = ["248750", "248751"]  # Cherub Rock variants
 
 
+def _get_arc_key_iv() -> tuple[bytes, bytes]:
+    raw_key = os.environ.get("SLOPSMITH_ARC_KEY", "")
+    raw_iv = os.environ.get("SLOPSMITH_ARC_IV", "")
+    if not raw_key or not raw_iv:
+        raise RuntimeError(
+            "PSARC decryption key not configured. "
+            "Set SLOPSMITH_ARC_KEY and SLOPSMITH_ARC_IV environment variables."
+        )
+    return bytes.fromhex(raw_key), bytes.fromhex(raw_iv)
+
+
 def decrypt_toc(data):
-    aes = AES.new(ARC_KEY, AES.MODE_CFB, iv=ARC_IV, segment_size=128)
+    key, iv = _get_arc_key_iv()
+    aes = AES.new(key, AES.MODE_CFB, iv=iv, segment_size=128)
     return aes.decrypt(data)
 
 
 def encrypt_toc(data):
-    aes = AES.new(ARC_KEY, AES.MODE_CFB, iv=ARC_IV, segment_size=128)
+    key, iv = _get_arc_key_iv()
+    aes = AES.new(key, AES.MODE_CFB, iv=iv, segment_size=128)
     return aes.encrypt(data)
 
 
@@ -251,7 +258,7 @@ def pack_psarc(input_dir, output_path):
                 out.write(block)
 
 
-def patch_psarc(input_path, new_app_id, output_dir=None, copy_to_dlc=True):
+def patch_psarc(input_path, new_app_id, output_dir=None, copy_to_dlc=True, dlc_dir=None):
     """Unpack a PSARC, patch App IDs, repack, and optionally copy to dlc folder."""
     input_path = Path(input_path)
     if not input_path.exists():
@@ -302,7 +309,9 @@ def patch_psarc(input_path, new_app_id, output_dir=None, copy_to_dlc=True):
         if patched_count == 0:
             log.info("No App ID references found in %s (may already be patched)", input_path.name)
             if copy_to_dlc:
-                dest = DLC_DIR / input_path.name
+                if dlc_dir is None:
+                    raise ValueError("copy_to_dlc=True requires dlc_dir to be set")
+                dest = Path(dlc_dir) / input_path.name
                 shutil.copy2(input_path, dest)
                 log.info("Copied as-is to: %s", dest)
             return True
@@ -312,7 +321,9 @@ def patch_psarc(input_path, new_app_id, output_dir=None, copy_to_dlc=True):
             pack_psarc(extract_dir, output_path)
 
             if copy_to_dlc:
-                dest = DLC_DIR / input_path.name
+                if dlc_dir is None:
+                    raise ValueError("copy_to_dlc=True requires dlc_dir to be set")
+                dest = Path(dlc_dir) / input_path.name
                 shutil.copy2(output_path, dest)
                 log.info("Patched and copied to: %s", dest)
             elif output_dir:
@@ -328,12 +339,13 @@ def patch_psarc(input_path, new_app_id, output_dir=None, copy_to_dlc=True):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Rocksmith 2014 CDLC App ID Patcher')
+    parser = argparse.ArgumentParser(description='CDLC App ID Patcher')
     parser.add_argument('files', nargs='+', help='Input .psarc files (supports globs)')
     parser.add_argument('--appid', default=DEFAULT_APP_ID,
-                        help=f'Target App ID (default: {DEFAULT_APP_ID} = Iron Maiden - Aces High)')
+                        help=f'Target App ID (default: {DEFAULT_APP_ID})')
     parser.add_argument('--no-copy', action='store_true',
-                        help='Do not copy to Rocksmith dlc folder')
+                        help='Do not copy to DLC folder')
+    parser.add_argument('--dlc-dir', help='DLC folder to copy patched files into')
     parser.add_argument('--output', '-o', help='Output directory (instead of dlc folder)')
 
     args = parser.parse_args()
@@ -344,8 +356,9 @@ def main():
     for pattern in args.files:
         for f in glob(pattern):
             if f.endswith('.psarc'):
+                copy = not args.no_copy and not args.output
                 if patch_psarc(f, args.appid, output_dir=args.output,
-                               copy_to_dlc=not args.no_copy and not args.output):
+                               copy_to_dlc=copy, dlc_dir=args.dlc_dir):
                     success += 1
                 else:
                     failed += 1

@@ -1,7 +1,8 @@
-"""PSARC file extractor for Rocksmith 2014."""
+"""PSARC archive reader."""
 
 import fnmatch
 import logging
+import os
 import struct
 import zlib
 from pathlib import Path
@@ -20,14 +21,21 @@ MAGIC = b"PSAR"
 BLOCK_SIZE = 65536
 ENTRY_SIZE = 30
 
-ARC_KEY = bytes.fromhex(
-    "***REMOVED***"
-)
-ARC_IV = bytes.fromhex("***REMOVED***")
+
+def _get_arc_key_iv() -> tuple[bytes, bytes]:
+    raw_key = os.environ.get("SLOPSMITH_ARC_KEY", "")
+    raw_iv = os.environ.get("SLOPSMITH_ARC_IV", "")
+    if not raw_key or not raw_iv:
+        raise RuntimeError(
+            "PSARC decryption key not configured. "
+            "Set SLOPSMITH_ARC_KEY and SLOPSMITH_ARC_IV environment variables."
+        )
+    return bytes.fromhex(raw_key), bytes.fromhex(raw_iv)
 
 
 def _decrypt_toc(data: bytes) -> bytes:
-    aes = AES.new(ARC_KEY, AES.MODE_CFB, iv=ARC_IV, segment_size=128)
+    key, iv = _get_arc_key_iv()
+    aes = AES.new(key, AES.MODE_CFB, iv=iv, segment_size=128)
     return aes.decrypt(data)
 
 

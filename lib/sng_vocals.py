@@ -1,8 +1,8 @@
-"""Decrypt + parse Rocksmith 2014 vocals SNG files.
+"""Decrypt + parse Rocksmith vocals SNG files.
 
-RsCli's sng2xml only handles instrumental arrangements, so official DLC
-(which ships SNG-only) has no lyrics path. This module decodes the vocals
-SNG directly so lyrics can be served for both official DLC and CDLC.
+RsCli's sng2xml only handles instrumental arrangements, so DLC that ships
+SNG-only has no lyrics path via that route.  This module decodes the vocals
+SNG directly so lyrics can be served for CDLC.
 
 SNG vocals file format (little-endian unless noted)
 ────────────────────────────────────────────────────
@@ -17,7 +17,7 @@ Top-level envelope (what `_decrypt_sng` strips):
    -56    56     signature footer   # ignored by the decoder
 
 `encrypted_payload`, after AES-CTR decryption with the platform key
-(_PC_KEY or _MAC_KEY), starts with:
+(from SLOPSMITH_SNG_PC_KEY or SLOPSMITH_SNG_MAC_KEY env vars), starts with:
 
     +0   4     uncompressed_size (big-endian u32)
     +4   ...   zlib stream
@@ -42,6 +42,7 @@ this alongside the parser.
 """
 
 import logging
+import os
 import struct
 import zlib
 from pathlib import Path
@@ -55,16 +56,17 @@ except ImportError:
     AES = None  # type: ignore
     Counter = None  # type: ignore
 
-# Well-known Rocksmith 2014 SNG AES keys (public, used by sng2014HSL et al).
-_PC_KEY = bytes.fromhex(
-    "***REMOVED***"
-)
-_MAC_KEY = bytes.fromhex(
-    "***REMOVED***" "***REMOVED***"
-)
+
+def _get_sng_key(platform: str) -> bytes | None:
+    """Return the SNG AES key from environment, or None if not configured."""
+    if platform == "mac":
+        raw = os.environ.get("SLOPSMITH_SNG_MAC_KEY", "")
+    else:
+        raw = os.environ.get("SLOPSMITH_SNG_PC_KEY", "")
+    return bytes.fromhex(raw) if raw else None
 
 
-def _decrypt_sng(data: bytes, platform: str) -> bytes:
+def _decrypt_sng(data: bytes, key: bytes) -> bytes:
     if AES is None:
         raise RuntimeError("pycryptodome not available")
     # Header: u32 magic, u32 version, 16-byte IV, payload..., 56-byte signature
@@ -72,7 +74,6 @@ def _decrypt_sng(data: bytes, platform: str) -> bytes:
         raise ValueError("SNG too small")
     iv = data[8:24]
     encrypted = data[24:-56]
-    key = _MAC_KEY if platform == "mac" else _PC_KEY
     ctr = Counter.new(128, initial_value=int.from_bytes(iv, "big"))
     cipher = AES.new(key, AES.MODE_CTR, counter=ctr)
     decrypted = cipher.decrypt(encrypted)
@@ -83,10 +84,14 @@ def _decrypt_sng(data: bytes, platform: str) -> bytes:
 def parse_vocals_sng(path: str, platform: str = "pc") -> list[dict]:
     """Return lyrics in the same wire shape the highway WS expects:
     [{"t": float, "d": float, "w": str}, ...]"""
+    key = _get_sng_key(platform)
+    if key is None:
+        log.debug("sng_vocals: SNG decryption key not configured; skipping %s", Path(path).name)
+        return []
     with open(path, "rb") as f:
         raw = f.read()
     try:
-        body = _decrypt_sng(raw, platform)
+        body = _decrypt_sng(raw, key)
     except Exception as e:
         log.debug("sng_vocals: SNG decrypt failed for %s: %s", Path(path).name, e)
         return []

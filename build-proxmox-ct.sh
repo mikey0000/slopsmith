@@ -13,8 +13,8 @@
 #   sudo bash build-proxmox-ct.sh arm64 slopsmith-ct
 #
 # Environment variables:
-#   SONG_SRC_DIR        Path to the song source root, containing both
-#                       dlc/*_p.psarc and songs.psarc (default: /mnt/z/songs).
+#   SONG_SRC_DIR        Path to the song source root, containing dlc/*_p.psarc
+#                       (default: /mnt/z/songs).
 #   SKIP_HASH_CHECK=1   Bypass SHA256 verification — for unpinned hashes OR
 #                       to override mismatches when an upstream artifact rolls
 #                       (e.g. dot.net/v1/dotnet-install.sh). Use with caution.
@@ -81,7 +81,6 @@ fi
 
 mkdir -p "$BUILD_BASE"
 
-DOTNET_CHANNEL="10.0"
 # vgmstream tag and the immutable commit it MUST resolve to. A tag is a
 # movable Git ref upstream — pinning the expected SHA and verifying after
 # clone catches a re-tag without losing the shallow-clone optimisation.
@@ -99,10 +98,6 @@ FFMPEG_BUILD_AMD64="ffmpeg-n7.1.4-7-gadcf20da26-linux64-gpl-7.1.tar.xz"
 FFMPEG_BUILD_ARM64="ffmpeg-n7.1.4-7-gadcf20da26-linuxarm64-gpl-7.1.tar.xz"
 FFMPEG_SHA256_AMD64=afde55344990650c117fbb7cb36b38d2ab6790b06beb06a9c43a9300c9ce277a
 FFMPEG_SHA256_ARM64=03c8a7d9a7cf48d017a22a7c31acfdc8e76c5cb193923f883b0338c7baf0bd28
-# Pin Rocksmith2014.NET to a specific commit so RsCli builds are reproducible.
-# Bump this when intentionally pulling upstream changes.
-RS2014_NET_REPO="https://github.com/iminashi/Rocksmith2014.NET.git"
-RS2014_NET_COMMIT="b87c9a3afd31c40ade9685a9244e718e7581c0cb"
 # Supply-chain hashes — regenerate with:
 #   curl -fsSL <URL> | sha256sum
 # Set SKIP_HASH_CHECK=1 to bypass verification (e.g. when Microsoft rolls
@@ -113,11 +108,9 @@ DOTNET_INSTALL_SHA256="082f7685e156738a1b2e2ed8381a621870d4ce8e8c59278034556f05c
 
 APP_DIR="/app"
 VENV_DIR="/opt/app-venv"
-RSCLI_DIR="/opt/rscli"
 PIP_VERSION="26.1.1"
 DLC_DIR="/dlc"
 CONFIG_DIR="/config"
-SONG_ARCHIVE_DIR="/songs"
 # SONG_SRC_DIR points at the source ROOT (the directory containing dlc/).
 SONG_SRC_DIR="${SONG_SRC_DIR:-/mnt/z/songs}"
 SVC_USER="slopsmith"
@@ -333,12 +326,11 @@ r "extrepo enable node_22.x \
     && apt-get clean && rm -rf /var/lib/apt/lists/*"
 ok "Node.js 22.x installed."
 
-# Build-time dependencies for compiling vgmstream-cli from source (step 5).
-# Purged after the build in step 5c to keep the rootfs lean.
+# Build-time dependencies for compiling vgmstream-cli from source (step 4).
+# Purged after the build in step 4c to keep the rootfs lean.
 info "Installing vgmstream build dependencies (temporary) …"
-# `git` intentionally absent — vgmstream + Rocksmith2014.NET are cloned
-# host-side and the build itself uses cmake only, so the container never
-# invokes git. Adding it back would pull in libcurl/libexpat unnecessarily.
+# `git` intentionally absent — vgmstream is cloned host-side and the build
+# uses cmake only, so the container never needs to invoke git.
 r "apt-get update -qq && apt-get install -y --no-install-recommends \
     build-essential cmake pkg-config yasm \
     libmpg123-dev libvorbis-dev libspeex-dev libopus-dev \
@@ -346,81 +338,7 @@ r "apt-get update -qq && apt-get install -y --no-install-recommends \
 ok "Build dependencies installed."
 
 # =============================================================================
-# 3. Install .NET  (build-time only — RsCli is published with --self-contained,
-#    so the entire /usr/share/dotnet tree is removed after build to save ~700MB
-#    and shrink the runtime attack surface, mirroring the Dockerfile's slim
-#    final stage)
-# =============================================================================
-info "Installing .NET ${DOTNET_CHANNEL} SDK (build-only, removed after publish) …"
-# Download on the host side — systemd-nspawn mounts a private tmpfs over
-# /tmp inside the container, so files written by r("curl … -o /tmp/…")
-# don't appear at ${ROOTFS}/tmp/ on the host for hash verification.
-curl -fsSL https://dot.net/v1/dotnet-install.sh -o "${BUILD_BASE}/dotnet-install.sh"
-verify_sha256 "${BUILD_BASE}/dotnet-install.sh" "${DOTNET_INSTALL_SHA256}" "dotnet-install.sh"
-cp "${BUILD_BASE}/dotnet-install.sh" "${ROOTFS}/root/dotnet-install.sh"
-rm -f "${BUILD_BASE}/dotnet-install.sh"
-r "chmod +x /root/dotnet-install.sh \
-    && DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 \
-       DOTNET_CLI_TELEMETRY_OPTOUT=1 \
-       /root/dotnet-install.sh --channel ${DOTNET_CHANNEL} \
-           --install-dir /usr/share/dotnet \
-    && ln -sf /usr/share/dotnet/dotnet /usr/local/bin/dotnet \
-    && rm /root/dotnet-install.sh"
-ok ".NET installed."
-
-# =============================================================================
-# 4. Build RsCli inside the rootfs
-# =============================================================================
-info "Cloning Rocksmith2014.NET @ ${RS2014_NET_COMMIT:0:12} (host-side) …"
-mkdir -p "${ROOTFS}/opt"  # /opt is FHS-required, but be explicit
-rm -rf "${ROOTFS}/opt/rs2014"
-git clone --no-checkout --filter=blob:none "${RS2014_NET_REPO}" "${ROOTFS}/opt/rs2014"
-git -C "${ROOTFS}/opt/rs2014" checkout --quiet "${RS2014_NET_COMMIT}"
- 
-info "Copying rscli sources …"
-[[ -f "${PROJECT_DIR}/rscli/RsCli.fsproj" ]] || die "rscli/RsCli.fsproj not found."
-[[ -f "${PROJECT_DIR}/rscli/Program.fs"   ]] || die "rscli/Program.fs not found."
-mkdir -p "${ROOTFS}/opt/rs2014/tools/RsCli"
-cp "${PROJECT_DIR}/rscli/RsCli.fsproj" "${ROOTFS}/opt/rs2014/tools/RsCli/"
-cp "${PROJECT_DIR}/rscli/Program.fs"   "${ROOTFS}/opt/rs2014/tools/RsCli/"
- 
-# NuGetAudit=false: Rocksmith2014.NET pins older NuGet dependencies that
-# trigger audit warnings.  We don't ship the SDK in the final image — only
-# the self-contained publish output — so these warnings are noise during a
-# build-time-only step.  Re-enable if you upgrade the upstream project.
-info "Patching Directory.Build.props (host-side) …"
-PROPS=$(find "${ROOTFS}/opt/rs2014" -name "Directory.Build.props" | head -1)
-if [[ -z "$PROPS" ]]; then
-  warn "Directory.Build.props not found – skipping NuGetAudit patch"
-else
-  info "  Patching: ${PROPS#"$ROOTFS"}"
-  sed -i 's|</PropertyGroup>|<NuGetAudit>false</NuGetAudit></PropertyGroup>|' "$PROPS"
-fi
- 
-# Compute the path as seen inside the container (strip the host rootfs prefix)
-FSPROJ_HOST=$(find "${ROOTFS}/opt/rs2014/tools/RsCli" -name "*.fsproj" 2>/dev/null | head -1)
-[[ -n "$FSPROJ_HOST" ]] || die "RsCli.fsproj not found under ${ROOTFS}/opt/rs2014/tools/RsCli"
-FSPROJ_INNER="${FSPROJ_HOST#"$ROOTFS"}"
-FSPROJ_DIR_INNER="$(dirname "$FSPROJ_INNER")"
-info "  Building project at (container path): ${FSPROJ_DIR_INNER}"
- 
-r "export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 \
-    && export DOTNET_CLI_TELEMETRY_OPTOUT=1 \
-    && cd '${FSPROJ_DIR_INNER}' \
-    && dotnet publish -c Release -r '${RID}' --self-contained -o '${RSCLI_DIR}'"
- 
-# Clean up build artifacts to keep the image lean. RsCli is self-contained
-# (its publish output bundles its own .NET runtime under ${RSCLI_DIR}), so
-# the system-wide /usr/share/dotnet tree is build-only and gets dropped.
-rm -rf "${ROOTFS}/opt/rs2014" \
-       "${ROOTFS}/root/.nuget" \
-       "${ROOTFS}/root/.dotnet" \
-       "${ROOTFS}/usr/share/dotnet" \
-       "${ROOTFS}/usr/local/bin/dotnet"
-ok "RsCli built → ${RSCLI_DIR}"
-
-# =============================================================================
-# 5. Build vgmstream-cli from source (mirrors Dockerfile stage 1b)
+# 4. Build vgmstream-cli from source (mirrors Dockerfile stage 1)
 # =============================================================================
 info "Building vgmstream-cli from source (${VGMSTREAM_REF}) …"
 # Clone into /root/ — systemd-nspawn mounts a private tmpfs over /tmp,
@@ -584,7 +502,7 @@ ok "Tailwind stylesheet built."
 # 7. Data directories + assets
 # =============================================================================
 info "Populating data directories …"
-mkdir -p "${ROOTFS}${CONFIG_DIR}" "${ROOTFS}${DLC_DIR}" "${ROOTFS}${SONG_ARCHIVE_DIR}"
+mkdir -p "${ROOTFS}${CONFIG_DIR}" "${ROOTFS}${DLC_DIR}"
 
 if [[ -d "config" ]]; then
   cp -r config/. "${ROOTFS}${CONFIG_DIR}/"
@@ -600,13 +518,6 @@ else
   warn "  No *_p.psarc files found – copy them into ${DLC_DIR} on Proxmox."
 fi
 
-if [[ -f "${SONG_SRC_DIR}/songs.psarc" ]]; then
-  cp "${SONG_SRC_DIR}/songs.psarc" "${ROOTFS}${SONG_ARCHIVE_DIR}/"
-  info "  Copied songs.psarc"
-else
-  warn "  songs.psarc not found."
-fi
-
 # =============================================================================
 # 8. Environment variables
 # =============================================================================
@@ -614,8 +525,6 @@ info "Writing /etc/environment …"
 cat > "${ROOTFS}/etc/environment" <<EOF
 PATH=${VENV_DIR}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 PYTHONPATH=${APP_DIR}/lib:${APP_DIR}
-RSCLI_PATH=${RSCLI_DIR}/RsCli
-DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 DLC_DIR=${DLC_DIR}
 CONFIG_DIR=${CONFIG_DIR}
 EOF
@@ -715,8 +624,6 @@ SVC_GID="$(r "id -g ${SVC_USER}" | tr -d '\r')"
 chown -hR "${SVC_UID}:${SVC_GID}" \
               "${ROOTFS}${APP_DIR}" "${ROOTFS}${CONFIG_DIR}" \
               "${ROOTFS}${DLC_DIR}" "${ROOTFS}${VENV_DIR}"
-chown -hR 0:0 "${ROOTFS}${RSCLI_DIR}" \
-              "${ROOTFS}${SONG_ARCHIVE_DIR}"
 
 # (e) Fix resolv.conf to use the systemd-resolved stub. MUST run after the
 # last r() invocation: r() bind-mounts the host /etc/resolv.conf onto the
