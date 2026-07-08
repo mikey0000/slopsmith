@@ -32,6 +32,9 @@ plugins/highway_3d/__pycache__/
 !plugins/minigames/
 !plugins/minigames/**
 plugins/minigames/__pycache__/
+!plugins/drum_school/
+!plugins/drum_school/**
+plugins/drum_school/__pycache__/
 node_modules/
 test-results/
 playwright-report/
