@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Slopsmith
-Comment=Rocksmith 2014 CDLC browser, player and practice tool
-Exec=/opt/slopsmith/slopsmith
-Icon=slopsmith
-Terminal=false
-Categories=AudioVideo;Audio;Music;Game;
-Keywords=rocksmith;guitar;cdlc;sloppak;practice;

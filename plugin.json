@@ -1,0 +1,17 @@
+{
+  "id": "drum_school",
+  "name": "Drum School",
+  "version": "0.2.0",
+  "description": "Progressive drum lessons: twelve short play-along tracks teaching core drum skills, with household profiles and pass-to-unlock progression.",
+  "category": "practice",
+  "bundled": false,
+  "private": false,
+  "nav": { "label": "Drum School", "screen": "plugin-drum_school" },
+  "screen": "screen.html",
+  "script": "screen.js",
+  "routes": "routes.py",
+  "settings": {
+    "html": "settings.html",
+    "server_files": ["drum_school/progress.json"]
+  }
+}
